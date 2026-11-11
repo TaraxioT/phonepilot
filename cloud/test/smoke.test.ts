@@ -12,19 +12,18 @@ describe("worker skeleton", () => {
     expect(res.status).toBe(401);
   });
 
+  it.each([
+    ["GET", "/api/recipes"],
+    ["POST", "/hooks/recipes/x/run"],
+    ["POST", "/internal/recipes"],
+  ])("lane R route %s %s is implemented and refuses unauthenticated callers (401)", async (method, path) => {
+    const res = await exports.default.fetch(`https://esp-auto.test${path}`, { method });
+    expect(res.status).toBe(401);
+  });
+
   it("GET / returns the placeholder HTML", async () => {
     const res = await exports.default.fetch("https://esp-auto.test/");
     expect(res.status).toBe(200);
     expect(await res.text()).toContain("esp-auto");
-  });
-
-  it.each([
-    ["/api/recipes", 501],
-    ["/hooks/recipes/x/run", 501],
-    ["/internal/recipes", 501],
-  ])("%s is routed to a lane stub (%i)", async (path, status) => {
-    const res = await exports.default.fetch(`https://esp-auto.test${path}`, { method: path.startsWith("/hooks") ? "POST" : "GET" });
-    expect(res.status).toBe(status);
-    expect(await res.json()).toMatchObject({ error: "not_implemented" });
   });
 });
