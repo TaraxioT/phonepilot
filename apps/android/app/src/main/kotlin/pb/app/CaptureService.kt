@@ -128,7 +128,7 @@ class CaptureService : Service(), PhoneProtocol.Port {
         appVer = BuildConfig.VERSION_NAME,
         osVer = Build.VERSION.RELEASE,
         screen = realSize().let { Screen(it.x, it.y) },
-        caps = Caps(ocr = false, a11y = false, findPointer = false, clipboard = true),
+        caps = Caps(ocr = true, a11y = TreeService.instance != null, findPointer = false, clipboard = true),
     )
 
     // ---- capture ----
@@ -186,18 +186,43 @@ class CaptureService : Service(), PhoneProtocol.Port {
         val copied = store.latest(req.settleMs.toLong()) { img, at -> FrameEncoder.toBitmap(img) to at }
             ?: return FrameResult.Err(FrameErrorCode.not_broadcasting)
         val (bitmap, _) = copied
-        val jpeg = FrameEncoder.encode(bitmap, req.maxSide, req.quality) ?: return FrameResult.Err(FrameErrorCode.too_large)
+        // The tree is read right after the image so both describe the same screen.
+        val a11y = if (req.a11y) TreeService.instance?.let { tree ->
+            runCatching { tree.snapshot(bitmap.width, bitmap.height) }.onFailure { Log.w(TAG, "a11y", it) }.getOrNull()
+        } else null
+        val jpeg = FrameEncoder.encode(bitmap, req.maxSide, req.quality)
+        if (jpeg == null) { bitmap.recycle(); return FrameResult.Err(FrameErrorCode.too_large) }
+        val tEnc = SystemClock.elapsedRealtime()
+        // OCR at ≥ 1280 px longest side even for small JPEGs: small UI text needs the pixels.
+        val ocr = if (req.ocr) ocr(bitmap, jpeg) else emptyList()
         val res = FrameResponse(
             id = req.id, ts = System.currentTimeMillis(), w = jpeg.w, h = jpeg.h,
             jpegB64 = Base64.encodeToString(jpeg.bytes, Base64.NO_WRAP),
-            ocr = emptyList(), pointer = null,
+            ocr = ocr, a11y = a11y, pointer = null,
         )
         if (jpeg.scaled !== bitmap) jpeg.scaled.recycle()
         bitmap.recycle()
         val ms = SystemClock.elapsedRealtime() - t0
-        Log.i(TAG, "frame ${req.id} ${jpeg.w}x${jpeg.h} ${jpeg.bytes.size}B ${ms}ms")
+        Log.i(TAG, "frame ${req.id} ${jpeg.w}x${jpeg.h} ${jpeg.bytes.size}B ocr=${ocr.size} a11y=${a11y?.size} " +
+            "settle+enc=${tEnc - t0}ms ocr=${SystemClock.elapsedRealtime() - tEnc}ms total=${ms}ms")
         RigState.update { it.copy(frames = it.frames + 1, lastFrameMs = ms) }
         return FrameResult.Ok(res)
+    }
+
+    private fun ocr(src: android.graphics.Bitmap, jpeg: FrameEncoder.Jpeg): List<pb.core.OcrBox> {
+        val (w, h) = pb.core.JpegFit.scaledSize(src.width, src.height, maxOf(OCR_MIN_SIDE, maxOf(jpeg.w, jpeg.h)))
+        val img = when {
+            w == jpeg.w && h == jpeg.h -> jpeg.scaled
+            w == src.width && h == src.height -> src
+            else -> android.graphics.Bitmap.createScaledBitmap(src, w, h, true)
+        }
+        return try {
+            OcrRunner.run(img)
+        } catch (e: Exception) {
+            Log.w(TAG, "ocr failed", e); emptyList()
+        } finally {
+            if (img !== jpeg.scaled && img !== src) img.recycle()
+        }
     }
 
     override suspend fun setClipboard(text: String): Boolean = withContext(Dispatchers.Main) {
@@ -227,6 +252,7 @@ class CaptureService : Service(), PhoneProtocol.Port {
         private const val TAG = "CaptureService"
         private const val CHANNEL = "capture"
         private const val NOTIF_ID = 1
+        private const val OCR_MIN_SIDE = 1280
         private const val EXTRA_CODE = "code"
         private const val EXTRA_DATA = "data"
         private const val ACTION_STOP = "pb.app.STOP"
