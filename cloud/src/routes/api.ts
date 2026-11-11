@@ -1,7 +1,7 @@
 // Lane C. Public /api/* (Cloudflare Access) except /api/recipes*.
 import {
   ApprovalDecision, ApprovalState, CommandInput, CreateRigRequest, type CreateRigResponse, HubError, type Run, type RunDetail,
-  type RigListResponse, type RigStatus, type SnapshotResponse, StartRunRequest, type StartRunResponse,
+  type ApprovalListResponse, type RigListResponse, type RigStatus, type RunListResponse, type SnapshotResponse, StartRunRequest, type StartRunResponse,
 } from "@esp-auto/contracts";
 import { startAgentRun } from "../agent/startRun.js";
 import { newToken, requireAccess, sha256Hex } from "../auth.js";
@@ -118,7 +118,8 @@ export const handleApi: Handler = async (req, env) => {
   }
   if (pathname === "/api/runs" && m === "POST") return startRun(req, env);
   if (pathname === "/api/runs" && m === "GET") {
-    return json({ runs: await listRuns(env.DB, new URL(req.url).searchParams.get("rigId") ?? undefined) });
+    const res: RunListResponse = { runs: await listRuns(env.DB, new URL(req.url).searchParams.get("rigId") ?? undefined) };
+    return json(res);
   }
   if ((p = match("/api/runs/:runId", pathname)) && m === "GET") {
     const run = await getRun(env.DB, p.runId!);
@@ -139,7 +140,8 @@ export const handleApi: Handler = async (req, env) => {
     const raw = new URL(req.url).searchParams.get("status");
     const status = raw === null ? undefined : ApprovalState.safeParse(raw);
     if (status && !status.success) throw new HubError("bad_request", "unknown status");
-    return json({ approvals: await listApprovals(env.DB, status?.data) });
+    const res: ApprovalListResponse = { approvals: await listApprovals(env.DB, status?.data) };
+    return json(res);
   }
   if ((p = match("/api/approvals/:id", pathname)) && m === "POST") {
     const { decision } = await body(req, ApprovalDecision);

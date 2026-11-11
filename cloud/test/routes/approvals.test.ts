@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { Approval, ApprovalStatusResponse, CreateApprovalResponse, StoredRunEvent } from "@esp-auto/contracts";
+import { Approval, ApprovalStatusResponse, CreateApprovalResponse, StoredRunEvent, UiMessage } from "@esp-auto/contracts";
 import { describe, expect, it } from "vitest";
 import { insertRun, newRunId } from "../../src/db.js";
 import { hubFor } from "../../src/hub/client.js";
@@ -31,7 +31,7 @@ describe("approvals", () => {
     const { rig, runId } = await setup();
     const ui = await openUi(rig.rigId);
     const approvalId = await createApproval(rig.rigId, runId);
-    const ev = StoredRunEvent.parse(await ui.next((m) => "seq" in m));
+    const ev = StoredRunEvent.parse((await ui.next<{ event: unknown }>((m) => m.t === "event")).event);
     expect(ev).toMatchObject({ runId, event: { type: "approval", approvalId, status: "pending", summary: "Tap Send to Mom" } });
     expect(await runStatus(runId)).toBe("waiting_approval");
     const list = await (await api("/api/approvals?status=pending")).json<{ approvals: Approval[] }>();

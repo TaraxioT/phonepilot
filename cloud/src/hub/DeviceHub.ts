@@ -2,7 +2,7 @@
 import {
   BridgeEvent, BridgeHello, ClipboardRequest, ClipboardSet, CmdEnvelope, CommandInput, type DeviceAck, DeviceAck as DeviceAckSchema,
   type Frame, FrameError, FrameOptions, FrameRequest, FrameResponse, HubError, PhoneAck, PhoneHello, type Platform, PointerMode, RigStatus,
-  RunEvent, type StoredRunEvent, type ApprovalState, type CreateApprovalRequest,
+  RunEvent, type StoredRunEvent, type UiMessage, type ApprovalState, type CreateApprovalRequest,
 } from "@esp-auto/contracts";
 import { DurableObject } from "cloudflare:workers";
 import { ulid } from "ulid";
@@ -104,7 +104,8 @@ export class DeviceHub extends DurableObject<Env> {
     });
   }
 
-  protected broadcast(msg: unknown): void {
+  /** Sends a UiMessage to every ui socket. */
+  protected broadcast(msg: UiMessage): void {
     const text = JSON.stringify(msg);
     for (const ws of this.ctx.getWebSockets("ui")) {
       try { ws.send(text); } catch { /* closing */ }
@@ -112,7 +113,7 @@ export class DeviceHub extends DurableObject<Env> {
   }
 
   protected broadcastStatus(): void {
-    if (this.ctx.getWebSockets("ui").length) this.broadcast(this.currentStatus());
+    if (this.ctx.getWebSockets("ui").length) this.broadcast({ t: "status", status: this.currentStatus() });
   }
 
   // ── sockets ──────────────────────────────────────────────────────────────
@@ -132,7 +133,7 @@ export class DeviceHub extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
     this.ctx.acceptWebSocket(server, [role]);
-    if (role === "ui") server.send(JSON.stringify(this.currentStatus()));
+    if (role === "ui") server.send(JSON.stringify({ t: "status", status: this.currentStatus() } satisfies UiMessage));
     else this.update((s) => { s[role].lastSeen = Date.now(); });
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -340,7 +341,7 @@ export class DeviceHub extends DurableObject<Env> {
       "INSERT INTO run_seq (run_id, seq) VALUES (?, 1) ON CONFLICT(run_id) DO UPDATE SET seq = seq + 1 RETURNING seq", runId).one().seq;
     const stored: StoredRunEvent = { runId, seq, ts: Date.now(), event: parsed.data };
     await insertRunEvent(this.env.DB, stored);
-    this.broadcast(stored);
+    this.broadcast({ t: "event", event: stored });
     return stored;
   }
 

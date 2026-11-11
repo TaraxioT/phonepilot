@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
-import { CmdEnvelope, DeviceAck, hubErrorCode, RigStatus, StoredRunEvent } from "@esp-auto/contracts";
+import { CmdEnvelope, DeviceAck, hubErrorCode, RigStatus, StoredRunEvent, UiMessage } from "@esp-auto/contracts";
 import { describe, expect, it } from "vitest";
 import { hubFor } from "../../src/hub/client.js";
 import type { DeviceHub } from "../../src/hub/DeviceHub.js";
@@ -146,13 +146,14 @@ describe("DeviceHub commands", () => {
     const { rig, bridge, hub } = await rigWithBridge();
     autoAck(bridge);
     const ui = await openUi(rig.rigId);
-    await ui.next((m) => "paused" in m); // initial RigStatus
+    expect(UiMessage.parse(await ui.next()).t).toBe("status"); // initial RigStatus
     const ack = await hub.sendCommand({ cmd: tap, runId: "run-1" });
-    const pushed = StoredRunEvent.parse(await ui.next((m) => "seq" in m));
+    const pushed = StoredRunEvent.parse((await ui.next<{ event: unknown }>((m) => m.t === "event")).event);
     expect(pushed).toMatchObject({ runId: "run-1", seq: 1, event: { type: "command", cmd: { op: "tap" }, ack } });
     await hub.sendCommand({ cmd: tap, runId: "run-1" });
     const rows = await env.DB.prepare("SELECT seq, json FROM run_events WHERE run_id = 'run-1' ORDER BY seq").all<{ seq: number; json: string }>();
     expect(rows.results.map((r) => r.seq)).toEqual([1, 2]);
+    for (const m of ui.messages) UiMessage.parse(m); // only UiMessage envelopes, never bare RigStatus / StoredRunEvent
     expect(JSON.parse(rows.results[0]!.json)).toMatchObject({ type: "command", ack: { ok: true } });
   });
 
@@ -185,9 +186,9 @@ describe("DeviceHub commands", () => {
   it("ui socket gets RigStatus on connect and on changes", async () => {
     const { rig, hub } = await rigWithBridge();
     const ui = await openUi(rig.rigId);
-    expect(RigStatus.parse(await ui.next())).toMatchObject({ rigId: rig.rigId, bridge: { online: true } });
+    expect(UiMessage.parse(await ui.next())).toMatchObject({ t: "status", status: { rigId: rig.rigId, bridge: { online: true } } });
     await hub.stop();
-    expect(await ui.next((m) => m.paused === true)).toMatchObject({ rigId: rig.rigId });
+    expect(await ui.next((m) => m.t === "status" && (m.status as { paused: boolean }).paused)).toMatchObject({ status: { rigId: rig.rigId } });
   });
 
   it("claimRun is exclusive until released", async () => {

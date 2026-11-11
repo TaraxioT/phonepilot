@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
-import { CmdEnvelope, FrameRequest, hubErrorCode, InternalFrameResponse, StoredRunEvent } from "@esp-auto/contracts";
+import { CmdEnvelope, FrameRequest, hubErrorCode, InternalFrameResponse, StoredRunEvent, UiMessage } from "@esp-auto/contracts";
 import { describe, expect, it } from "vitest";
 import { hubFor } from "../../src/hub/client.js";
 import type { DeviceHub } from "../../src/hub/DeviceHub.js";
@@ -114,7 +114,7 @@ describe("frames", () => {
     autoFrame(phone);
     const ui = await openUi(rig.rigId);
     const frame = await hub.getFrame({ runId: "run-f", settleMs: 0 });
-    const ev = StoredRunEvent.parse(await ui.next((m) => "seq" in m));
+    const ev = StoredRunEvent.parse((await ui.next<{ event: unknown }>((m) => m.t === "event")).event);
     expect(ev).toMatchObject({ runId: "run-f", event: { type: "frame", frameKey: frame.frameKey, w: 1206, h: 2622 } });
   });
 
