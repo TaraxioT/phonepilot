@@ -1,12 +1,14 @@
 // Lane C. One per rig: holds the bridge, phone and UI WebSockets; serializes commands and frame requests.
 import {
-  BridgeEvent, BridgeHello, CmdEnvelope, CommandInput, type DeviceAck, DeviceAck as DeviceAckSchema, HubError, type Platform,
-  PhoneHello, PointerMode, RigStatus, RunEvent, type StoredRunEvent,
+  BridgeEvent, BridgeHello, ClipboardRequest, ClipboardSet, CmdEnvelope, CommandInput, type DeviceAck, DeviceAck as DeviceAckSchema,
+  type Frame, FrameError, FrameOptions, FrameRequest, FrameResponse, HubError, PhoneAck, PhoneHello, type Platform, PointerMode, RigStatus,
+  RunEvent, type StoredRunEvent,
 } from "@esp-auto/contracts";
 import { DurableObject } from "cloudflare:workers";
 import { ulid } from "ulid";
 import { getRig, insertRunEvent } from "../db.js";
 import type { Env } from "../env.js";
+import { FRAME_BASE_MS, storeFrame } from "./frames.js";
 import { ACK_BASE_MS, ackTimeoutMs, Pending } from "./pending.js";
 
 export type SocketRole = "bridge" | "phone" | "ui";
@@ -32,6 +34,8 @@ const initialState = (): HubState => ({ rigId: null, platform: null, paused: fal
 export class DeviceHub extends DurableObject<Env> {
   /** Ack timeout base; tests lower it. */
   ackBaseMs = ACK_BASE_MS;
+  /** Frame wait beyond settleMs (also the clipboard ack wait); tests lower it. */
+  frameBaseMs = FRAME_BASE_MS;
   protected readonly pending = new Pending();
   private queue: Promise<unknown> = Promise.resolve();
   private recentSends: number[] = [];
@@ -175,6 +179,16 @@ export class DeviceHub extends DurableObject<Env> {
   }
 
   protected onPhoneMessage(msg: object): void {
+    const t = (msg as { t?: unknown }).t;
+    const id = (msg as { id?: unknown }).id;
+    if (t === "frame" || t === "frame_err" || t === "ack") {
+      const schema = t === "frame" ? FrameResponse : t === "frame_err" ? FrameError : PhoneAck;
+      const parsed = schema.safeParse(msg);
+      if (parsed.success) this.pending.resolve(parsed.data.id, parsed.data);
+      else if (typeof id === "string") this.pending.reject(id, new HubError("internal", `invalid ${t} from phone`));
+      this.update((s) => { s.phone.lastSeen = Date.now(); }, false);
+      return;
+    }
     const hello = PhoneHello.safeParse(msg);
     if (hello.success) {
       const h = hello.data;
@@ -272,13 +286,47 @@ export class DeviceHub extends DurableObject<Env> {
     if (this.state().activeRunId === runId) this.update((s) => { s.activeRunId = null; });
   }
 
-  // ── frames and clipboard (task C3) ────────────────────────────────────────
-  async getFrame(_opts: unknown): Promise<unknown> {
-    throw new HubError("not_implemented", "getFrame");
+  // ── frames and clipboard ─────────────────────────────────────────────────
+  /**
+   * Asks the phone for a fresh frame once everything queued before it has been acked, stores the JPEG in R2 and
+   * returns it. Rejects phone_offline (no phone, not broadcasting, or no frame within frameBaseMs + settleMs).
+   */
+  async getFrame(input: (Partial<FrameOptions> & { runId?: string }) | undefined = {}): Promise<Frame> {
+    const { runId, ...rest } = input ?? {};
+    const parsed = FrameOptions.safeParse(rest);
+    if (!parsed.success) throw new HubError("bad_request", parsed.error.issues.map((i) => i.message).join("; "));
+    const opts = parsed.data;
+    return this.enqueue(async () => {
+      const ws = this.socket("phone");
+      if (!ws) throw new HubError("phone_offline", "no phone connected");
+      const req = FrameRequest.parse({ ...opts, t: "frame_req", id: ulid() });
+      const reply = this.pending.wait<FrameResponse | FrameError>(req.id, ws, this.frameBaseMs + opts.settleMs, "phone_offline",
+        `no frame within ${this.frameBaseMs + opts.settleMs} ms`);
+      ws.send(JSON.stringify(req));
+      const msg = await reply;
+      if (msg.t === "frame_err") {
+        throw msg.err === "not_broadcasting" ? new HubError("phone_offline", "phone is not broadcasting") : new HubError("internal", `frame_err ${msg.err}`);
+      }
+      const frame = await storeFrame(this.env.FRAMES, this.rigId(), msg);
+      if (runId) await this.appendRunEvent(runId, { type: "frame", frameKey: frame.frameKey, w: frame.w, h: frame.h });
+      return frame;
+    });
   }
 
-  async setClipboard(_text: string): Promise<void> {
-    throw new HubError("not_implemented", "setClipboard");
+  /** Android only: sets the phone's clipboard (in command order). */
+  async setClipboard(text: string): Promise<void> {
+    const parsed = ClipboardRequest.safeParse({ text });
+    if (!parsed.success) throw new HubError("bad_request", "clipboard text must be a string of at most 4000 characters");
+    if ((await this.platform()) === "ios") throw new HubError("unsupported_on_platform", "clipboard_set is Android only");
+    return this.enqueue(async () => {
+      const ws = this.socket("phone");
+      if (!ws) throw new HubError("phone_offline", "no phone connected");
+      const msg = ClipboardSet.parse({ t: "clipboard_set", id: ulid(), text: parsed.data.text });
+      const reply = this.pending.wait<PhoneAck>(msg.id, ws, this.frameBaseMs, "timeout", "no clipboard ack");
+      ws.send(JSON.stringify(msg));
+      const ack = await reply;
+      if (!ack.ok) throw new HubError("internal", "phone refused clipboard_set");
+    });
   }
 
   // ── run events ───────────────────────────────────────────────────────────
