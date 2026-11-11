@@ -10,7 +10,7 @@ struct PairView: View {
     var body: some View {
         Form {
             Section("Scan the pairing code") {
-                QRScannerView { model.pair(with: $0) }
+                QRScannerView { model.propose($0) }
                     .frame(height: 280)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .listRowInsets(EdgeInsets())
@@ -20,7 +20,7 @@ struct PairView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .font(.footnote.monospaced())
-                Button("Pair") { model.pair(with: manual) }
+                Button("Pair") { model.propose(manual) }
                     .disabled(manual.isEmpty)
             }
             if let err = model.pairError {
