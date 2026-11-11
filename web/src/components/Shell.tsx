@@ -1,11 +1,13 @@
 import { NavLink, Outlet } from "react-router";
 import { useApprovals } from "../api";
+import { ApprovalWatcher } from "./ApprovalWatcher";
 
 export function Shell() {
   const pending = useApprovals("pending");
   const count = pending.data?.approvals.length ?? 0;
   return (
     <div className="shell">
+      <ApprovalWatcher />
       <header className="topbar">
         <NavLink to="/" className="wordmark" aria-label="esp-auto home">
           <span className="wordmark-mark" aria-hidden />esp-auto

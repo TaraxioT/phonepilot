@@ -358,3 +358,45 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px
   .tl-item::before { left: 50px; }
 }
 @media (max-width: 480px) { .tl-frame { width: 150px; } }
+
+/* ── Approvals ───────────────────────────────────────────────────────── */
+.lede { margin: 0; max-width: 62ch; }
+.approval-list { display: grid; gap: var(--gap); }
+.approval {
+  display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 1fr); gap: 20px; align-items: start;
+  background: var(--face); border: 1px solid var(--rule); border-left: 6px solid var(--amber); border-radius: var(--r); padding: 16px;
+}
+.approval[data-state="approved"] { border-left-color: var(--lamp-on); }
+.approval[data-state="denied"], .approval[data-state="expired"] { border-left-color: var(--lamp-off); }
+.approval-list-past .approval { grid-template-columns: minmax(0, 90px) minmax(0, 1fr); padding: 12px; opacity: 0.85; }
+.approval-list-past .approval-summary { font-size: 1.2rem; }
+.approval-frame { border-radius: 14px; overflow: hidden; border: 1px solid var(--rule); background: var(--glass); }
+.approval-frame .device-blank { aspect-ratio: 9 / 16; border-radius: 0; }
+.approval-body { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.approval-summary { font-size: clamp(1.4rem, 4vw, 1.9rem); overflow-wrap: anywhere; }
+.approval-state { margin: 0; font-family: var(--font-legend); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--amber); }
+.approval-state .mono { font-family: var(--font-mono); font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--ink-2); }
+.approval-state[data-state="approved"] { color: var(--lamp-on); }
+.approval-state[data-state="denied"], .approval-state[data-state="expired"] { color: var(--ink-2); }
+/* Deny and Approve sit far apart, each a full thumb wide. */
+.approval-actions { display: flex; justify-content: space-between; gap: 32px; margin-top: 6px; }
+.btn-deny, .btn-approve {
+  flex: 0 1 200px; min-height: 56px; border-radius: var(--r); cursor: pointer;
+  font: 700 1.05rem/1 var(--font-legend); letter-spacing: 0.1em; text-transform: uppercase;
+}
+.btn-deny { background: transparent; color: var(--ink); border: 2px solid var(--ink-2); }
+.btn-deny:hover:not(:disabled) { border-color: var(--ink); background: var(--panel); }
+.btn-approve { position: relative; overflow: hidden; background: var(--ink); color: var(--panel); border: 2px solid var(--ink); }
+.btn-approve:hover:not(:disabled) { filter: brightness(1.15); }
+.btn-approve-label { position: relative; }
+.btn-approve-fill { position: absolute; inset: 0 auto 0 0; width: 0; background: color-mix(in srgb, var(--panel) 28%, transparent); }
+.btn-approve[data-armed="false"] { opacity: 0.7; }
+.btn-approve[data-armed="false"] .btn-approve-fill { animation: arming linear forwards; }
+@keyframes arming { to { width: 100%; } }
+@media (max-width: 560px) {
+  .approval { grid-template-columns: minmax(0, 110px) minmax(0, 1fr); gap: 14px; padding: 12px; }
+  .approval-actions { grid-column: 1 / -1; gap: 20px; }
+  .btn-deny, .btn-approve { flex: 1 1 0; }
+}
+.approval-actions { grid-column: 2; }
+@media (max-width: 560px) { .approval-actions { grid-column: 1 / -1; } }
