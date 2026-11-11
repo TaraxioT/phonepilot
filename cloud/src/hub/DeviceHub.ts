@@ -1,10 +1,295 @@
-// Lane C. One per rig: holds the bridge, phone and UI WebSockets; serializes commands.
+// Lane C. One per rig: holds the bridge, phone and UI WebSockets; serializes commands and frame requests.
+import {
+  BridgeEvent, BridgeHello, CmdEnvelope, CommandInput, type DeviceAck, DeviceAck as DeviceAckSchema, HubError, type Platform,
+  PhoneHello, PointerMode, RigStatus, RunEvent, type StoredRunEvent,
+} from "@esp-auto/contracts";
 import { DurableObject } from "cloudflare:workers";
+import { ulid } from "ulid";
+import { getRig, insertRunEvent } from "../db.js";
 import type { Env } from "../env.js";
-import { notImplemented } from "../env.js";
+import { ACK_BASE_MS, ackTimeoutMs, Pending } from "./pending.js";
+
+export type SocketRole = "bridge" | "phone" | "ui";
+export const ROLE_HEADER = "X-Hub-Role";
+export const RIG_HEADER = "X-Rig-Id";
+/** Close code sent to a bridge or phone socket that a newer connection replaced. */
+export const CLOSE_REPLACED = 4000;
+/** Commands per second per rig. */
+export const RATE_LIMIT = 10;
+
+interface HubState {
+  rigId: string | null;
+  platform: Platform | null;
+  paused: boolean;
+  activeRunId: string | null;
+  bridge: { fw?: string; mode?: PointerMode; bleConnected: boolean; lastSeen: number | null };
+  phone: { platform?: Platform; screen?: { w: number; h: number }; appVer?: string; lastSeen: number | null };
+}
+
+const initialState = (): HubState => ({ rigId: null, platform: null, paused: false, activeRunId: null,
+  bridge: { bleConnected: false, lastSeen: null }, phone: { lastSeen: null } });
 
 export class DeviceHub extends DurableObject<Env> {
-  override async fetch(_req: Request): Promise<Response> {
-    return notImplemented("DeviceHub.fetch");
+  /** Ack timeout base; tests lower it. */
+  ackBaseMs = ACK_BASE_MS;
+  protected readonly pending = new Pending();
+  private queue: Promise<unknown> = Promise.resolve();
+  private recentSends: number[] = [];
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS hub_state (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS run_seq (run_id TEXT PRIMARY KEY, seq INTEGER NOT NULL);`);
+  }
+
+  // ── state ────────────────────────────────────────────────────────────────
+  protected state(): HubState {
+    const row = this.ctx.storage.sql.exec<{ v: string }>("SELECT v FROM hub_state WHERE k = 'state'").toArray()[0];
+    return row ? { ...initialState(), ...JSON.parse(row.v) } : initialState();
+  }
+
+  protected update(fn: (s: HubState) => void, notify = true): HubState {
+    const s = this.state();
+    fn(s);
+    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO hub_state (k, v) VALUES ('state', ?)", JSON.stringify(s));
+    if (notify) this.broadcastStatus();
+    return s;
+  }
+
+  protected rigId(): string {
+    return this.ctx.id.name ?? this.state().rigId ?? this.ctx.id.toString();
+  }
+
+  /** The rig's platform from D1 (cached), falling back to the phone's hello. */
+  protected async platform(): Promise<Platform | null> {
+    const s = this.state();
+    if (s.platform) return s.platform;
+    const rig = await getRig(this.env.DB, this.rigId());
+    const platform = rig?.platform ?? s.phone.platform ?? null;
+    if (platform) this.update((st) => { st.platform = platform; }, false);
+    return platform;
+  }
+
+  protected socket(role: SocketRole): WebSocket | null {
+    return this.ctx.getWebSockets(role).find((ws) => ws.readyState === WebSocket.OPEN) ?? null;
+  }
+
+  private lastSeen(role: "bridge" | "phone", stored: number | null): number | null {
+    let best = stored;
+    for (const ws of this.ctx.getWebSockets(role)) {
+      const t = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? null;
+      if (t !== null && (best === null || t > best)) best = t;
+    }
+    return best;
+  }
+
+  private currentStatus(): RigStatus {
+    const s = this.state();
+    const bridgeOnline = this.socket("bridge") !== null;
+    const phoneOnline = this.socket("phone") !== null;
+    return RigStatus.parse({
+      rigId: this.rigId(), paused: s.paused, activeRunId: s.activeRunId,
+      bridge: { online: bridgeOnline, fw: s.bridge.fw, mode: s.bridge.mode, bleConnected: bridgeOnline && s.bridge.bleConnected,
+        lastSeen: this.lastSeen("bridge", s.bridge.lastSeen) },
+      phone: { online: phoneOnline, platform: s.phone.platform, screen: s.phone.screen, appVer: s.phone.appVer,
+        lastSeen: this.lastSeen("phone", s.phone.lastSeen) },
+    });
+  }
+
+  protected broadcast(msg: unknown): void {
+    const text = JSON.stringify(msg);
+    for (const ws of this.ctx.getWebSockets("ui")) {
+      try { ws.send(text); } catch { /* closing */ }
+    }
+  }
+
+  protected broadcastStatus(): void {
+    if (this.ctx.getWebSockets("ui").length) this.broadcast(this.currentStatus());
+  }
+
+  // ── sockets ──────────────────────────────────────────────────────────────
+  override async fetch(req: Request): Promise<Response> {
+    if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response("expected websocket", { status: 426 });
+    const role = req.headers.get(ROLE_HEADER) as SocketRole | null;
+    if (role !== "bridge" && role !== "phone" && role !== "ui") return new Response("bad role", { status: 400 });
+    const rigId = req.headers.get(RIG_HEADER);
+    if (rigId && this.state().rigId !== rigId) this.update((s) => { s.rigId = rigId; }, false);
+
+    if (role !== "ui") {
+      for (const old of this.ctx.getWebSockets(role)) {
+        this.socketGone(old, role);
+        try { old.close(CLOSE_REPLACED, "replaced by a newer connection"); } catch { /* already closed */ }
+      }
+    }
+    const pair = new WebSocketPair();
+    const [client, server] = [pair[0], pair[1]];
+    this.ctx.acceptWebSocket(server, [role]);
+    if (role === "ui") server.send(JSON.stringify(this.currentStatus()));
+    else this.update((s) => { s[role].lastSeen = Date.now(); });
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  private roleOf(ws: WebSocket): SocketRole | null {
+    const tag = this.ctx.getTags(ws)[0];
+    return tag === "bridge" || tag === "phone" || tag === "ui" ? tag : null;
+  }
+
+  override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    const role = this.roleOf(ws);
+    if (role === null || role === "ui" || typeof message !== "string") return;
+    let msg: unknown;
+    try { msg = JSON.parse(message); } catch { return; }
+    if (typeof msg !== "object" || msg === null || !("t" in msg)) return;
+    if (role === "bridge") this.onBridgeMessage(msg);
+    else this.onPhoneMessage(msg);
+  }
+
+  private onBridgeMessage(msg: object): void {
+    const now = Date.now();
+    const ack = DeviceAckSchema.safeParse(msg);
+    if (ack.success) {
+      this.pending.resolve(ack.data.id, ack.data);
+      this.update((s) => { s.bridge.lastSeen = now; }, false);
+      return;
+    }
+    const hello = BridgeHello.safeParse(msg);
+    if (hello.success) {
+      const h = hello.data;
+      this.update((s) => { s.bridge = { fw: h.fw, mode: h.mode, bleConnected: h.bleConnected, lastSeen: now }; });
+      return;
+    }
+    const evt = BridgeEvent.safeParse(msg);
+    if (evt.success) {
+      const e = evt.data;
+      this.update((s) => {
+        s.bridge.lastSeen = now;
+        if (e.kind === "ble_connected") s.bridge.bleConnected = true;
+        if (e.kind === "ble_disconnected") s.bridge.bleConnected = false;
+        if (e.kind === "mode_changed") {
+          const mode = PointerMode.safeParse(e.detail);
+          if (mode.success) s.bridge.mode = mode.data;
+        }
+      });
+    }
+  }
+
+  protected onPhoneMessage(msg: object): void {
+    const hello = PhoneHello.safeParse(msg);
+    if (hello.success) {
+      const h = hello.data;
+      this.update((s) => { s.phone = { platform: h.platform, screen: h.screen, appVer: h.appVer, lastSeen: Date.now() }; });
+    }
+  }
+
+  override async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+    const role = this.roleOf(ws);
+    if (role && role !== "ui") this.socketGone(ws, role);
+    try { ws.close(code, reason); } catch { /* already closed */ }
+    this.broadcastStatus();
+  }
+
+  override async webSocketError(ws: WebSocket): Promise<void> {
+    const role = this.roleOf(ws);
+    if (role && role !== "ui") this.socketGone(ws, role);
+    this.broadcastStatus();
+  }
+
+  private socketGone(ws: WebSocket, role: "bridge" | "phone"): void {
+    const code = role === "bridge" ? "bridge_offline" : "phone_offline";
+    this.pending.rejectSocket(ws, () => new HubError(code, `${role} disconnected`));
+  }
+
+  // ── commands ─────────────────────────────────────────────────────────────
+  /** Runs `task` after everything queued before it (commands, frames and clipboard share one queue). */
+  protected enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(task, task);
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private takeRateSlot(): void {
+    const now = Date.now();
+    this.recentSends = this.recentSends.filter((t) => now - t < 1000);
+    if (this.recentSends.length >= RATE_LIMIT) throw new HubError("busy", `more than ${RATE_LIMIT} commands per second`);
+    this.recentSends.push(now);
+  }
+
+  async sendCommand(input: unknown): Promise<DeviceAck> {
+    const parsed = CommandInput.safeParse(input);
+    if (!parsed.success) throw new HubError("bad_request", parsed.error.issues.map((i) => i.message).join("; "));
+    const { cmd, runId } = parsed.data;
+    if (this.state().paused) throw new HubError("paused", "rig is paused");
+    this.takeRateSlot();
+    return this.enqueue(async () => {
+      if (this.state().paused) throw new HubError("paused", "rig is paused");
+      const ws = this.socket("bridge");
+      if (!ws) throw new HubError("bridge_offline", "no bridge connected");
+      const env = CmdEnvelope.parse({ t: "cmd", id: ulid(), cmd });
+      const reply = this.pending.wait<DeviceAck>(env.id, ws, ackTimeoutMs(env.cmd, this.ackBaseMs), "timeout", `no ack for ${env.cmd.op}`);
+      ws.send(JSON.stringify(env));
+      const ack = await reply;
+      if (runId) await this.appendRunEvent(runId, { type: "command", cmd: env.cmd, ack });
+      return ack;
+    });
+  }
+
+  /** Kill switch: pauses the rig and sends release_all immediately (not queued behind other commands). */
+  async stop(): Promise<RigStatus> {
+    this.update((s) => { s.paused = true; });
+    const ws = this.socket("bridge");
+    if (ws) {
+      const env = CmdEnvelope.parse({ t: "cmd", id: ulid(), cmd: { op: "release_all" } });
+      this.pending.wait(env.id, ws, this.ackBaseMs, "timeout", "release_all").catch(() => undefined);
+      ws.send(JSON.stringify(env));
+    }
+    return this.currentStatus();
+  }
+
+  async resume(): Promise<RigStatus> {
+    this.update((s) => { s.paused = false; });
+    return this.currentStatus();
+  }
+
+  async status(): Promise<RigStatus> {
+    return this.currentStatus();
+  }
+
+  async setActiveRun(runId: string | null): Promise<void> {
+    this.update((s) => { s.activeRunId = runId; });
+  }
+
+  /** Atomically makes `runId` the active run. False when another run is active. */
+  async claimRun(runId: string): Promise<boolean> {
+    const s = this.state();
+    if (s.activeRunId && s.activeRunId !== runId) return false;
+    this.update((st) => { st.activeRunId = runId; });
+    return true;
+  }
+
+  /** Clears the active run only if it is still `runId`. */
+  async releaseRun(runId: string): Promise<void> {
+    if (this.state().activeRunId === runId) this.update((s) => { s.activeRunId = null; });
+  }
+
+  // ── frames and clipboard (task C3) ────────────────────────────────────────
+  async getFrame(_opts: unknown): Promise<unknown> {
+    throw new HubError("not_implemented", "getFrame");
+  }
+
+  async setClipboard(_text: string): Promise<void> {
+    throw new HubError("not_implemented", "setClipboard");
+  }
+
+  // ── run events ───────────────────────────────────────────────────────────
+  async appendRunEvent(runId: string, ev: unknown): Promise<StoredRunEvent> {
+    const parsed = RunEvent.safeParse(ev);
+    if (!parsed.success) throw new HubError("bad_request", parsed.error.issues.map((i) => i.message).join("; "));
+    const seq = this.ctx.storage.sql.exec<{ seq: number }>(
+      "INSERT INTO run_seq (run_id, seq) VALUES (?, 1) ON CONFLICT(run_id) DO UPDATE SET seq = seq + 1 RETURNING seq", runId).one().seq;
+    const stored: StoredRunEvent = { runId, seq, ts: Date.now(), event: parsed.data };
+    await insertRunEvent(this.env.DB, stored);
+    this.broadcast(stored);
+    return stored;
   }
 }

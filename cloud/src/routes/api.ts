@@ -1,9 +1,10 @@
 // Lane C. Public /api/* (Cloudflare Access) except /api/recipes*.
 import { CreateRigRequest, type CreateRigResponse, HubError, type RigListResponse, type RigStatus } from "@esp-auto/contracts";
 import { newToken, requireAccess, sha256Hex } from "../auth.js";
-import { insertRig, listRigs, newId } from "../db.js";
+import { getRig, insertRig, listRigs, newId } from "../db.js";
 import type { Env, Handler } from "../env.js";
-import { body, json } from "./router.js";
+import { body, json, match } from "./router.js";
+import { forwardSocket } from "./ws.js";
 
 export const offlineStatus = (rigId: string): RigStatus => ({ rigId, paused: false, activeRunId: null,
   bridge: { online: false, bleConnected: false, lastSeen: null }, phone: { online: false, lastSeen: null } });
@@ -35,5 +36,10 @@ export const handleApi: Handler = async (req, env) => {
   const m = req.method;
   if (pathname === "/api/rigs" && m === "GET") return getRigs(env);
   if (pathname === "/api/rigs" && m === "POST") return createRig(req, env);
+  let p;
+  if ((p = match("/api/rigs/:rigId/ws", pathname)) && m === "GET") {
+    if (!(await getRig(env.DB, p.rigId!))) throw new HubError("not_found", "rig");
+    return forwardSocket(req, env, p.rigId!, "ui");
+  }
   throw new HubError("not_found", `${m} ${pathname}`);
 };

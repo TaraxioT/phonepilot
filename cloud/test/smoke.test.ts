@@ -6,6 +6,7 @@ describe("worker skeleton", () => {
   it.each([
     "/api/rigs",
     "/internal/rigs/r1/status",
+    "/ws/bridge?rig=r1",
   ])("lane C route %s is implemented and refuses unauthenticated callers (401)", async (path) => {
     const res = await exports.default.fetch(`https://esp-auto.test${path}`);
     expect(res.status).toBe(401);
@@ -18,7 +19,6 @@ describe("worker skeleton", () => {
   });
 
   it.each([
-    ["/ws/bridge?rig=r1", 501],
     ["/api/recipes", 501],
     ["/hooks/recipes/x/run", 501],
     ["/internal/recipes", 501],
