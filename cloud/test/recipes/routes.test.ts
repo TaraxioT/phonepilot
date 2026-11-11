@@ -1,7 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { introspectWorkflow } from "cloudflare:test";
 import {
-  type RecipeDraft, RecipeDetail, RecipeSummary, SaveRecipeResponse, StartRunResponse, WebhookTokenResponse,
+  type RecipeDraft, RecipeDetail, RecipeListResponse, RecipeSummary, SaveRecipeResponse, StartRunResponse, WebhookTokenResponse,
 } from "@esp-auto/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listRunEvents } from "../../src/db.js";
@@ -82,8 +82,8 @@ describe("recipe storage", () => {
     const id = await createRecipe(draft({ name: "Listed" }));
     const res = await api("/api/recipes");
     expect(res.status).toBe(200);
-    const { recipes } = await res.json<{ recipes: unknown[] }>();
-    const mine = recipes.map((r) => RecipeSummary.parse(r)).find((r) => r.id === id);
+    const { recipes } = RecipeListResponse.parse(await res.json());
+    const mine = recipes.find((r) => r.id === id);
     expect(mine).toMatchObject({ name: "Listed", activeVersion: 1, latestVersion: 1 });
   });
 

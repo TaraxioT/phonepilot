@@ -1,6 +1,6 @@
 // Lane R. /api/recipes*, /hooks/*, /internal/recipes.
 import {
-  HookRunRequest, HubError, RecipeDraft, type RecipeSummary, RunRecipeRequest, type SaveRecipeResponse, SaveRecipeRequest, ScheduleRequest,
+  HookRunRequest, HubError, RecipeDraft, type RecipeListResponse, type RecipeSummary, RunRecipeRequest, type SaveRecipeResponse, SaveRecipeRequest, ScheduleRequest,
   type StartRunResponse, type WebhookTokenResponse,
 } from "@esp-auto/contracts";
 import { bearer, newToken, requireAccess, requireInternal, safeEqual, sha256Hex } from "../auth.js";
@@ -59,7 +59,7 @@ async function api(req: Request, env: Env, pathname: string): Promise<Response> 
   const m = req.method;
   let p;
   if (pathname === "/api/recipes") {
-    if (m === "GET") return json({ recipes: await listRecipeSummaries(env.DB) });
+    if (m === "GET") return json({ recipes: await listRecipeSummaries(env.DB) } satisfies RecipeListResponse);
     if (m === "POST") return json((await createRecipe(env.DB, await body(req, RecipeDraft), "user")) satisfies SaveRecipeResponse, 201);
   } else if ((p = match("/api/recipes/:id", pathname))) {
     if (m === "GET") return json((await getRecipeDetail(env.DB, p.id!)) ?? notFound(`recipe ${p.id}`));

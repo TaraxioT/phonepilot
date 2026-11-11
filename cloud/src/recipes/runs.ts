@@ -10,6 +10,9 @@ import { buildRepairPrompt } from "./repairPrompt.js";
 import { hubRigPort } from "./rigPort.js";
 import { getRecipe, getRecipeRow } from "./store.js";
 
+/** Seam for tests (same pattern as lane C's runDeps in routes/api.ts). */
+export const recipeRunDeps = { startAgentRun };
+
 /** 409: the rig already has an active run, or the recipe has no active version. */
 export class RecipeConflict extends Error {}
 
@@ -72,10 +75,12 @@ export async function startRepairRun(env: Env, rigId: string, req: RepairRequest
   await insertRun(env.DB, { id: runId, rigId, kind: "repair", status: "queued", prompt,
     recipeId: recipe.id, recipeVersion: recipe.version, summary: null, startedAt: Date.now(), endedAt: null });
   try {
-    await startAgentRun(env, { runId, rigId, kind: "repair", prompt, platform: recipe.platform,
+    await recipeRunDeps.startAgentRun(env, { runId, rigId, kind: "repair", prompt, platform: recipe.platform,
       repair: { recipeId: recipe.id, version: recipe.version, failedIndex, error: error satisfies ActionError } });
   } catch (e) {
-    await setRunStatus(env.DB, runId, "failed", `agent start failed: ${e instanceof Error ? e.message : String(e)}`);
+    const summary = `agent start failed: ${e instanceof Error ? e.message : String(e)}`;
+    await setRunStatus(env.DB, runId, "failed", summary);
+    await hub.appendRunEvent(runId, { type: "done", outcome: "failed", summary }).catch(() => undefined);
     await hub.releaseRun(runId);
     return null;
   }
