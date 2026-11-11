@@ -1,0 +1,254 @@
+// MSW handlers for every /api route the UI uses. Request bodies are parsed with contract schemas; responses are
+// built from contracts/fixtures (via db.ts) and parsed before they leave, so a shape drift fails loudly here.
+import {
+  APPROVAL_TTL_MS,
+  type ApiError,
+  Approval,
+  ApprovalDecision,
+  CreateRigRequest,
+  CreateRigResponse,
+  type HubErrorCode,
+  HUB_ERROR_STATUS,
+  RecipeDraft,
+  RecipeSummary,
+  RecipeVersion,
+  RigListResponse,
+  RigStatus,
+  type RunEvent,
+  RunDetail,
+  RunRecipeRequest,
+  SaveRecipeResponse,
+  ScheduleRequest,
+  SnapshotResponse,
+  StartRunRequest,
+  StartRunResponse,
+  StoredRunEvent,
+  WebhookTokenResponse,
+} from "@esp-auto/contracts";
+import snapshotFixture from "@esp-auto/contracts/fixtures/SnapshotResponse.default.json";
+import { http, HttpResponse } from "msw/http";
+import { ws } from "msw/ws";
+import type { z } from "zod";
+import { ApprovalListResponse, RecipeListResponse, RunListResponse } from "../api";
+import { type MockDb, appendEvent, createMockDb, FIXTURE_FRAME_KEY, newRigStatus, nextId } from "./db";
+
+export const rigSocket = ws.link(/\/api\/rigs\/[^/]+\/ws$/);
+
+const json = <S extends z.ZodType>(schema: S, body: z.input<S>, status = 200) => HttpResponse.json(schema.parse(body) as object, { status });
+const fail = (error: HubErrorCode | "not_found", detail?: string) =>
+  HttpResponse.json({ error, ...(detail ? { detail } : {}) } satisfies ApiError, { status: HUB_ERROR_STATUS[error] });
+
+async function body<S extends z.ZodType>(req: Request, schema: S): Promise<z.infer<S> | Response> {
+  let raw: unknown;
+  try {
+    raw = await req.json();
+  } catch {
+    return fail("bad_request", "body is not JSON");
+  }
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) return fail("bad_request", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
+  return parsed.data;
+}
+
+/** Sends a message to every UI socket open for one rig. */
+export function pushToRig(rigId: string, msg: RigStatus | StoredRunEvent) {
+  for (const client of rigSocket.clients) {
+    if (decodeURIComponent(client.url.pathname.split("/")[3] ?? "") === rigId) client.send(JSON.stringify(msg));
+  }
+}
+
+export type HandlerOptions = {
+  /** Frame image served for every frameKey (a URL the browser can load). Tests leave it unset. */
+  frameImageUrl?: string;
+  /** Plays a short scripted run after POST /api/runs (dev only). */
+  live?: boolean;
+};
+
+export function createHandlers(db: MockDb = createMockDb(), opts: HandlerOptions = {}) {
+  const rig = (id: string) => db.rigs.find((r) => r.id === id);
+  const broadcastStatus = (id: string) => {
+    const r = rig(id);
+    if (r) pushToRig(id, RigStatus.parse(r.status));
+  };
+  const emit = (rigId: string, runId: string, event: RunEvent) => pushToRig(rigId, appendEvent(db, runId, event));
+  const summary = (id: string) => db.recipes.find((r) => r.recipe.id === id);
+
+  return [
+    rigSocket.addEventListener("connection", ({ client }) => {
+      const id = decodeURIComponent(client.url.pathname.split("/")[3] ?? "");
+      const r = rig(id);
+      if (r) client.send(JSON.stringify(RigStatus.parse(r.status)));
+    }),
+
+    // ── Rigs ──
+    http.get("/api/rigs", () => json(RigListResponse, { rigs: db.rigs })),
+    http.post("/api/rigs", async ({ request }) => {
+      const b = await body(request, CreateRigRequest);
+      if (b instanceof Response) return b;
+      const rigId = nextId(db, "rig");
+      db.rigs.push({ id: rigId, name: b.name, platform: b.platform, createdAt: db.now(), status: newRigStatus(rigId, b.platform, false) });
+      const phoneToken = `pt_${crypto.randomUUID().replaceAll("-", "")}`;
+      return json(CreateRigResponse, {
+        rigId, bridgeToken: `bt_${crypto.randomUUID().replaceAll("-", "")}`, phoneToken,
+        phonePairingUri: `phonebridge://pair?u=${encodeURIComponent(location.origin)}&r=${rigId}&t=${phoneToken}`,
+      });
+    }),
+    http.post("/api/rigs/:rigId/snapshot", ({ params }) => {
+      const r = rig(String(params.rigId));
+      if (!r) return fail("not_found", "rig");
+      if (!r.status.phone.online) return fail("phone_offline", "no phone socket");
+      return json(SnapshotResponse, snapshotFixture);
+    }),
+    http.post("/api/rigs/:rigId/stop", ({ params }) => {
+      const r = rig(String(params.rigId));
+      if (!r) return fail("not_found", "rig");
+      const runId = r.status.activeRunId;
+      r.status = { ...r.status, paused: true, activeRunId: null };
+      if (runId) {
+        const run = db.runs.find((x) => x.id === runId);
+        if (run && !run.endedAt) Object.assign(run, { status: "cancelled", endedAt: db.now(), summary: "Stopped from the kill switch." });
+        emit(r.id, runId, { type: "done", outcome: "cancelled", summary: "Stopped from the kill switch." });
+      }
+      broadcastStatus(r.id);
+      return json(RigStatus, r.status);
+    }),
+    http.post("/api/rigs/:rigId/resume", ({ params }) => {
+      const r = rig(String(params.rigId));
+      if (!r) return fail("not_found", "rig");
+      r.status = { ...r.status, paused: false };
+      broadcastStatus(r.id);
+      return json(RigStatus, r.status);
+    }),
+
+    // ── Runs ──
+    http.get("/api/runs", ({ request }) => {
+      const rigId = new URL(request.url).searchParams.get("rigId");
+      const runs = db.runs.filter((r) => !rigId || r.rigId === rigId).sort((a, b) => b.startedAt - a.startedAt);
+      return json(RunListResponse, { runs });
+    }),
+    http.get("/api/runs/:runId", ({ params }) => {
+      const run = db.runs.find((r) => r.id === params.runId);
+      if (!run) return fail("not_found", "run");
+      return json(RunDetail, { run, events: db.events.get(run.id) ?? [] });
+    }),
+    http.post("/api/runs", async ({ request }) => {
+      const b = await body(request, StartRunRequest);
+      if (b instanceof Response) return b;
+      const r = rig(b.rigId);
+      if (!r) return fail("not_found", "rig");
+      if (r.status.paused) return fail("paused", "rig is paused; resume it first");
+      if (r.status.activeRunId) return fail("busy", `run ${r.status.activeRunId} is active`);
+      const runId = nextId(db, "run");
+      db.runs.push({ id: runId, rigId: r.id, kind: "agent", status: "queued", prompt: b.prompt, recipeId: null, recipeVersion: null,
+        summary: null, startedAt: db.now(), endedAt: null });
+      r.status = { ...r.status, activeRunId: runId };
+      appendEvent(db, runId, { type: "status", status: "queued" });
+      if (opts.live) playScript(db, r.id, runId, emit);
+      return json(StartRunResponse, { runId });
+    }),
+
+    // ── Frames ──
+    http.get("/api/frames/*", () => (opts.frameImageUrl ? fetch(opts.frameImageUrl) : new HttpResponse(null, { status: 404 }))),
+
+    // ── Approvals ──
+    http.get("/api/approvals", ({ request }) => {
+      const status = new URL(request.url).searchParams.get("status");
+      for (const a of db.approvals) {
+        if (a.status === "pending" && db.now() - a.createdAt > APPROVAL_TTL_MS) Object.assign(a, { status: "expired", decidedAt: a.createdAt + APPROVAL_TTL_MS });
+      }
+      return json(ApprovalListResponse, { approvals: db.approvals.filter((a) => !status || a.status === status) });
+    }),
+    http.post("/api/approvals/:id", async ({ request, params }) => {
+      const b = await body(request, ApprovalDecision);
+      if (b instanceof Response) return b;
+      const a = db.approvals.find((x) => x.id === params.id);
+      if (!a) return fail("not_found", "approval");
+      if (a.status === "pending") {
+        Object.assign(a, { status: b.decision, decidedAt: db.now() });
+        const run = db.runs.find((r) => r.id === a.runId);
+        if (run) emit(a.rigId, run.id, { type: "approval", approvalId: a.id, status: b.decision, summary: a.summary });
+      }
+      return json(Approval, a);
+    }),
+
+    // ── Recipes ──
+    http.get("/api/recipes", () => json(RecipeListResponse, { recipes: db.recipes.map((r) => r.recipe) })),
+    http.post("/api/recipes", async ({ request }) => {
+      const b = await body(request, RecipeDraft);
+      if (b instanceof Response) return b;
+      const id = nextId(db, "rcp");
+      db.recipes.push({
+        recipe: RecipeSummary.parse({ id, name: b.name, platform: b.platform, activeVersion: null, latestVersion: 1, schedule: null }),
+        versions: [RecipeVersion.parse({ recipeId: id, version: 1, status: "draft", createdBy: "user", createdAt: db.now(), recipe: { ...b, id, version: 1 } })],
+      });
+      return json(SaveRecipeResponse, { recipeId: id, version: 1 });
+    }),
+    http.get("/api/recipes/:id", ({ params }) => {
+      const d = summary(String(params.id));
+      return d ? HttpResponse.json(d) : fail("not_found", "recipe");
+    }),
+    http.put("/api/recipes/:id", async ({ request, params }) => {
+      const d = summary(String(params.id));
+      if (!d) return fail("not_found", "recipe");
+      const b = await body(request, RecipeDraft);
+      if (b instanceof Response) return b;
+      const version = d.recipe.latestVersion + 1;
+      d.versions.unshift(RecipeVersion.parse({ recipeId: d.recipe.id, version, status: "draft", createdBy: "user", createdAt: db.now(),
+        recipe: { ...b, id: d.recipe.id, version } }));
+      d.recipe = { ...d.recipe, latestVersion: version, name: b.name };
+      return json(SaveRecipeResponse, { recipeId: d.recipe.id, version });
+    }),
+    http.post("/api/recipes/:id/versions/:v/promote", ({ params }) => {
+      const d = summary(String(params.id));
+      const v = d?.versions.find((x) => x.version === Number(params.v));
+      if (!d || !v) return fail("not_found", "recipe version");
+      for (const x of d.versions) if (x.status === "active") x.status = "retired";
+      v.status = "active";
+      d.recipe = { ...d.recipe, activeVersion: v.version };
+      return json(RecipeSummary, d.recipe);
+    }),
+    http.post("/api/recipes/:id/run", async ({ request, params }) => {
+      const d = summary(String(params.id));
+      if (!d) return fail("not_found", "recipe");
+      if (d.recipe.activeVersion === null) return fail("bad_request", "recipe has no active version");
+      const b = await body(request, RunRecipeRequest);
+      if (b instanceof Response) return b;
+      const r = rig(b.rigId);
+      if (!r) return fail("not_found", "rig");
+      if (r.status.paused) return fail("paused", "rig is paused; resume it first");
+      const runId = nextId(db, "run");
+      db.runs.push({ id: runId, rigId: r.id, kind: "recipe", status: "queued", prompt: null, recipeId: d.recipe.id,
+        recipeVersion: d.recipe.activeVersion, summary: null, startedAt: db.now(), endedAt: null });
+      appendEvent(db, runId, { type: "status", status: "queued" });
+      return json(StartRunResponse, { runId });
+    }),
+    http.put("/api/recipes/:id/schedule", async ({ request, params }) => {
+      const d = summary(String(params.id));
+      if (!d) return fail("not_found", "recipe");
+      const b = await body(request, ScheduleRequest);
+      if (b instanceof Response) return b;
+      d.recipe = { ...d.recipe, schedule: b.cron === null ? null : { cron: b.cron, rigId: b.rigId, params: b.params } };
+      return json(RecipeSummary, d.recipe);
+    }),
+    http.post("/api/recipes/:id/webhook-token", ({ params }) =>
+      summary(String(params.id)) ? json(WebhookTokenResponse, { token: `wh_${crypto.randomUUID().replaceAll("-", "")}` }) : fail("not_found", "recipe")),
+  ];
+}
+
+/** A short scripted agent run for local development, pushed over the rig socket. */
+function playScript(db: MockDb, rigId: string, runId: string, emit: (rigId: string, runId: string, e: RunEvent) => void) {
+  const steps: Array<[number, () => void]> = [
+    [400, () => emit(rigId, runId, { type: "status", status: "running" })],
+    [900, () => emit(rigId, runId, { type: "agent_text", text: "Looking at the home screen." })],
+    [1500, () => emit(rigId, runId, { type: "frame", frameKey: FIXTURE_FRAME_KEY, w: 460, h: 1024 })],
+    [2400, () => emit(rigId, runId, { type: "action", action: { op: "tap", x: 0.18, y: 0.62 }, ok: true })],
+    [3000, () => emit(rigId, runId, { type: "frame", frameKey: FIXTURE_FRAME_KEY, w: 460, h: 1024 })],
+    [3800, () => {
+      const id = nextId(db, "apr");
+      db.approvals.push(Approval.parse({ id, runId, rigId, summary: "Tap 'Confirm' in Settings", frameKey: FIXTURE_FRAME_KEY,
+        status: "pending", createdAt: db.now(), decidedAt: null }));
+      emit(rigId, runId, { type: "approval", approvalId: id, status: "pending", summary: "Tap 'Confirm' in Settings" });
+    }],
+  ];
+  for (const [ms, fn] of steps) setTimeout(fn, ms);
+}
