@@ -1,9 +1,10 @@
 // Lane C. Public /api/* (Cloudflare Access) except /api/recipes*.
-import { CreateRigRequest, type CreateRigResponse, HubError, type RigListResponse, type RigStatus } from "@esp-auto/contracts";
+import { ApprovalDecision, ApprovalState, CreateRigRequest, type CreateRigResponse, HubError, type RigListResponse, type RigStatus } from "@esp-auto/contracts";
 import { newToken, requireAccess, sha256Hex } from "../auth.js";
-import { getRig, insertRig, listRigs, newId } from "../db.js";
+import { getApproval, getRig, insertRig, listApprovals, listRigs, newId } from "../db.js";
+import { hubFor } from "../hub/client.js";
 import type { Env, Handler } from "../env.js";
-import { body, json, match } from "./router.js";
+import { body, conflict, json, match } from "./router.js";
 import { forwardSocket } from "./ws.js";
 
 export const offlineStatus = (rigId: string): RigStatus => ({ rigId, paused: false, activeRunId: null,
@@ -40,6 +41,20 @@ export const handleApi: Handler = async (req, env) => {
   if ((p = match("/api/rigs/:rigId/ws", pathname)) && m === "GET") {
     if (!(await getRig(env.DB, p.rigId!))) throw new HubError("not_found", "rig");
     return forwardSocket(req, env, p.rigId!, "ui");
+  }
+  if (pathname === "/api/approvals" && m === "GET") {
+    const raw = new URL(req.url).searchParams.get("status");
+    const status = raw === null ? undefined : ApprovalState.safeParse(raw);
+    if (status && !status.success) throw new HubError("bad_request", "unknown status");
+    return json({ approvals: await listApprovals(env.DB, status?.data) });
+  }
+  if ((p = match("/api/approvals/:id", pathname)) && m === "POST") {
+    const { decision } = await body(req, ApprovalDecision);
+    const approval = await getApproval(env.DB, p.id!);
+    if (!approval) throw new HubError("not_found", `approval ${p.id}`);
+    const res = await hubFor(env, approval.rigId).decideApproval(approval.id, decision);
+    if (!res.ok) return conflict(`approval is already ${res.status}`);
+    return json(await getApproval(env.DB, approval.id));
   }
   throw new HubError("not_found", `${m} ${pathname}`);
 };

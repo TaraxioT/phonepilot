@@ -2,11 +2,12 @@
 import {
   BridgeEvent, BridgeHello, ClipboardRequest, ClipboardSet, CmdEnvelope, CommandInput, type DeviceAck, DeviceAck as DeviceAckSchema,
   type Frame, FrameError, FrameOptions, FrameRequest, FrameResponse, HubError, PhoneAck, PhoneHello, type Platform, PointerMode, RigStatus,
-  RunEvent, type StoredRunEvent,
+  RunEvent, type StoredRunEvent, type ApprovalState, type CreateApprovalRequest,
 } from "@esp-auto/contracts";
 import { DurableObject } from "cloudflare:workers";
 import { ulid } from "ulid";
-import { getRig, insertRunEvent } from "../db.js";
+import { decideApprovalRow, getRig, insertApproval, insertRunEvent, setRunStatusIf } from "../db.js";
+import { ApprovalBook, DEFAULT_WAIT_MS, MAX_WAIT_MS } from "./approvals.js";
 import type { Env } from "../env.js";
 import { FRAME_BASE_MS, storeFrame } from "./frames.js";
 import { ACK_BASE_MS, ackTimeoutMs, Pending } from "./pending.js";
@@ -39,12 +40,14 @@ export class DeviceHub extends DurableObject<Env> {
   protected readonly pending = new Pending();
   private queue: Promise<unknown> = Promise.resolve();
   private recentSends: number[] = [];
+  protected readonly approvals: ApprovalBook;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS hub_state (k TEXT PRIMARY KEY, v TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS run_seq (run_id TEXT PRIMARY KEY, seq INTEGER NOT NULL);`);
+    this.approvals = new ApprovalBook(ctx.storage.sql);
   }
 
   // ── state ────────────────────────────────────────────────────────────────
@@ -339,5 +342,60 @@ export class DeviceHub extends DurableObject<Env> {
     await insertRunEvent(this.env.DB, stored);
     this.broadcast(stored);
     return stored;
+  }
+
+  // ── approvals ────────────────────────────────────────────────────────────
+  /** Creates a pending approval for a run on this rig; expires (= denied) after APPROVAL_TTL_MS. */
+  async createApproval(input: CreateApprovalRequest): Promise<{ approvalId: string }> {
+    const id = ulid();
+    const now = Date.now();
+    this.approvals.insert({ id, run_id: input.runId, summary: input.summary, created_at: now, status: "pending" });
+    await insertApproval(this.env.DB, { id, runId: input.runId, rigId: this.rigId(), summary: input.summary, frameKey: input.frameKey,
+      status: "pending", createdAt: now, decidedAt: null });
+    await setRunStatusIf(this.env.DB, input.runId, "running", "waiting_approval");
+    await this.appendRunEvent(input.runId, { type: "approval", approvalId: id, status: "pending", summary: input.summary });
+    await this.scheduleExpiry();
+    return { approvalId: id };
+  }
+
+  /** Current status; while pending, waits up to waitMs for a decision (long poll). */
+  async waitApproval(id: string, waitMs = DEFAULT_WAIT_MS): Promise<{ status: ApprovalState }> {
+    await this.expireOverdue();
+    const row = this.approvals.get(id);
+    if (!row) throw new HubError("not_found", `approval ${id}`);
+    if (row.status !== "pending" || waitMs <= 0) return { status: row.status };
+    const decided = await this.approvals.wait(id, Math.min(waitMs, MAX_WAIT_MS));
+    return { status: decided ?? this.approvals.get(id)?.status ?? "pending" };
+  }
+
+  /** Decides a pending approval. ok:false (status unchanged) when it was already decided or expired. */
+  async decideApproval(id: string, decision: "approved" | "denied"): Promise<{ ok: boolean; status: ApprovalState }> {
+    await this.expireOverdue();
+    const row = this.approvals.get(id);
+    if (!row) throw new HubError("not_found", `approval ${id}`);
+    if (!(await this.settle(row, decision))) return { ok: false, status: this.approvals.get(id)!.status };
+    return { ok: true, status: decision };
+  }
+
+  private async settle(row: { id: string; run_id: string; summary: string }, status: Exclude<ApprovalState, "pending">): Promise<boolean> {
+    if (!this.approvals.settle(row.id, status)) return false;
+    await decideApprovalRow(this.env.DB, row.id, status);
+    await setRunStatusIf(this.env.DB, row.run_id, "waiting_approval", "running");
+    await this.appendRunEvent(row.run_id, { type: "approval", approvalId: row.id, status, summary: row.summary });
+    return true;
+  }
+
+  private async expireOverdue(): Promise<void> {
+    for (const row of this.approvals.overdue()) await this.settle(row, "expired");
+  }
+
+  private async scheduleExpiry(): Promise<void> {
+    const next = this.approvals.nextExpiry();
+    if (next !== null) await this.ctx.storage.setAlarm(next);
+  }
+
+  override async alarm(): Promise<void> {
+    await this.expireOverdue();
+    await this.scheduleExpiry();
   }
 }

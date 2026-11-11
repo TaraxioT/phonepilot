@@ -89,3 +89,9 @@ export async function decideApprovalRow(db: D1Database, id: string, status: Excl
   const res = await db.prepare("UPDATE approvals SET status = ?, decided_at = ? WHERE id = ? AND status = 'pending'").bind(status, now, id).run();
   return res.meta.changes > 0;
 }
+
+/** Moves a run from `from` to `to` only if it is currently in `from`. */
+export async function setRunStatusIf(db: D1Database, id: string, from: RunStatus, to: RunStatus): Promise<boolean> {
+  const res = await db.prepare("UPDATE runs SET status = ? WHERE id = ? AND status = ?").bind(to, id, from).run();
+  return res.meta.changes > 0;
+}
