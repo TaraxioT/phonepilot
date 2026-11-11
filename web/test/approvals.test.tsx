@@ -24,7 +24,7 @@ describe("approvals", () => {
     // Nothing polls: the card must arrive because of the socket event.
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByRole("article", { name: "Tap 'Pay' in Wallet" })).not.toBeInTheDocument();
-    pushToRig("rig_01", { runId: "run_01", seq: 50, ts: Date.now(), event: { type: "approval", approvalId: "apr_02", status: "pending", summary: fresh.summary } });
+    pushToRig("rig_01", { t: "event", event: { runId: "run_01", seq: 50, ts: Date.now(), event: { type: "approval", approvalId: "apr_02", status: "pending", summary: fresh.summary } } });
     expect(await screen.findByRole("article", { name: "Tap 'Pay' in Wallet" })).toBeInTheDocument();
   });
 

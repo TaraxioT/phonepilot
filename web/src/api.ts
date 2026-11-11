@@ -3,17 +3,20 @@ import {
   ApiError,
   Approval,
   ApprovalDecision,
+  ApprovalListResponse,
   CreateRigRequest,
   CreateRigResponse,
   DeviceAck,
   CommandInput,
   RecipeDetail,
   RecipeDraft,
+  RecipeListResponse,
   RecipeSummary,
   RigListResponse,
   RigStatus,
   Run,
   RunDetail,
+  RunListResponse,
   RunRecipeRequest,
   SaveRecipeResponse,
   ScheduleRequest,
@@ -24,15 +27,6 @@ import {
 } from "@esp-auto/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
-
-// ── Pending contract change (docs/contract-changes.md, lane W, 2026-11-12) ──────────────────────────────────────────
-// http.ts has no list bodies yet. These are composed only from contract schemas and move to contracts when applied.
-export const RunListResponse = z.object({ runs: z.array(Run) });
-export const ApprovalListResponse = z.object({ approvals: z.array(Approval) });
-export const RecipeListResponse = z.object({ recipes: z.array(RecipeSummary) });
-export type RunListResponse = z.infer<typeof RunListResponse>;
-export type ApprovalListResponse = z.infer<typeof ApprovalListResponse>;
-export type RecipeListResponse = z.infer<typeof RecipeListResponse>;
 
 /** A failed /api call. `code` is the ApiError `error` field (e.g. "paused", "bridge_offline"), shown to the user as is. */
 export class ApiRequestError extends Error {

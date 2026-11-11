@@ -5,31 +5,34 @@ import {
   type ApiError,
   Approval,
   ApprovalDecision,
+  ApprovalListResponse,
   CreateRigRequest,
   CreateRigResponse,
   type HubErrorCode,
   HUB_ERROR_STATUS,
   RecipeDraft,
+  RecipeListResponse,
   RecipeSummary,
   RecipeVersion,
   RigListResponse,
   RigStatus,
   type RunEvent,
   RunDetail,
+  RunListResponse,
   RunRecipeRequest,
   SaveRecipeResponse,
   ScheduleRequest,
   SnapshotResponse,
   StartRunRequest,
   StartRunResponse,
-  StoredRunEvent,
+  type StoredRunEvent,
+  UiMessage,
   WebhookTokenResponse,
 } from "@esp-auto/contracts";
 import snapshotFixture from "@esp-auto/contracts/fixtures/SnapshotResponse.default.json";
 import { http, HttpResponse } from "msw/http";
 import { ws } from "msw/ws";
 import type { z } from "zod";
-import { ApprovalListResponse, RecipeListResponse, RunListResponse } from "../api";
 import { type MockDb, appendEvent, createMockDb, FIXTURE_FRAME_KEY, newRigStatus, nextId } from "./db";
 
 export const rigSocket = ws.link(/\/api\/rigs\/[^/]+\/ws$/);
@@ -50,12 +53,15 @@ async function body<S extends z.ZodType>(req: Request, schema: S): Promise<z.inf
   return parsed.data;
 }
 
-/** Sends a message to every UI socket open for one rig. */
-export function pushToRig(rigId: string, msg: RigStatus | StoredRunEvent) {
+/** Sends a UiMessage to every UI socket open for one rig. */
+export function pushToRig(rigId: string, msg: UiMessage) {
+  const text = JSON.stringify(UiMessage.parse(msg));
   for (const client of rigSocket.clients) {
-    if (decodeURIComponent(client.url.pathname.split("/")[3] ?? "") === rigId) client.send(JSON.stringify(msg));
+    if (decodeURIComponent(client.url.pathname.split("/")[3] ?? "") === rigId) client.send(text);
   }
 }
+const statusMsg = (status: RigStatus): UiMessage => ({ t: "status", status });
+const eventMsg = (event: StoredRunEvent): UiMessage => ({ t: "event", event });
 
 export type HandlerOptions = {
   /** Frame image served for every frameKey (a URL the browser can load). Tests leave it unset. */
@@ -68,16 +74,16 @@ export function createHandlers(db: MockDb = createMockDb(), opts: HandlerOptions
   const rig = (id: string) => db.rigs.find((r) => r.id === id);
   const broadcastStatus = (id: string) => {
     const r = rig(id);
-    if (r) pushToRig(id, RigStatus.parse(r.status));
+    if (r) pushToRig(id, statusMsg(r.status));
   };
-  const emit = (rigId: string, runId: string, event: RunEvent) => pushToRig(rigId, appendEvent(db, runId, event));
+  const emit = (rigId: string, runId: string, event: RunEvent) => pushToRig(rigId, eventMsg(appendEvent(db, runId, event)));
   const summary = (id: string) => db.recipes.find((r) => r.recipe.id === id);
 
   return [
     rigSocket.addEventListener("connection", ({ client }) => {
       const id = decodeURIComponent(client.url.pathname.split("/")[3] ?? "");
       const r = rig(id);
-      if (r) client.send(JSON.stringify(RigStatus.parse(r.status)));
+      if (r) client.send(JSON.stringify(UiMessage.parse(statusMsg(r.status))));
     }),
 
     // ── Rigs ──

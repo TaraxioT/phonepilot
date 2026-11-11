@@ -83,7 +83,7 @@ describe("rigs", () => {
     const phone = () => within(screen.getByRole("region", { name: "Status" })).getByText("Phone");
     expect(phone()).toHaveAttribute("data-state", "online");
     const s = db.rigs[0]!.status;
-    pushToRig("rig_01", RigStatus.parse({ ...s, phone: { online: false, lastSeen: s.phone.lastSeen } }));
+    pushToRig("rig_01", { t: "status", status: RigStatus.parse({ ...s, phone: { online: false, lastSeen: s.phone.lastSeen } }) });
     await waitFor(() => expect(phone()).toHaveAttribute("data-state", "offline"));
   });
 });

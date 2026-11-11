@@ -74,7 +74,7 @@ describe("runs", () => {
     renderApp("/runs/run_01");
     await screen.findByRole("list", { name: "Timeline" });
     await screen.findByText("Live");
-    pushToRig("rig_01", { runId: "run_01", seq: 99, ts: Date.now(), event: { type: "done", outcome: "succeeded", summary: "Alarm set for 7:00." } });
+    pushToRig("rig_01", { t: "event", event: { runId: "run_01", seq: 99, ts: Date.now(), event: { type: "done", outcome: "succeeded", summary: "Alarm set for 7:00." } } });
     await waitFor(() => expect(screen.getByRole("status", { name: "Outcome" })).toHaveTextContent("Alarm set for 7:00."));
   });
 });

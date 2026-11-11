@@ -1,6 +1,6 @@
-// UI WebSocket: /api/rigs/:rigId/ws pushes RigStatus and StoredRunEvent as bare JSON (see docs/contract-changes.md).
+// UI WebSocket: /api/rigs/:rigId/ws pushes UiMessage JSON ({t:"status",status} | {t:"event",event}); "pong" is plain text.
 // One shared connection per rig, ref-counted across components, reconnecting with backoff.
-import { RigStatus, StoredRunEvent } from "@esp-auto/contracts";
+import { type RigStatus, type StoredRunEvent, UiMessage } from "@esp-auto/contracts";
 import { useEffect, useSyncExternalStore } from "react";
 
 export type RigSocketState = { status: RigStatus | null; events: StoredRunEvent[]; connected: boolean };
@@ -17,8 +17,8 @@ export function rigSocketUrl(rigId: string, loc: Location = window.location): st
   return `${proto}//${loc.host}/api/rigs/${encodeURIComponent(rigId)}/ws`;
 }
 
-/** Tells the two pushed shapes apart by schema; anything else (e.g. "pong") is ignored. */
-export function parseSocketMessage(data: unknown): { kind: "event"; event: StoredRunEvent } | { kind: "status"; status: RigStatus } | null {
+/** Parses one socket message; anything that isn't a UiMessage (e.g. "pong") is ignored. */
+export function parseSocketMessage(data: unknown): UiMessage | null {
   if (typeof data !== "string" || !data.startsWith("{")) return null;
   let json: unknown;
   try {
@@ -26,11 +26,8 @@ export function parseSocketMessage(data: unknown): { kind: "event"; event: Store
   } catch {
     return null;
   }
-  const ev = StoredRunEvent.safeParse(json);
-  if (ev.success) return { kind: "event", event: ev.data };
-  const st = RigStatus.safeParse(json);
-  if (st.success) return { kind: "status", status: st.data };
-  return null;
+  const msg = UiMessage.safeParse(json);
+  return msg.success ? msg.data : null;
 }
 
 /** Inserts by (runId, seq), dropping duplicates, keeping seq order within each run. */
@@ -90,7 +87,7 @@ class RigChannel {
       if (this.socket !== ws) return;
       const msg = parseSocketMessage(m.data);
       if (!msg) return;
-      if (msg.kind === "status") {
+      if (msg.t === "status") {
         this.set({ status: msg.status });
         for (const l of this.statusListeners) l(msg.status);
       } else {
