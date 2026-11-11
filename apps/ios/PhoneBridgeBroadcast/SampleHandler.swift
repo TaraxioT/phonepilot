@@ -45,7 +45,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private func startHubOnce(screen: (Int, Int)) {
         startOnce.withLock {
             guard hub == nil, let pairing, let stats else { return }
-            let server = FrameServer(store: store, ocr: nil)
+            let server = FrameServer(store: store, ocr: { try OcrRunner.run($0) })
             server.onFrame = { stats.frameServed($0) }
             let hello = Self.hello(screen: .init(w: min(screen.0, screen.1), h: max(screen.0, screen.1)))
             let hub = HubClient(pairing: pairing, hello: hello) { await server.handle($0) }
@@ -69,7 +69,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
             appVer: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0",
             osVer: v.patchVersion == 0 ? "\(v.majorVersion).\(v.minorVersion)" : "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)",
             screen: screen,
-            caps: .init(ocr: false, a11y: false, findPointer: false, clipboard: false))
+            caps: .init(ocr: true, a11y: false, findPointer: false, clipboard: false))
     }
 
     /// Debug builds log a CSV per broadcast into the App Group container (`metrics/`), read back for spike S3.
