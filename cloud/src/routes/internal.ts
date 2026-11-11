@@ -1,4 +1,10 @@
 // Lane C. /internal/* (INTERNAL_TOKEN) except /internal/recipes.
-import { type Handler, notImplemented } from "../env.js";
+import { HubError } from "@esp-auto/contracts";
+import { requireInternal } from "../auth.js";
+import type { Handler } from "../env.js";
 
-export const handleInternal: Handler = async (req) => notImplemented(`${req.method} ${new URL(req.url).pathname}`);
+export const handleInternal: Handler = async (req, env) => {
+  await requireInternal(req, env);
+  const { pathname } = new URL(req.url);
+  throw new HubError("not_implemented", `${req.method} ${pathname}`);
+};

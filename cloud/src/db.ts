@@ -1,0 +1,91 @@
+// Lane C. D1 access for rigs, runs, run_events and approvals (schema: migrations/0001_init.sql).
+import type { Approval, ApprovalState, Platform, Rig, Run, RunKind, RunStatus, StoredRunEvent } from "@esp-auto/contracts";
+import { RunEvent } from "@esp-auto/contracts";
+import { ulid } from "ulid";
+
+export const newRunId = (): string => ulid();
+export const newId = (): string => ulid();
+
+interface RigRow { id: string; name: string; platform: Platform; created_at: number }
+interface RunRow { id: string; rig_id: string; kind: RunKind; status: RunStatus; prompt: string | null; recipe_id: string | null;
+  recipe_version: number | null; summary: string | null; started_at: number; ended_at: number | null }
+interface ApprovalRow { id: string; run_id: string; rig_id: string; summary: string; frame_key: string | null; status: ApprovalState;
+  created_at: number; decided_at: number | null }
+
+const rig = (r: RigRow): Rig => ({ id: r.id, name: r.name, platform: r.platform, createdAt: r.created_at });
+const run = (r: RunRow): Run => ({ id: r.id, rigId: r.rig_id, kind: r.kind, status: r.status, prompt: r.prompt, recipeId: r.recipe_id,
+  recipeVersion: r.recipe_version, summary: r.summary, startedAt: r.started_at, endedAt: r.ended_at });
+const approval = (r: ApprovalRow): Approval => ({ id: r.id, runId: r.run_id, rigId: r.rig_id, summary: r.summary, frameKey: r.frame_key,
+  status: r.status, createdAt: r.created_at, decidedAt: r.decided_at });
+
+// Rigs
+export async function insertRig(db: D1Database, r: Rig & { bridgeTokenHash: string; phoneTokenHash: string }): Promise<void> {
+  await db.prepare("INSERT INTO rigs (id, name, platform, bridge_token_hash, phone_token_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(r.id, r.name, r.platform, r.bridgeTokenHash, r.phoneTokenHash, r.createdAt).run();
+}
+export async function getRig(db: D1Database, id: string): Promise<Rig | null> {
+  const r = await db.prepare("SELECT id, name, platform, created_at FROM rigs WHERE id = ?").bind(id).first<RigRow>();
+  return r ? rig(r) : null;
+}
+export async function listRigs(db: D1Database): Promise<Rig[]> {
+  const { results } = await db.prepare("SELECT id, name, platform, created_at FROM rigs ORDER BY created_at").all<RigRow>();
+  return results.map(rig);
+}
+
+// Runs
+export async function insertRun(db: D1Database, r: Run): Promise<void> {
+  await db.prepare(`INSERT INTO runs (id, rig_id, kind, status, prompt, recipe_id, recipe_version, summary, started_at, ended_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(r.id, r.rigId, r.kind, r.status, r.prompt, r.recipeId, r.recipeVersion, r.summary, r.startedAt, r.endedAt).run();
+}
+export async function getRun(db: D1Database, id: string): Promise<Run | null> {
+  const r = await db.prepare("SELECT * FROM runs WHERE id = ?").bind(id).first<RunRow>();
+  return r ? run(r) : null;
+}
+export async function listRuns(db: D1Database, rigId?: string, limit = 50): Promise<Run[]> {
+  const q = rigId
+    ? db.prepare("SELECT * FROM runs WHERE rig_id = ? ORDER BY started_at DESC LIMIT ?").bind(rigId, limit)
+    : db.prepare("SELECT * FROM runs ORDER BY started_at DESC LIMIT ?").bind(limit);
+  return (await q.all<RunRow>()).results.map(run);
+}
+const TERMINAL: RunStatus[] = ["succeeded", "failed", "cancelled"];
+export const isTerminal = (s: RunStatus): boolean => TERMINAL.includes(s);
+/** Sets status (and summary / ended_at for terminal states). Never moves a run out of a terminal state. */
+export async function setRunStatus(db: D1Database, id: string, status: RunStatus, summary?: string, now = Date.now()): Promise<boolean> {
+  const res = await db.prepare(`UPDATE runs SET status = ?, summary = COALESCE(?, summary), ended_at = CASE WHEN ? THEN ? ELSE ended_at END
+    WHERE id = ? AND status NOT IN ('succeeded', 'failed', 'cancelled')`)
+    .bind(status, summary ?? null, isTerminal(status) ? 1 : 0, now, id).run();
+  return res.meta.changes > 0;
+}
+
+// Run events (seq is assigned by the rig's DeviceHub)
+export async function insertRunEvent(db: D1Database, e: StoredRunEvent): Promise<void> {
+  await db.prepare("INSERT OR REPLACE INTO run_events (run_id, seq, ts, json) VALUES (?, ?, ?, ?)")
+    .bind(e.runId, e.seq, e.ts, JSON.stringify(e.event)).run();
+}
+export async function listRunEvents(db: D1Database, runId: string): Promise<StoredRunEvent[]> {
+  const { results } = await db.prepare("SELECT run_id, seq, ts, json FROM run_events WHERE run_id = ? ORDER BY seq")
+    .bind(runId).all<{ run_id: string; seq: number; ts: number; json: string }>();
+  return results.map((r) => ({ runId: r.run_id, seq: r.seq, ts: r.ts, event: RunEvent.parse(JSON.parse(r.json)) }));
+}
+
+// Approvals
+export async function insertApproval(db: D1Database, a: Approval): Promise<void> {
+  await db.prepare("INSERT INTO approvals (id, run_id, rig_id, summary, frame_key, status, created_at, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(a.id, a.runId, a.rigId, a.summary, a.frameKey, a.status, a.createdAt, a.decidedAt).run();
+}
+export async function getApproval(db: D1Database, id: string): Promise<Approval | null> {
+  const r = await db.prepare("SELECT * FROM approvals WHERE id = ?").bind(id).first<ApprovalRow>();
+  return r ? approval(r) : null;
+}
+export async function listApprovals(db: D1Database, status?: ApprovalState): Promise<Approval[]> {
+  const q = status
+    ? db.prepare("SELECT * FROM approvals WHERE status = ? ORDER BY created_at DESC LIMIT 100").bind(status)
+    : db.prepare("SELECT * FROM approvals ORDER BY created_at DESC LIMIT 100");
+  return (await q.all<ApprovalRow>()).results.map(approval);
+}
+/** Moves a pending approval to `status`. Returns false when it was already decided. */
+export async function decideApprovalRow(db: D1Database, id: string, status: Exclude<ApprovalState, "pending">, now = Date.now()): Promise<boolean> {
+  const res = await db.prepare("UPDATE approvals SET status = ?, decided_at = ? WHERE id = ? AND status = 'pending'").bind(status, now, id).run();
+  return res.meta.changes > 0;
+}
