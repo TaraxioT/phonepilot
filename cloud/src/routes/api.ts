@@ -1,11 +1,22 @@
 // Lane C. Public /api/* (Cloudflare Access) except /api/recipes*.
-import { ApprovalDecision, ApprovalState, CreateRigRequest, type CreateRigResponse, HubError, type RigListResponse, type RigStatus } from "@esp-auto/contracts";
+import {
+  ApprovalDecision, ApprovalState, CommandInput, CreateRigRequest, type CreateRigResponse, HubError, type Run, type RunDetail,
+  type RigListResponse, type RigStatus, type SnapshotResponse, StartRunRequest, type StartRunResponse,
+} from "@esp-auto/contracts";
+import { startAgentRun } from "../agent/startRun.js";
 import { newToken, requireAccess, sha256Hex } from "../auth.js";
-import { getApproval, getRig, insertRig, listApprovals, listRigs, newId } from "../db.js";
+import {
+  getApproval, getRig, getRun, insertRig, insertRun, listApprovals, listRigs, listRunEvents, listRuns, newId, newRunId, setRunStatus,
+} from "../db.js";
+import { frameMeta } from "../hub/frames.js";
+import { cancelRunExecution } from "./cancel.js";
 import { hubFor } from "../hub/client.js";
 import type { Env, Handler } from "../env.js";
 import { body, conflict, json, match } from "./router.js";
 import { forwardSocket } from "./ws.js";
+
+/** What starts and stops run execution (lanes A and R). Tests replace these; the Worker's module graph can't be vi.mock'ed. */
+export const runDeps = { startAgentRun, cancelRunExecution };
 
 export const offlineStatus = (rigId: string): RigStatus => ({ rigId, paused: false, activeRunId: null,
   bridge: { online: false, bleConnected: false, lastSeen: null }, phone: { online: false, lastSeen: null } });
@@ -27,8 +38,61 @@ async function createRig(req: Request, env: Env): Promise<Response> {
 
 async function getRigs(env: Env): Promise<Response> {
   const rigs = await listRigs(env.DB);
-  const res: RigListResponse = { rigs: rigs.map((r) => ({ ...r, status: offlineStatus(r.id) })) };
+  const statuses = await Promise.all(rigs.map((r) => hubFor(env, r.id).status().catch(() => offlineStatus(r.id))));
+  const res: RigListResponse = { rigs: rigs.map((r, i) => ({ ...r, status: statuses[i]! })) };
   return json(res);
+}
+
+async function rigOr404(env: Env, rigId: string) {
+  const rig = await getRig(env.DB, rigId);
+  if (!rig) throw new HubError("not_found", `rig ${rigId}`);
+  return rig;
+}
+
+async function startRun(req: Request, env: Env): Promise<Response> {
+  const { rigId, prompt } = await body(req, StartRunRequest);
+  const rig = await rigOr404(env, rigId);
+  const hub = hubFor(env, rigId);
+  const runId = newRunId();
+  if (!(await hub.claimRun(runId))) return conflict("another run is active on this rig");
+  const run: Run = { id: runId, rigId, kind: "agent", status: "queued", prompt, recipeId: null, recipeVersion: null, summary: null,
+    startedAt: Date.now(), endedAt: null };
+  try {
+    await insertRun(env.DB, run);
+    await hub.appendRunEvent(runId, { type: "status", status: "queued" });
+    await runDeps.startAgentRun(env, { runId, rigId, kind: "agent", prompt, platform: rig.platform });
+  } catch (e) {
+    const detail = e instanceof Error ? e.message : String(e);
+    await setRunStatus(env.DB, runId, "failed", `could not start: ${detail}`);
+    await hub.appendRunEvent(runId, { type: "done", outcome: "failed", summary: `could not start: ${detail}` }).catch(() => undefined);
+    await hub.releaseRun(runId);
+    throw e;
+  }
+  const res: StartRunResponse = { runId };
+  return json(res, 201);
+}
+
+/** Kill switch: release all HID input, pause the rig, cancel the active run and stop whatever executes it. */
+async function stopRig(env: Env, rigId: string): Promise<Response> {
+  const hub = hubFor(env, rigId);
+  const status = await hub.stop();
+  if (status.activeRunId) {
+    const run = await getRun(env.DB, status.activeRunId);
+    if (run && (await setRunStatus(env.DB, run.id, "cancelled", "Stopped by user"))) {
+      await hub.appendRunEvent(run.id, { type: "done", outcome: "cancelled", summary: "Stopped by user" });
+    }
+    if (run) await runDeps.cancelRunExecution(env, run);
+    await hub.releaseRun(status.activeRunId);
+  }
+  return json(await hub.status());
+}
+
+async function getFrame(env: Env, key: string): Promise<Response> {
+  if (!key.startsWith("frames/")) throw new HubError("not_found", "frame");
+  const obj = await env.FRAMES.get(key);
+  if (!obj) throw new HubError("not_found", "frame");
+  return new Response(obj.body, { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=31536000, immutable",
+    ETag: obj.httpEtag } });
 }
 
 export const handleApi: Handler = async (req, env) => {
@@ -38,6 +102,35 @@ export const handleApi: Handler = async (req, env) => {
   if (pathname === "/api/rigs" && m === "GET") return getRigs(env);
   if (pathname === "/api/rigs" && m === "POST") return createRig(req, env);
   let p;
+  if ((p = match("/api/rigs/:rigId/:action", pathname)) && m === "POST" && p.action !== "ws") {
+    const rigId = p.rigId!;
+    await rigOr404(env, rigId);
+    const hub = hubFor(env, rigId);
+    switch (p.action) {
+      case "stop": return stopRig(env, rigId);
+      case "resume": return json(await hub.resume());
+      case "command": return json(await hub.sendCommand(await body(req, CommandInput)));
+      case "snapshot": {
+        const res: SnapshotResponse = { frame: frameMeta(await hub.getFrame({})) };
+        return json(res);
+      }
+    }
+  }
+  if (pathname === "/api/runs" && m === "POST") return startRun(req, env);
+  if (pathname === "/api/runs" && m === "GET") {
+    return json({ runs: await listRuns(env.DB, new URL(req.url).searchParams.get("rigId") ?? undefined) });
+  }
+  if ((p = match("/api/runs/:runId", pathname)) && m === "GET") {
+    const run = await getRun(env.DB, p.runId!);
+    if (!run) throw new HubError("not_found", `run ${p.runId}`);
+    const res: RunDetail = { run, events: await listRunEvents(env.DB, run.id) };
+    return json(res);
+  }
+  if (pathname.startsWith("/api/frames/") && m === "GET") {
+    let key: string;
+    try { key = decodeURIComponent(pathname.slice("/api/frames/".length)); } catch { throw new HubError("bad_request", "frame key"); }
+    return getFrame(env, key);
+  }
   if ((p = match("/api/rigs/:rigId/ws", pathname)) && m === "GET") {
     if (!(await getRig(env.DB, p.rigId!))) throw new HubError("not_found", "rig");
     return forwardSocket(req, env, p.rigId!, "ui");
