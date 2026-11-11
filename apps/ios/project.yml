@@ -1,0 +1,79 @@
+name: PhoneBridge
+options:
+  bundleIdPrefix: com.scalexy.espauto
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    DEVELOPMENT_TEAM: B2AA43A5CZ
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+packages:
+  PhoneBridgeKit:
+    path: PhoneBridgeKit
+targets:
+  PhoneBridge:
+    type: application
+    platform: iOS
+    sources: [PhoneBridge]
+    dependencies:
+      - package: PhoneBridgeKit
+      - target: PhoneBridgeBroadcast
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.scalexy.espauto.phonebridge
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+    info:
+      path: PhoneBridge/Info.plist
+      properties:
+        CFBundleDisplayName: PhoneBridge
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSCameraUsageDescription: Scan the pairing QR code shown in the esp-auto web app.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.scalexy.espauto.phonebridge.pair
+            CFBundleURLSchemes: [phonebridge]
+    entitlements:
+      path: PhoneBridge/PhoneBridge.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.scalexy.espauto.phonebridge]
+  PhoneBridgeBroadcast:
+    type: app-extension
+    platform: iOS
+    sources: [PhoneBridgeBroadcast]
+    dependencies:
+      - package: PhoneBridgeKit
+      - sdk: ReplayKit.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.scalexy.espauto.phonebridge.broadcast
+    info:
+      path: PhoneBridgeBroadcast/Info.plist
+      properties:
+        CFBundleDisplayName: PhoneBridge
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+    entitlements:
+      path: PhoneBridgeBroadcast/PhoneBridgeBroadcast.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.scalexy.espauto.phonebridge]
+schemes:
+  PhoneBridge:
+    build:
+      targets:
+        PhoneBridge: all
+        PhoneBridgeBroadcast: all
+    run:
+      config: Debug
