@@ -1,29 +1,33 @@
-// Bridge firmware entry point (F2 bring-up: BLE HID in the stored mode + a serial console for manual checks).
+// Bridge firmware entry point: BLE HID + executor. Commands arrive over the WebSocket (F4) or, for bench work,
+// as CmdEnvelope JSON lines on the serial console (acks are printed back as DeviceAck JSON).
 #include <Arduino.h>
+#include "exec/Executor.h"
 #include "hid/BleHid.h"
-#include "hid/Gestures.h"
+#include "proto/Command.h"
 #include "store/NvsKv.h"
 
 static NvsKv kv;
 static Settings settings(kv);
 static BleHid hid;
+static uint32_t restartAt = 0;
 
-static void handleLine(String line) {
+static ExecHooks hooks() {
+  ExecHooks h;
+  h.restart = [](PointerMode) { restartAt = millis() + 200; };
+  h.status = [] {
+    Serial.println(helloJson(FW_VERSION, settings.rig(), hid.mac(), hid.mode(), hid.connected(), ESP.getFreeHeap()).c_str());
+  };
+  return h;
+}
+static Executor exec(hid, settings, hooks());
+
+static void serialLine(String& line) {
   line.trim();
-  if (line.startsWith("mode ")) {
-    PointerMode m;
-    if (parseMode(line.substring(5).c_str(), m)) { settings.setMode(m); Serial.println("ok, restarting"); delay(200); ESP.restart(); }
-    else Serial.println("err mode");
-  } else if (line.startsWith("tap ")) {
-    float x, y;
-    if (sscanf(line.c_str() + 4, "%f %f", &x, &y) != 2) { Serial.println("err tap"); return; }
-    const uint16_t lx = gestures::toLogical(x), ly = gestures::toLogical(y);
-    if (hid.mode() == PointerMode::Touch) { hid.touch(true, lx, ly); delay(60); hid.touch(false, lx, ly); }
-    else if (hid.mode() == PointerMode::AbsMouse) { hid.absMouse(0, lx, ly); delay(15); hid.absMouse(1, lx, ly); delay(60); hid.absMouse(0, lx, ly); }
-    Serial.println("ok");
+  if (line.startsWith("{")) {
+    exec.submit(line.c_str(), line.length(), [](const Ack& a) { Serial.println(ackJson(a).c_str()); });
   } else if (line == "info") {
-    Serial.printf("name=%s mac=%s mode=%s connected=%d peer=%s heap=%u\n", hid.name().c_str(), hid.mac().c_str(),
-                  modeName(hid.mode()), hid.connected(), hid.peer().c_str(), (unsigned)ESP.getFreeHeap());
+    Serial.printf("name=%s mac=%s mode=%s connected=%d peer=%s heap=%u up=%lu\n", hid.name().c_str(), hid.mac().c_str(),
+                  modeName(hid.mode()), hid.connected(), hid.peer().c_str(), (unsigned)ESP.getFreeHeap(), millis() / 1000);
   }
 }
 
@@ -31,17 +35,22 @@ void setup() {
   Serial.begin(115200);
   kv.begin();
   settings.load();
-  hid.onConnChange = [](bool up) { Serial.printf("ble %s\n", up ? "connected" : "disconnected"); if (up) hid.releaseAll(); };
+  hid.onConnChange = [](bool up) {
+    exec.onBleChange(up);
+    Serial.println(eventJson(up ? "ble_connected" : "ble_disconnected", up ? ("peer " + hid.peer()).c_str() : nullptr).c_str());
+  };
   hid.begin(settings.mode());
   Serial.printf("PhoneBridge fw %s %s\n", FW_VERSION, hid.name().c_str());
 }
 
 void loop() {
   hid.loop();
+  exec.loop(millis());
   static String buf;
   while (Serial.available()) {
     const char c = (char)Serial.read();
-    if (c == '\n') { handleLine(buf); buf = ""; } else if (c != '\r') buf += c;
+    if (c == '\n') { serialLine(buf); buf = ""; } else if (c != '\r' && buf.length() < 2048) buf += c;
   }
+  if (restartAt && (int32_t)(millis() - restartAt) >= 0) ESP.restart();
   delay(1);
 }
