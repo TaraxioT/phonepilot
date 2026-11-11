@@ -1,33 +1,51 @@
-// Bridge firmware entry point: BLE HID + executor. Commands arrive over the WebSocket (F4) or, for bench work,
-// as CmdEnvelope JSON lines on the serial console (acks are printed back as DeviceAck JSON).
+// Bridge firmware: BLE HID (hands) + executor, driven over WSS by the Worker's DeviceHub.
+// Bench: CmdEnvelope JSON lines on the serial console are executed too (acks printed back); `info` prints state.
 #include <Arduino.h>
+#include <WiFi.h>
 #include "exec/Executor.h"
 #include "hid/BleHid.h"
+#include "net/Provisioning.h"
+#include "net/WsClient.h"
 #include "proto/Command.h"
 #include "store/NvsKv.h"
 
 static NvsKv kv;
 static Settings settings(kv);
 static BleHid hid;
+static WsClient ws;
 static uint32_t restartAt = 0;
+
+static std::string hello() {
+  return helloJson(FW_VERSION, settings.rig(), hid.mac(), hid.mode(), hid.connected(), ESP.getFreeHeap());
+}
+static void toServer(const std::string& msg) {
+  if (!ws.send(msg)) Serial.println(msg.c_str());
+}
 
 static ExecHooks hooks() {
   ExecHooks h;
-  h.restart = [](PointerMode) { restartAt = millis() + 200; };
-  h.status = [] {
-    Serial.println(helloJson(FW_VERSION, settings.rig(), hid.mac(), hid.mode(), hid.connected(), ESP.getFreeHeap()).c_str());
+  h.restart = [](PointerMode m) {
+    toServer(eventJson("mode_changed", modeName(m)));
+    restartAt = millis() + 200;
   };
+  h.status = [] { toServer(hello()); };
   return h;
 }
 static Executor exec(hid, settings, hooks());
+static const AckSink wsSink = [](const Ack& a) { toServer(ackJson(a)); };
+static const AckSink serialSink = [](const Ack& a) { Serial.println(ackJson(a).c_str()); };
 
 static void serialLine(String& line) {
   line.trim();
   if (line.startsWith("{")) {
-    exec.submit(line.c_str(), line.length(), [](const Ack& a) { Serial.println(ackJson(a).c_str()); });
+    exec.submit(line.c_str(), line.length(), serialSink);
   } else if (line == "info") {
-    Serial.printf("name=%s mac=%s mode=%s connected=%d peer=%s heap=%u up=%lu\n", hid.name().c_str(), hid.mac().c_str(),
-                  modeName(hid.mode()), hid.connected(), hid.peer().c_str(), (unsigned)ESP.getFreeHeap(), millis() / 1000);
+    Serial.printf("name=%s mac=%s mode=%s ble=%d peer=%s wifi=%d ip=%s ws=%d reconnects=%u portal=%d srv=%s rig=%s heap=%u "
+                  "minheap=%u psram=%u up=%lu\n",
+                  hid.name().c_str(), hid.mac().c_str(), modeName(hid.mode()), hid.connected(), hid.peer().c_str(),
+                  WiFi.status() == WL_CONNECTED, WiFi.localIP().toString().c_str(), ws.connected(), (unsigned)ws.reconnects(),
+                  provisioning::portalActive(), settings.srv().c_str(), settings.rig().c_str(), (unsigned)ESP.getFreeHeap(),
+                  (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getPsramSize(), millis() / 1000);
   }
 }
 
@@ -37,15 +55,27 @@ void setup() {
   settings.load();
   hid.onConnChange = [](bool up) {
     exec.onBleChange(up);
-    Serial.println(eventJson(up ? "ble_connected" : "ble_disconnected", up ? ("peer " + hid.peer()).c_str() : nullptr).c_str());
+    toServer(eventJson(up ? "ble_connected" : "ble_disconnected", up ? ("peer " + hid.peer()).c_str() : nullptr));
   };
   hid.begin(settings.mode());
   Serial.printf("PhoneBridge fw %s %s\n", FW_VERSION, hid.name().c_str());
+  ws.hello = hello;
+  ws.onText = [](const char* text, size_t len) { exec.submit(text, len, wsSink); };
+  ws.onClose = [] { exec.onLinkDown(); };
+  provisioning::begin(settings);
 }
 
 void loop() {
+  const uint32_t now = millis();
   hid.loop();
-  exec.loop(millis());
+  exec.loop(now);
+  provisioning::loop(now);
+  static bool wsStarted = false;
+  if (!wsStarted && settings.provisioned() && WiFi.status() == WL_CONNECTED) {
+    ws.begin(settings);
+    wsStarted = true;
+  }
+  ws.loop(now);
   static String buf;
   while (Serial.available()) {
     const char c = (char)Serial.read();
