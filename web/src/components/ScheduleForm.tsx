@@ -1,0 +1,56 @@
+import type { RecipeSummary, Rig } from "@esp-auto/contracts";
+import { useState } from "react";
+import { useSchedule } from "../api";
+import { ErrorNote } from "./ErrorNote";
+
+const CRON = /^\s*(\S+\s+){4}\S+\s*$/;
+
+/** Cron schedule for a recipe. Cloudflare cron triggers run in UTC. */
+export function ScheduleForm({ recipe, rigs, params }: { recipe: RecipeSummary; rigs: Rig[]; params: string[] }) {
+  const save = useSchedule(recipe.id);
+  const s = recipe.schedule;
+  const [cron, setCron] = useState(s?.cron ?? "");
+  const [rigId, setRigId] = useState(s?.rigId ?? rigs[0]?.id ?? "");
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(params.map((p) => [p, s?.params[p] ?? ""])));
+  const cronOk = CRON.test(cron);
+  const complete = cronOk && !!rigId && params.every((p) => values[p]?.trim());
+
+  return (
+    <form className="panel form" aria-label="Schedule" onSubmit={(e) => {
+      e.preventDefault();
+      if (complete) save.mutate({ cron: cron.trim(), rigId, params: values });
+    }}>
+      <h2 className="panel-title">Schedule</h2>
+      <p className="small muted">{s ? <>Runs <code>{s.cron}</code> on {rigs.find((r) => r.id === s.rigId)?.name ?? s.rigId}.</> : "Not scheduled."}</p>
+      <label className="field">
+        <span className="legend">Cron (UTC)</span>
+        <input value={cron} onChange={(e) => setCron(e.target.value)} placeholder="0 7 * * 1-5" className="mono"
+          aria-invalid={cron !== "" && !cronOk} aria-describedby="cron-help" />
+      </label>
+      <span id="cron-help" className="small muted">Five fields: minute hour day month weekday. “0 7 * * 1-5” is 07:00 UTC on weekdays.</span>
+      <label className="field">
+        <span className="legend">Rig</span>
+        <select value={rigId} onChange={(e) => setRigId(e.target.value)}>
+          {rigs.length === 0 ? <option value="">No {recipe.platform} rigs</option> : null}
+          {rigs.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+        </select>
+      </label>
+      {params.map((p) => (
+        <label key={p} className="field">
+          <span className="legend mono-legend">{p}</span>
+          <input value={values[p] ?? ""} onChange={(e) => setValues({ ...values, [p]: e.target.value })} />
+        </label>
+      ))}
+      <ErrorNote error={save.error} action="Saving the schedule" />
+      <div className="row">
+        <button type="submit" className="btn" disabled={!complete || save.isPending}>Save schedule</button>
+        {s ? (
+          <button type="button" className="btn-quiet" disabled={save.isPending}
+            onClick={() => save.mutate({ cron: null, rigId: s.rigId, params: {} }, { onSuccess: () => setCron("") })}>
+            Remove schedule
+          </button>
+        ) : null}
+      </div>
+    </form>
+  );
+}

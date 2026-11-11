@@ -3,6 +3,7 @@ import {
   Approval,
   type Platform,
   RecipeDetail,
+  RecipeSummary,
   RecipeVersion,
   Rig,
   RigStatus,
@@ -13,6 +14,7 @@ import {
 import approvalPending from "@esp-auto/contracts/fixtures/Approval.pending.json";
 import recipeDetail from "@esp-auto/contracts/fixtures/RecipeDetail.default.json";
 import recipeSms from "@esp-auto/contracts/fixtures/Recipe.sms.json";
+import recipeSummary from "@esp-auto/contracts/fixtures/RecipeSummary.default.json";
 import rigList from "@esp-auto/contracts/fixtures/RigListResponse.default.json";
 import rigOffline from "@esp-auto/contracts/fixtures/RigStatus.offline.json";
 import runAgent from "@esp-auto/contracts/fixtures/Run.agent.json";
@@ -99,6 +101,6 @@ export function createMockDb(now: () => number = () => Date.now()): MockDb {
 
   const detail = RecipeDetail.parse(recipeDetail);
   const active = RecipeVersion.parse({ recipeId: detail.recipe.id, version: 1, status: "active", createdBy: "user", createdAt: t - 7 * 86_400_000, recipe: recipeSms });
-  db.recipes.push({ recipe: detail.recipe, versions: [...detail.versions, active] });
+  db.recipes.push({ recipe: RecipeSummary.parse(recipeSummary), versions: [...detail.versions.map((v) => ({ ...v, createdAt: t - 3_600_000 })), active] });
   return db;
 }

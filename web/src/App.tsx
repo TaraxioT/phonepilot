@@ -2,6 +2,8 @@ import { Route, Routes } from "react-router";
 import { Shell } from "./components/Shell";
 import { Approvals } from "./routes/Approvals";
 import { NewRun } from "./routes/NewRun";
+import { NewRecipe, Recipe } from "./routes/Recipe";
+import { Recipes } from "./routes/Recipes";
 import { Rig } from "./routes/Rig";
 import { Run } from "./routes/Run";
 import { Rigs } from "./routes/Rigs";
@@ -15,6 +17,9 @@ export function AppRoutes() {
         <Route path="runs/new" element={<NewRun />} />
         <Route path="runs/:runId" element={<Run />} />
         <Route path="approvals" element={<Approvals />} />
+        <Route path="recipes" element={<Recipes />} />
+        <Route path="recipes/new" element={<NewRecipe />} />
+        <Route path="recipes/:id" element={<Recipe />} />
         <Route path="*" element={<p className="empty">Nothing here.</p>} />
       </Route>
     </Routes>
