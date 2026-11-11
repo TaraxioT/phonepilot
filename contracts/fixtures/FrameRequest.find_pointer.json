@@ -1,0 +1,17 @@
+{
+  "t": "frame_req",
+  "id": "01JCF8Z5Q7H3K9M2N4P6R8T0VW",
+  "maxSide": 1024,
+  "quality": 0.7,
+  "ocr": false,
+  "a11y": false,
+  "settleMs": 300,
+  "findPointer": {
+    "rgb": [
+      0,
+      255,
+      0
+    ],
+    "tolerance": 40
+  }
+}

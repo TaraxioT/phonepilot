@@ -1,0 +1,10 @@
+{
+  "t": "hello",
+  "role": "bridge",
+  "fw": "0.1.0",
+  "rigId": "rig_01",
+  "mac": "80:65:99:a7:f4:28",
+  "mode": "touch",
+  "bleConnected": true,
+  "freeHeap": 182344
+}

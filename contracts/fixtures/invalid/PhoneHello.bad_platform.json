@@ -1,0 +1,17 @@
+{
+  "t": "hello",
+  "role": "phone",
+  "platform": "windows",
+  "appVer": "0",
+  "osVer": "0",
+  "screen": {
+    "w": 1,
+    "h": 1
+  },
+  "caps": {
+    "ocr": true,
+    "a11y": false,
+    "findPointer": false,
+    "clipboard": false
+  }
+}

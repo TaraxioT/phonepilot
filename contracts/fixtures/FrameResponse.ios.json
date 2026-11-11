@@ -1,0 +1,22 @@
+{
+  "t": "frame",
+  "id": "01JCF8Z5Q7H3K9M2N4P6R8T0VW",
+  "ts": 1762880000000,
+  "w": 472,
+  "h": 1024,
+  "jpegB64": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==",
+  "ocr": [
+    {
+      "text": "Settings",
+      "x": 0.4,
+      "y": 0.8,
+      "w": 0.2,
+      "h": 0.04,
+      "conf": 0.98
+    }
+  ],
+  "pointer": {
+    "x": 0.5,
+    "y": 0.5
+  }
+}

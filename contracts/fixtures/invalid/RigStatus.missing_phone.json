@@ -1,0 +1,10 @@
+{
+  "rigId": "r",
+  "paused": false,
+  "activeRunId": null,
+  "bridge": {
+    "online": false,
+    "bleConnected": false,
+    "lastSeen": null
+  }
+}

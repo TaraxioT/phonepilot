@@ -1,0 +1,15 @@
+{
+  "type": "command",
+  "cmd": {
+    "op": "tap",
+    "x": 0.5,
+    "y": 0.5,
+    "holdMs": 60
+  },
+  "ack": {
+    "t": "ack",
+    "id": "01JCF8Z5Q7H3K9M2N4P6R8T0VW",
+    "ok": true,
+    "durMs": 70
+  }
+}

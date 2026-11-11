@@ -1,0 +1,17 @@
+{
+  "t": "hello",
+  "role": "phone",
+  "platform": "ios",
+  "appVer": "0.1.0",
+  "osVer": "27.0.1",
+  "screen": {
+    "w": 1206,
+    "h": 2622
+  },
+  "caps": {
+    "ocr": true,
+    "a11y": false,
+    "findPointer": true,
+    "clipboard": false
+  }
+}

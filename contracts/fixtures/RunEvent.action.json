@@ -1,0 +1,11 @@
+{
+  "type": "action",
+  "action": {
+    "op": "tap",
+    "x": 0.5,
+    "y": 0.5
+  },
+  "ok": false,
+  "error": "text_not_found",
+  "detail": "no 'Send'"
+}

@@ -1,0 +1,62 @@
+// HTTP shapes (public /api/*, internal /internal/*) and the run event stream.
+import { z } from "zod";
+import { Action, ActionError } from "./action.js";
+import { DeviceAck, DeviceCommand, PointerMode } from "./device.js";
+import { type Frame, FrameOptions, Platform } from "./phone.js";
+
+export const RunKind = z.enum(["agent", "recipe", "repair"]);
+export const RunStatus = z.enum(["queued", "running", "waiting_approval", "succeeded", "failed", "cancelled"]);
+export const RunEvent = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("status"), status: RunStatus }),
+  z.object({ type: z.literal("agent_text"), text: z.string() }),
+  z.object({ type: z.literal("action"), action: Action, ok: z.boolean(), error: ActionError.optional(), detail: z.string().optional() }),
+  z.object({ type: z.literal("command"), cmd: DeviceCommand, ack: DeviceAck }),
+  z.object({ type: z.literal("frame"), frameKey: z.string(), w: z.number().int(), h: z.number().int() }),
+  z.object({ type: z.literal("approval"), approvalId: z.string(), status: z.enum(["pending", "approved", "denied", "expired"]), summary: z.string() }),
+  z.object({ type: z.literal("recipe_step"), index: z.number().int(), ok: z.boolean(), error: ActionError.optional() }),
+  z.object({ type: z.literal("done"), outcome: z.enum(["succeeded", "failed", "cancelled"]), summary: z.string() }),
+]);
+export const StoredRunEvent = z.object({ runId: z.string(), seq: z.number().int(), ts: z.number().int(), event: RunEvent });
+export const RigStatus = z.object({ rigId: z.string(), paused: z.boolean(), activeRunId: z.string().nullable(),
+  bridge: z.object({ online: z.boolean(), fw: z.string().optional(), mode: PointerMode.optional(), bleConnected: z.boolean(), lastSeen: z.number().int().nullable() }),
+  phone: z.object({ online: z.boolean(), platform: Platform.optional(), screen: z.object({ w: z.number(), h: z.number() }).optional(), appVer: z.string().optional(), lastSeen: z.number().int().nullable() }) });
+export const CommandInput = z.object({ cmd: DeviceCommand, runId: z.string().optional() });
+export const StartAgentRun = z.object({ runId: z.string(), rigId: z.string(), kind: z.enum(["agent", "repair"]), prompt: z.string().min(1),
+  platform: Platform, repair: z.object({ recipeId: z.string(), version: z.number().int(), failedIndex: z.number().int(), error: ActionError }).optional() });
+
+export type RunKind = z.infer<typeof RunKind>;
+export type RunStatus = z.infer<typeof RunStatus>;
+export type RunEvent = z.infer<typeof RunEvent>;
+export type StoredRunEvent = z.infer<typeof StoredRunEvent>;
+export type RigStatus = z.infer<typeof RigStatus>;
+export type CommandInput = z.infer<typeof CommandInput>;
+export type StartAgentRun = z.infer<typeof StartAgentRun>;
+
+/** Implemented by DO RPC (cloud) and by HTTP (agent). */
+export interface HubClient {
+  sendCommand(input: z.input<typeof CommandInput>): Promise<z.infer<typeof DeviceAck>>;
+  getFrame(opts: Partial<z.infer<typeof FrameOptions>> & { runId?: string }): Promise<Frame>;
+  /** Throws unsupported_on_platform on ios. */
+  setClipboard(text: string): Promise<void>;
+}
+
+// Route table (paths are contract; handlers belong to lanes):
+//  WS   /ws/bridge?rig=ID   (Bearer bridgeToken)          → DeviceHub tag "bridge"
+//  WS   /ws/phone?rig=ID    (Bearer phoneToken)           → DeviceHub tag "phone"
+//  WS   /api/rigs/:rigId/ws (Access)                      → DeviceHub tag "ui"  (pushes RigStatus + StoredRunEvent)
+//  GET  /api/rigs · POST /api/rigs {name,platform} → {rigId,bridgeToken,phoneToken,phonePairingUri}
+//  POST /api/rigs/:rigId/{snapshot|command|stop|resume}
+//  POST /api/runs {rigId,prompt} → {runId} · GET /api/runs?rigId= · GET /api/runs/:runId → {run, events: StoredRunEvent[]}
+//  GET  /api/frames/:frameKey → image/jpeg
+//  GET  /api/approvals?status=pending · POST /api/approvals/:id {decision:"approved"|"denied"}
+//  GET/POST /api/recipes · GET/PUT /api/recipes/:id · POST /api/recipes/:id/versions/:v/promote
+//  POST /api/recipes/:id/run {rigId,params} · PUT /api/recipes/:id/schedule {cron|null,rigId,params} · POST /api/recipes/:id/webhook-token
+//  POST /hooks/recipes/:id/run (Bearer webhookToken) {rigId?,params}
+//  POST /internal/rigs/:rigId/commands CommandInput → DeviceAck
+//  POST /internal/rigs/:rigId/frame FrameOptions&{runId?} → {frame without jpeg, jpegB64}
+//  POST /internal/rigs/:rigId/clipboard {text} · GET /internal/rigs/:rigId/status
+//  POST /internal/approvals {runId,rigId,summary,frameKey} → {approvalId}
+//  GET  /internal/approvals/:id?waitMs=25000 → {status}
+//  POST /internal/runs/:runId/events RunEvent → 204
+//  POST /internal/recipes {runId, draft: RecipeDraft, recipeId?} → {recipeId, version}
+// Phone pairing URI: phonebridge://pair?u=<urlencoded worker origin>&r=<rigId>&t=<phoneToken>

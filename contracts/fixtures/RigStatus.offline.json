@@ -1,0 +1,14 @@
+{
+  "rigId": "rig_02",
+  "paused": true,
+  "activeRunId": null,
+  "bridge": {
+    "online": false,
+    "bleConnected": false,
+    "lastSeen": null
+  },
+  "phone": {
+    "online": false,
+    "lastSeen": null
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "op": "expect",
+  "text": "Delivered",
+  "timeoutMs": 8000,
+  "absent": false
+}

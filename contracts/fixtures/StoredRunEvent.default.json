@@ -1,0 +1,11 @@
+{
+  "runId": "run_01",
+  "seq": 3,
+  "ts": 1762880000000,
+  "event": {
+    "type": "frame",
+    "frameKey": "rig_01/run_01/0003.jpg",
+    "w": 472,
+    "h": 1024
+  }
+}

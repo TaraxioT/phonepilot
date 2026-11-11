@@ -1,0 +1,5 @@
+{
+  "t": "evt",
+  "kind": "ble_connected",
+  "detail": "peer 4c:..."
+}

@@ -1,0 +1,10 @@
+{
+  "name": "Go home",
+  "platform": "ios",
+  "steps": [
+    {
+      "op": "system",
+      "action": "home"
+    }
+  ]
+}

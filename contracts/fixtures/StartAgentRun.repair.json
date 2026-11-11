@@ -1,0 +1,13 @@
+{
+  "runId": "run_02",
+  "rigId": "rig_01",
+  "kind": "repair",
+  "prompt": "Finish the recipe",
+  "platform": "android",
+  "repair": {
+    "recipeId": "rcp_01",
+    "version": 1,
+    "failedIndex": 1,
+    "error": "expect_timeout"
+  }
+}

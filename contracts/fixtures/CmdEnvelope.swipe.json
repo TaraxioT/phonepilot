@@ -1,0 +1,13 @@
+{
+  "t": "cmd",
+  "id": "01JCF8Z5Q7H3K9M2N4P6R8T0VW",
+  "cmd": {
+    "op": "swipe",
+    "x1": 0.5,
+    "y1": 0.8,
+    "x2": 0.5,
+    "y2": 0.2,
+    "durationMs": 300,
+    "steps": 20
+  }
+}

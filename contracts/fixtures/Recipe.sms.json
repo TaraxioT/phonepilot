@@ -1,0 +1,30 @@
+{
+  "id": "rcp_01",
+  "name": "SMS myself",
+  "platform": "android",
+  "version": 1,
+  "params": {
+    "text": {
+      "description": "Message body"
+    }
+  },
+  "steps": [
+    {
+      "op": "open_app",
+      "name": "Messages"
+    },
+    {
+      "op": "expect",
+      "text": "Start chat"
+    },
+    {
+      "op": "type",
+      "text": "{{text}}"
+    },
+    {
+      "op": "tap_text",
+      "text": "Send",
+      "approve": true
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "id": "r",
+  "name": "x",
+  "platform": "ios",
+  "version": 1,
+  "params": {
+    "Bad-Name": {}
+  },
+  "steps": [
+    {
+      "op": "wait",
+      "ms": 1
+    }
+  ]
+}

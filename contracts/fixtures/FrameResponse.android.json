@@ -1,0 +1,32 @@
+{
+  "t": "frame",
+  "id": "01JCF8Z5Q7H3K9M2N4P6R8T0VW",
+  "ts": 1762880000000,
+  "w": 460,
+  "h": 1024,
+  "jpegB64": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==",
+  "ocr": [
+    {
+      "text": "Clock",
+      "x": 0.1,
+      "y": 0.3,
+      "w": 0.15,
+      "h": 0.03,
+      "conf": 0.9
+    }
+  ],
+  "a11y": [
+    {
+      "id": "n1",
+      "text": "Clock",
+      "cls": "android.widget.TextView",
+      "clickable": true,
+      "editable": false,
+      "x": 0.1,
+      "y": 0.3,
+      "w": 0.15,
+      "h": 0.03
+    }
+  ],
+  "pointer": null
+}
