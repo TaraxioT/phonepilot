@@ -1,0 +1,6 @@
+{
+  "type": "recipe_step",
+  "index": 2,
+  "ok": false,
+  "error": "expect_timeout"
+}

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { join } from "node:path";
 import { CmdEnvelope, ClipboardSet, DeviceAck, FrameRequest, FrameResponse, MAX_JPEG_BYTES, PhoneAck, BridgeHello, PhoneHello } from "@esp-auto/contracts";
@@ -134,5 +135,56 @@ describe("fake phone", () => {
       expect(PhoneAck.parse(await c.next())).toEqual({ t: "ack", id: "c1", ok: platform === "android" });
       await phone.close();
     }
+  });
+});
+
+describe("review fixes", () => {
+  test("CLIs run from the repo root (tsx resolved from the sim package)", () => {
+    const root = join(import.meta.dirname, "..", "..", "..");
+    for (const bin of ["sim-bridge.mjs", "sim-phone.mjs"]) {
+      const r = spawnSync(process.execPath, [join(import.meta.dirname, "..", "bin", bin)], { cwd: root, encoding: "utf8" });
+      expect(r.stderr, bin).toContain("usage:");
+      expect(r.status, bin).toBe(2);
+    }
+  });
+
+  test("realtime: the ack waits out the gesture (tap holdMs)", async () => {
+    const client = nextClient();
+    const bridge = await startFakeBridge({ url, rig: "rig_1", token: "tok", log: () => {} });
+    closers.push(() => bridge.close());
+    const c = await client;
+    await c.next();
+    const t0 = Date.now();
+    c.ws.send(JSON.stringify({ t: "cmd", id: ULID_A, cmd: { op: "tap", x: 0.5, y: 0.5, holdMs: 250 } }));
+    const ack = DeviceAck.parse(await c.next());
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(240);
+    expect(ack.durMs).toBeGreaterThanOrEqual(240);
+  });
+
+  test("a duplicate that arrives while the command is still running is not executed twice", async () => {
+    const client = nextClient();
+    const bridge = await startFakeBridge({ url, rig: "rig_1", token: "tok", log: () => {} });
+    closers.push(() => bridge.close());
+    const c = await client;
+    await c.next();
+    const env = JSON.stringify({ t: "cmd", id: ULID_A, cmd: { op: "long_press", x: 0.5, y: 0.5, holdMs: 300 } });
+    c.ws.send(env);
+    c.ws.send(env);
+    const a1 = DeviceAck.parse(await c.next());
+    const a2 = DeviceAck.parse(await c.next());
+    expect(a2).toEqual(a1);
+    expect(bridge.executed).toHaveLength(1);
+  });
+
+  test("realtime can be turned off for fast tests", async () => {
+    const client = nextClient();
+    const bridge = await startFakeBridge({ url, rig: "rig_1", token: "tok", realtime: false, log: () => {} });
+    closers.push(() => bridge.close());
+    const c = await client;
+    await c.next();
+    const t0 = Date.now();
+    c.ws.send(JSON.stringify({ t: "cmd", id: ULID_A, cmd: { op: "long_press", x: 0.5, y: 0.5, holdMs: 2000 } }));
+    await c.next();
+    expect(Date.now() - t0).toBeLessThan(500);
   });
 });

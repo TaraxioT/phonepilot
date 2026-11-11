@@ -7,6 +7,7 @@
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
+  "vars": { "HUB_BASE_URL": "https://esp-auto.mathew.workers.dev" },
   // Unit tests and plain `wrangler dev` don't need Docker. Lane A: `wrangler dev --enable-containers` to run the image.
   "dev": { "enable_containers": false },
   "durable_objects": {
@@ -20,6 +21,8 @@
     {
       "class_name": "AgentContainer",
       "image": "../agent/Dockerfile",
+      // Repo root, so the agent image can `pnpm deploy` with contracts/ and packages/core (see /.dockerignore).
+      "image_build_context": "..",
       // Smallest predefined type with >= 2 GiB memory: standard-1 = 1/2 vCPU, 4 GiB, 8 GB disk.
       "instance_type": "standard-1",
       "max_instances": 3

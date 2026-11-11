@@ -1,0 +1,35 @@
+{
+  "run": {
+    "id": "run_01",
+    "rigId": "rig_01",
+    "kind": "agent",
+    "status": "succeeded",
+    "prompt": "Open Settings",
+    "recipeId": null,
+    "recipeVersion": null,
+    "summary": "Android 16",
+    "startedAt": 1762880000000,
+    "endedAt": 1762880030000
+  },
+  "events": [
+    {
+      "runId": "run_01",
+      "seq": 1,
+      "ts": 1762880000000,
+      "event": {
+        "type": "status",
+        "status": "running"
+      }
+    },
+    {
+      "runId": "run_01",
+      "seq": 2,
+      "ts": 1762880030000,
+      "event": {
+        "type": "done",
+        "outcome": "succeeded",
+        "summary": "Android 16"
+      }
+    }
+  ]
+}

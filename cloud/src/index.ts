@@ -1,5 +1,5 @@
 // Owned by the Lead lane. FROZEN after Wave 0 — lanes implement the modules this file delegates to.
-import type { Env } from "./env.js";
+import { type Env, withJsonErrors } from "./env.js";
 import { handleRecipes } from "./recipes/routes.js";
 import { handleScheduled } from "./recipes/scheduler.js";
 import { handleApi } from "./routes/api.js";
@@ -11,18 +11,20 @@ export { DeviceHub } from "./hub/DeviceHub.js";
 export { RecipeRunWorkflow } from "./recipes/RecipeRunWorkflow.js";
 export type { Env } from "./env.js";
 
+const route = withJsonErrors(async (req, env, ctx) => {
+  const { pathname } = new URL(req.url);
+  if (pathname.startsWith("/ws/")) return handleWs(req, env, ctx);
+  if (pathname === "/api/recipes" || pathname.startsWith("/api/recipes/") || pathname.startsWith("/hooks/")
+    || pathname === "/internal/recipes" || pathname.startsWith("/internal/recipes/")) {
+    return handleRecipes(req, env, ctx);
+  }
+  if (pathname.startsWith("/internal/")) return handleInternal(req, env, ctx);
+  if (pathname.startsWith("/api/")) return handleApi(req, env, ctx);
+  return env.ASSETS.fetch(req);
+});
+
 export default {
-  async fetch(req, env, ctx): Promise<Response> {
-    const { pathname } = new URL(req.url);
-    if (pathname.startsWith("/ws/")) return handleWs(req, env, ctx);
-    if (pathname === "/api/recipes" || pathname.startsWith("/api/recipes/") || pathname.startsWith("/hooks/")
-      || pathname === "/internal/recipes" || pathname.startsWith("/internal/recipes/")) {
-      return handleRecipes(req, env, ctx);
-    }
-    if (pathname.startsWith("/internal/")) return handleInternal(req, env, ctx);
-    if (pathname.startsWith("/api/")) return handleApi(req, env, ctx);
-    return env.ASSETS.fetch(req);
-  },
+  fetch: (req, env, ctx) => route(req, env, ctx),
   async scheduled(controller, env, ctx): Promise<void> {
     await handleScheduled(controller, env, ctx);
   },

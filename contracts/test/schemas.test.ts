@@ -58,3 +58,36 @@ test("android has no keyboard_toggle and ios has no back", () => {
   expect(C.SYSTEM_KEYS.ios.back).toBeUndefined();
   expect(C.SYSTEM_KEYS.android.keyboard_toggle).toBeUndefined();
 });
+
+describe("review fixes", () => {
+  test("Action carries the same bounds as DeviceCommand", () => {
+    expect(C.Action.safeParse({ op: "long_press", x: 0.5, y: 0.5, holdMs: 10000 }).success).toBe(false);
+    expect(C.Action.safeParse({ op: "swipe", x1: 0, y1: 0, x2: 1, y2: 1, durationMs: 99999 }).success).toBe(false);
+    expect(C.Action.safeParse({ op: "key", key: "a", mods: ["CTRL", "SHIFT", "ALT", "GUI", "CTRL"] }).success).toBe(false);
+    expect(C.Action.safeParse({ op: "expect", text: "x", timeoutMs: -5 }).success).toBe(false);
+    expect(C.TYPE_CHUNK_MAX).toBe(512);
+  });
+
+  test("HubError code survives a trip through a plain Error (Workers RPC keeps only name/message)", () => {
+    const e = new C.HubError("phone_offline", "no phone socket");
+    expect(C.hubErrorCode(e)).toBe("phone_offline");
+    const overRpc = new Error(e.message);
+    expect(C.hubErrorCode(overRpc)).toBe("phone_offline");
+    expect(C.hubErrorCode(new Error("boom"))).toBeNull();
+    expect(C.hubErrorCode("paused")).toBeNull();
+  });
+
+  test("every hub error code has an HTTP status, and ApiError parses the body", () => {
+    for (const code of C.HubErrorCode.options) expect(C.HUB_ERROR_STATUS[code]).toBeGreaterThanOrEqual(400);
+    expect(C.ApiError.parse({ error: "paused" })).toEqual({ error: "paused" });
+  });
+
+  test("HTTP shapes exist for every route the lanes share", () => {
+    for (const s of ["Rig", "RigListResponse", "CreateRigRequest", "CreateRigResponse", "Run", "StartRunRequest", "StartRunResponse",
+      "RunDetail", "Approval", "ApprovalDecision", "CreateApprovalRequest", "CreateApprovalResponse", "ApprovalStatusResponse",
+      "FrameMeta", "InternalFrameResponse", "SnapshotResponse", "ClipboardRequest", "RecipeSummary", "RecipeVersion", "RecipeDetail",
+      "SaveRecipeRequest", "SaveRecipeResponse", "RunRecipeRequest", "ScheduleRequest", "WebhookTokenResponse", "HookRunRequest"]) {
+      expect(schemas[s], s).toBeDefined();
+    }
+  });
+});

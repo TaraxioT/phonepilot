@@ -1,0 +1,12 @@
+{
+  "id": "r",
+  "rigId": "r",
+  "kind": "cron",
+  "status": "running",
+  "prompt": null,
+  "recipeId": null,
+  "recipeVersion": null,
+  "summary": null,
+  "startedAt": 1,
+  "endedAt": null
+}

@@ -1,0 +1,52 @@
+{
+  "recipe": {
+    "id": "rcp_01",
+    "name": "SMS myself",
+    "platform": "android",
+    "activeVersion": 1,
+    "latestVersion": 2,
+    "schedule": null
+  },
+  "versions": [
+    {
+      "recipeId": "rcp_01",
+      "version": 2,
+      "status": "draft",
+      "createdBy": "agent",
+      "createdAt": 1762880000000,
+      "recipe": {
+        "id": "rcp_01",
+        "name": "SMS myself",
+        "platform": "android",
+        "version": 2,
+        "params": {
+          "text": {
+            "description": "Message body"
+          }
+        },
+        "steps": [
+          {
+            "op": "open_app",
+            "name": "Messages"
+          },
+          {
+            "op": "expect",
+            "text": "Start chat",
+            "timeoutMs": 8000,
+            "absent": false
+          },
+          {
+            "op": "type",
+            "text": "{{text}}"
+          },
+          {
+            "op": "tap_text",
+            "text": "Send",
+            "occurrence": 1,
+            "approve": true
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "rigId": "rig_02",
+  "bridgeToken": "bt_example",
+  "phoneToken": "pt_example",
+  "phonePairingUri": "phonebridge://pair?u=https%3A%2F%2Fesp-auto.example.workers.dev&r=rig_02&t=pt_example"
+}

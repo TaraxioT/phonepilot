@@ -1,0 +1,30 @@
+{
+  "runId": "run_01",
+  "draft": {
+    "name": "SMS myself",
+    "platform": "android",
+    "params": {},
+    "steps": [
+      {
+        "op": "open_app",
+        "name": "Messages"
+      },
+      {
+        "op": "expect",
+        "text": "Start chat",
+        "timeoutMs": 8000,
+        "absent": false
+      },
+      {
+        "op": "type",
+        "text": "{{text}}"
+      },
+      {
+        "op": "tap_text",
+        "text": "Send",
+        "occurrence": 1,
+        "approve": true
+      }
+    ]
+  }
+}

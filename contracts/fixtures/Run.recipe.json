@@ -1,0 +1,12 @@
+{
+  "id": "run_02",
+  "rigId": "rig_01",
+  "kind": "recipe",
+  "status": "failed",
+  "prompt": null,
+  "recipeId": "rcp_01",
+  "recipeVersion": 2,
+  "summary": "expect 'Start chat' timed out",
+  "startedAt": 1762880000000,
+  "endedAt": 1762880009000
+}

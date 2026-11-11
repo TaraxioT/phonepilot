@@ -1,0 +1,32 @@
+{
+  "rigs": [
+    {
+      "id": "rig_01",
+      "name": "iQOO 11",
+      "platform": "android",
+      "createdAt": 1762880000000,
+      "status": {
+        "rigId": "rig_01",
+        "paused": false,
+        "activeRunId": "run_01",
+        "bridge": {
+          "online": true,
+          "fw": "0.1.0",
+          "mode": "touch",
+          "bleConnected": true,
+          "lastSeen": 1762880000000
+        },
+        "phone": {
+          "online": true,
+          "platform": "android",
+          "screen": {
+            "w": 1440,
+            "h": 3200
+          },
+          "appVer": "0.1.0",
+          "lastSeen": 1762880000000
+        }
+      }
+    }
+  ]
+}

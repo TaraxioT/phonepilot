@@ -1,0 +1,19 @@
+{
+  "frame": {
+    "ts": 1762880000000,
+    "w": 460,
+    "h": 1024,
+    "ocr": [
+      {
+        "text": "Clock",
+        "x": 0.1,
+        "y": 0.3,
+        "w": 0.15,
+        "h": 0.03,
+        "conf": 0.9
+      }
+    ],
+    "pointer": null,
+    "frameKey": "frames/rig_01/20261112/01JCF8Z5Q7H3K9M2N4P6R8T0VW.jpg"
+  }
+}

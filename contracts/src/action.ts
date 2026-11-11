@@ -6,18 +6,22 @@ export const SystemAction = z.enum(["home", "back", "app_switcher", "search", "k
 export const Action = z.discriminatedUnion("op", [
   z.object({ op: z.literal("tap"), x: Norm, y: Norm }),
   z.object({ op: z.literal("tap_text"), text: z.string().min(1), occurrence: z.number().int().min(1).default(1), approve: z.boolean().default(false) }),
-  z.object({ op: z.literal("long_press"), x: Norm, y: Norm, holdMs: z.number().int().default(800) }),
-  z.object({ op: z.literal("swipe"), x1: Norm, y1: Norm, x2: Norm, y2: Norm, durationMs: z.number().int().default(300) }),
-  z.object({ op: z.literal("type"), text: z.string().min(1).max(4000) }), // may contain {{param}}
-  z.object({ op: z.literal("key"), key: KeyName, mods: z.array(Mod).default([]) }),
+  z.object({ op: z.literal("long_press"), x: Norm, y: Norm, holdMs: z.number().int().min(300).max(5000).default(800) }),
+  z.object({ op: z.literal("swipe"), x1: Norm, y1: Norm, x2: Norm, y2: Norm, durationMs: z.number().int().min(50).max(3000).default(300) }),
+  // May contain {{param}}. performAction splits rendered ASCII text into DeviceCommand "type" chunks of <= TYPE_CHUNK_MAX chars.
+  z.object({ op: z.literal("type"), text: z.string().min(1).max(4000) }),
+  z.object({ op: z.literal("key"), key: KeyName, mods: z.array(Mod).max(4).default([]) }),
   z.object({ op: z.literal("system"), action: SystemAction }),
   z.object({ op: z.literal("run_shortcut"), name: z.string().min(1) }), // ios only
   z.object({ op: z.literal("open_app"), name: z.string().min(1) }),
-  z.object({ op: z.literal("expect"), text: z.string().min(1), timeoutMs: z.number().int().max(60000).default(8000), absent: z.boolean().default(false) }),
+  z.object({ op: z.literal("expect"), text: z.string().min(1), timeoutMs: z.number().int().min(0).max(60000).default(8000), absent: z.boolean().default(false) }),
   z.object({ op: z.literal("wait"), ms: z.number().int().min(0).max(30000) }),
 ]);
 export const ActionError = z.enum(["text_not_found", "expect_timeout", "bridge_error", "phone_offline", "bridge_offline", "landscape_unsupported",
   "unsupported_on_platform", "non_ascii_text", "paused", "approval_required", "approval_denied"]);
+
+/** Max characters in one DeviceCommand "type"; longer Action "type" text is sent as consecutive chunks. */
+export const TYPE_CHUNK_MAX = 512;
 
 /** Approval keywords (case-insensitive, whole word). */
 export const APPROVAL_KEYWORDS = ["send", "pay", "buy", "purchase", "order", "checkout", "confirm", "delete", "remove", "transfer",
