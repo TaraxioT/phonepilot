@@ -17,6 +17,9 @@ struct StatusView: View {
             Section {
                 BroadcastPicker()
                     .frame(height: 44)
+                TimelineView(.periodic(from: .now, by: 2)) { _ in
+                    BroadcastStatsRows(stats: BroadcastStats.load(from: model.config.defaults))
+                }
             } header: {
                 Text("Screen sharing")
             } footer: {
@@ -48,4 +51,25 @@ struct BroadcastPicker: UIViewRepresentable {
     }
 
     func updateUIView(_ v: RPSystemBroadcastPickerView, context: Context) {}
+}
+
+struct BroadcastStatsRows: View {
+    let stats: BroadcastStats?
+
+    var body: some View {
+        if let s = stats {
+            LabeledContent("Extension", value: s.state)
+            LabeledContent("Frames served", value: "\(s.framesServed)")
+            if let at = s.lastFrameAt {
+                LabeledContent("Last frame") { Text(at, style: .relative) }
+                LabeledContent("Last encode / OCR", value: String(format: "%.0f / %.0f ms", s.lastEncodeMs, s.lastOcrMs))
+            }
+            LabeledContent("Memory (peak)", value: String(format: "%.1f MB (%.1f MB)", s.footprintMB, s.peakFootprintMB))
+            if let err = s.lastError {
+                Text(err).font(.caption).foregroundStyle(.red)
+            }
+        } else {
+            Text("Not started yet").foregroundStyle(.secondary)
+        }
+    }
 }

@@ -1,0 +1,86 @@
+import XCTest
+@testable import PhoneBridgeKit
+
+final class MessagesTests: XCTestCase {
+    private func roundTrip<T: Codable>(_ type: T.Type, _ name: String, file: StaticString = #filePath, line: UInt = #line) throws {
+        let data = try Fixtures.data(name)
+        let decoded = try JSONDecoder().decode(T.self, from: data)
+        let encoded = try JSONEncoder().encode(decoded)
+        let a = try JSONSerialization.jsonObject(with: data) as! NSDictionary
+        let b = try JSONSerialization.jsonObject(with: encoded) as! NSDictionary
+        XCTAssertEqual(a, b, "\(name) did not round-trip", file: file, line: line)
+    }
+
+    func testMessagesRoundTripFixtures() throws {
+        let cases: [(String, (String) throws -> Void)] = [
+            ("PhoneHello", { try self.roundTrip(PhoneHello.self, $0) }),
+            ("FrameRequest", { try self.roundTrip(FrameRequest.self, $0) }),
+            ("FrameResponse", { try self.roundTrip(FrameResponse.self, $0) }),
+            ("FrameError", { try self.roundTrip(FrameError.self, $0) }),
+            ("PhoneAck", { try self.roundTrip(PhoneAck.self, $0) }),
+            ("ClipboardSet", { try self.roundTrip(ClipboardSet.self, $0) }),
+        ]
+        var seen = 0
+        for (prefix, check) in cases {
+            for name in try Fixtures.names(prefix: prefix) { try check(name); seen += 1 }
+        }
+        XCTAssertGreaterThanOrEqual(seen, 8)
+    }
+
+    func testInvalidFixturesRejected() throws {
+        let cases: [(String, (Data) throws -> Void)] = [
+            ("PhoneHello", { _ = try JSONDecoder().decode(PhoneHello.self, from: $0) }),
+            ("FrameRequest", { _ = try JSONDecoder().decode(FrameRequest.self, from: $0) }),
+            ("FrameResponse", { _ = try JSONDecoder().decode(FrameResponse.self, from: $0) }),
+            ("ClipboardSet", { _ = try JSONDecoder().decode(ClipboardSet.self, from: $0) }),
+        ]
+        var seen = 0
+        for (prefix, decode) in cases {
+            for name in try Fixtures.names(prefix: prefix, invalid: true) {
+                XCTAssertThrowsError(try decode(Fixtures.data(name)), name)
+                seen += 1
+            }
+        }
+        XCTAssertEqual(seen, 4)
+    }
+
+    func testFrameRequestDefaults() throws {
+        let r = try JSONDecoder().decode(FrameRequest.self, from: Data(#"{"t":"frame_req","id":"a"}"#.utf8))
+        XCTAssertEqual(r, FrameRequest(id: "a"))
+        XCTAssertEqual(r.maxSide, 1024); XCTAssertEqual(r.quality, 0.7); XCTAssertTrue(r.ocr)
+        XCTAssertFalse(r.a11y); XCTAssertEqual(r.settleMs, 300); XCTAssertNil(r.findPointer)
+    }
+
+    func testFrameRequestRequiresId() {
+        XCTAssertThrowsError(try JSONDecoder().decode(FrameRequest.self, from: Data(#"{"t":"frame_req"}"#.utf8)))
+        XCTAssertThrowsError(try JSONDecoder().decode(FrameRequest.self, from: Data(#"{"t":"frame","id":"a"}"#.utf8)))
+    }
+
+    func testPointerAbsentNullAndValueAreDistinct() throws {
+        func json(_ p: NormPoint??) throws -> String {
+            let r = FrameResponse(id: "a", ts: 1, w: 1, h: 1, jpegB64: "", ocr: [], pointer: p)
+            return String(data: try JSONEncoder().encode(r), encoding: .utf8)!
+        }
+        XCTAssertFalse(try json(.none).contains("pointer"))
+        XCTAssertTrue(try json(.some(nil)).contains(#""pointer":null"#))
+        XCTAssertTrue(try json(.some(NormPoint(x: 0.5, y: 0.25))).contains(#""pointer":{"#))
+    }
+
+    func testIncomingDispatch() {
+        let req = Incoming.decode(String(data: try! Fixtures.data("FrameRequest.default.json"), encoding: .utf8)!)
+        guard case .frameRequest(let r) = req else { return XCTFail("\(req)") }
+        XCTAssertEqual(r.id, "01JCF8Z5Q7H3K9M2N4P6R8T0VW")
+        guard case .clipboardSet(let c) = Incoming.decode(String(data: try! Fixtures.data("ClipboardSet.default.json"), encoding: .utf8)!) else {
+            return XCTFail()
+        }
+        XCTAssertEqual(c.text, "Grüße 👋")
+        XCTAssertEqual(Incoming.decode("pong"), .pong)
+        guard case .unknown = Incoming.decode(#"{"t":"nope"}"#) else { return XCTFail() }
+        guard case .unknown = Incoming.decode("garbage") else { return XCTFail() }
+    }
+
+    func testOutgoingTextIsCompactJson() throws {
+        let text = try Outgoing.ack(PhoneAck(id: "x", ok: false)).text()
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: Data(text.utf8)) as! NSDictionary, ["t": "ack", "id": "x", "ok": false])
+    }
+}
