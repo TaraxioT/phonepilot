@@ -1,0 +1,62 @@
+import { useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
+import { useRigs, useStartRun } from "../api";
+import { ErrorNote } from "../components/ErrorNote";
+import { PhaseTag } from "../components/StatusBadge";
+
+/** Prompt box that starts an agent run and goes to its timeline. With `rigId` the rig is fixed. */
+export function NewRunForm({ rigId: fixedRig }: { rigId?: string }) {
+  const rigs = useRigs();
+  const [params] = useSearchParams();
+  const [rigId, setRigId] = useState(fixedRig ?? params.get("rig") ?? "");
+  const [prompt, setPrompt] = useState("");
+  const start = useStartRun();
+  const navigate = useNavigate();
+  const chosen = rigs.data?.rigs.find((r) => r.id === rigId);
+
+  return (
+    <form className="panel form new-run" aria-label="New run"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!rigId || !prompt.trim()) return;
+        start.mutate({ rigId, prompt: prompt.trim() }, { onSuccess: ({ runId }) => navigate(`/runs/${encodeURIComponent(runId)}`) });
+      }}>
+      {fixedRig ? null : (
+        <label className="field">
+          <span className="legend">Rig</span>
+          <select value={rigId} onChange={(e) => setRigId(e.target.value)} required>
+            <option value="" disabled>Choose a rig</option>
+            {rigs.data?.rigs.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+          </select>
+        </label>
+      )}
+      <label className="field">
+        <span className="legend">What should the phone do?</span>
+        <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} maxLength={4000} required
+          placeholder="e.g. Set an alarm for 7:00 tomorrow" />
+      </label>
+      <ErrorNote error={start.error} action="Starting the run" />
+      <div className="row">
+        <button type="submit" className="btn" disabled={start.isPending || !rigId || !prompt.trim()}>
+          {start.isPending ? "Starting…" : "Start run"}
+        </button>
+        {chosen ? <PhaseTag status={chosen.status} /> : null}
+        <span className="small muted">Taps on buttons like Send or Pay wait for your approval.</span>
+      </div>
+    </form>
+  );
+}
+
+export function NewRun() {
+  return (
+    <section className="stack narrow">
+      <header className="page-head">
+        <div>
+          <p className="legend"><Link to="/">Rigs</Link> / New run</p>
+          <h1>New run</h1>
+        </div>
+      </header>
+      <NewRunForm />
+    </section>
+  );
+}

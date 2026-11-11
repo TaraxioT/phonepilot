@@ -1,13 +1,13 @@
 import type { FrameMeta, RigStatus } from "@esp-auto/contracts";
-import { useCallback } from "react";
 import { Link, useParams } from "react-router";
-import { usePutRigStatus, useResume, useRigs, useSnapshot, useStop } from "../api";
+import { usePutRigStatus, useRigs, useSnapshot } from "../api";
 import { ErrorNote } from "../components/ErrorNote";
 import { FrameWithMarker } from "../components/FrameWithMarker";
-import { PHASE_LABEL, rigPhase, StatusBadge } from "../components/StatusBadge";
-import { GuardedStop } from "../components/GuardedStop";
+import { RigDock } from "../components/RigDock";
+import { StatusBadge } from "../components/StatusBadge";
 import { formatAgo } from "../format";
 import { useRigSocket, useRigSocketEffects } from "../ws";
+import { NewRunForm } from "./NewRun";
 import { RigRuns } from "./RigRuns";
 
 const MODE_LABEL = { touch: "Touch", abs_mouse: "Absolute mouse", rel_mouse: "Relative mouse" } as const;
@@ -39,11 +39,12 @@ export function Rig() {
         <ScreenPanel rigId={rigId} />
         <div className="stack">
           <Readouts status={status} />
+          <NewRunForm rigId={rigId} />
           <RigRuns rigId={rigId} status={status} />
         </div>
       </div>
 
-      <Dock rigId={rigId} status={status} />
+      <RigDock rigId={rigId} status={status} />
     </section>
   );
 }
@@ -85,28 +86,5 @@ function Readouts({ status }: { status: RigStatus }) {
         <div><dt className="legend">Phone seen</dt><dd>{phone.lastSeen ? formatAgo(phone.lastSeen) : "never"}</dd></div>
       </dl>
     </section>
-  );
-}
-
-/** Pinned to the bottom of the viewport on every screen width, so the kill switch is always in reach. */
-function Dock({ rigId, status }: { rigId: string; status: RigStatus }) {
-  const stop = useStop(rigId);
-  const resume = useResume(rigId);
-  const phase = rigPhase(status);
-  const onStop = useCallback(() => stop.mutate(), [stop]);
-  return (
-    <aside className="dock" aria-label="Rig controls">
-      <div className="dock-state">
-        <span role="status" aria-label="Rig state" className="phase phase-lg" data-phase={phase}>{PHASE_LABEL[phase]}</span>
-        {status.activeRunId ? <Link className="mono small" to={`/runs/${encodeURIComponent(status.activeRunId)}`}>{status.activeRunId}</Link> : null}
-        <ErrorNote error={stop.error ?? resume.error} action={stop.error ? "Stop" : "Resume"} />
-      </div>
-      <div className="dock-actions">
-        {status.paused ? (
-          <button type="button" className="btn" onClick={() => resume.mutate()} disabled={resume.isPending}>Resume</button>
-        ) : null}
-        <GuardedStop onStop={onStop} pending={stop.isPending} />
-      </div>
-    </aside>
   );
 }
