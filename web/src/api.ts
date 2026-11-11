@@ -26,6 +26,7 @@ import {
   WebhookTokenResponse,
 } from "@esp-auto/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
 import { z } from "zod";
 
 /** A failed /api call. `code` is the ApiError `error` field (e.g. "paused", "bridge_offline"), shown to the user as is. */
@@ -129,9 +130,10 @@ export const useRecipe = (id: string) => useQuery({ queryKey: keys.recipe(id), q
 /** Writes a fresh RigStatus into the rigs list so every view agrees without a refetch. */
 export function usePutRigStatus() {
   const qc = useQueryClient();
-  return (status: RigStatus) =>
+  return useCallback((status: RigStatus) => {
     qc.setQueryData<RigListResponse>(keys.rigs, (old) =>
       old ? { rigs: old.rigs.map((r) => (r.id === status.rigId ? { ...r, status } : r)) } : old);
+  }, [qc]);
 }
 
 export function useCreateRig() {
