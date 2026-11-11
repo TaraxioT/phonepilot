@@ -28,8 +28,11 @@ object Checklist {
         Item("Battery: no restrictions", "Stops Android from pausing screen sharing in the background",
             if (ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)) State.OK else State.MISSING,
             @SuppressLint("BatteryLife") Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))),
-        Item("Autostart / background activity", "OriginOS: i Manager → App manager → Autostart, and lock PhoneBridge in Recents",
-            State.UNKNOWN, appDetails(ctx)),
+        Item("OriginOS: Autostart on", "Settings → Apps → Autostart → PhoneBridge",
+            State.UNKNOWN, vendor(ctx, "com.android.settings", "com.vivo.overseas.settings.OverseasSettings\$SelfStartListActivity")),
+        Item("OriginOS: high background power use allowed", "Battery → Background power consumption management → PhoneBridge",
+            State.UNKNOWN, vendor(ctx, "com.iqoo.powersaving", "com.iqoo.powersaving.BackgroundHighUsageActivity")),
+        Item("OriginOS: locked in Recents", "Open Recents and lock the PhoneBridge card (pull it down / lock icon)", State.UNKNOWN, null),
         Item("Accessibility service (optional)", "Adds the on-screen element tree to frames",
             if (isAccessibilityEnabled(ctx)) State.OK else State.MISSING, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)),
     )
@@ -56,6 +59,13 @@ object Checklist {
         val enabled = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
         val me = ComponentName(ctx, "pb.app.TreeService")
         return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
+    }
+
+    /** A vendor settings screen if this phone has it and lets us open it, else the app's details page. */
+    private fun vendor(ctx: Context, pkg: String, cls: String): Intent {
+        val i = Intent().setClassName(pkg, cls)
+        val info = runCatching { ctx.packageManager.resolveActivity(i, 0)?.activityInfo }.getOrNull()
+        return if (info != null && info.exported) i else appDetails(ctx)
     }
 
     private fun appDetails(ctx: Context) =

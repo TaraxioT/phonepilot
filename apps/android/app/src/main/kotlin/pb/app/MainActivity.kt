@@ -7,6 +7,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -20,6 +22,9 @@ import android.widget.Toast
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import pb.core.PairingException
 import pb.core.PairingPayload
 
@@ -27,6 +32,8 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var status: TextView
     private lateinit var list: LinearLayout
+    private lateinit var share: Button
+    private val ui = MainScope()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,6 +52,12 @@ class MainActivity : Activity() {
         setContentView(scroll)
         askRuntimePermissions()
         handlePairingLink(intent)
+        ui.launch { RigState.flow.collect { refreshStatus() } }
+    }
+
+    override fun onDestroy() {
+        ui.cancel()
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -59,21 +72,56 @@ class MainActivity : Activity() {
 
     /** Buttons. Kept in one place so later tasks can add rows. */
     private fun controls(parent: LinearLayout) {
+        share = button("Start screen sharing") {
+            if (RigState.flow.value.capturing) CaptureService.stop(this) else requestCapture()
+        }
+        parent.addView(share)
         parent.addView(button("Scan pairing QR code") { scanQr() })
         parent.addView(button("Unpair") {
             app.pairing.clear(); onPairingChanged(); refresh()
         })
     }
 
-    internal fun refresh() {
+    private fun refreshStatus() {
         val p = app.pairing.load()
-        status.text = if (p == null) "Not paired" else "Rig ${p.rigId}\n${p.origin}"
+        val s = RigState.flow.value
+        status.text = buildString {
+            append(if (p == null) "Not paired" else "Rig ${p.rigId}\n${p.origin}")
+            append("\nScreen sharing: ").append(if (s.capturing) "on" else "off")
+            append("\nHub: ").append(s.hub.name.lowercase())
+            if (s.frames > 0) append("\nFrames sent: ${s.frames} (last ${s.lastFrameMs} ms)")
+            s.lastError?.let { if (s.hub != RigState.Hub.CONNECTED) append("\nLast error: $it") }
+        }
+        share.text = if (s.capturing) "Stop screen sharing" else "Start screen sharing"
+    }
+
+    internal fun refresh() {
+        refreshStatus()
         list.removeAllViews()
         for (item in Checklist.items(this)) list.addView(row(item))
     }
 
     /** Hook for the capture service to reconnect with new credentials. */
-    internal fun onPairingChanged() {}
+    internal fun onPairingChanged() = CaptureService.reconnect(this)
+
+    /** Each start asks for consent (Android 14+ tokens are single-use). The config preselects the whole screen. */
+    private fun requestCapture() {
+        if (app.pairing.load() == null) { toast("Pair with a rig first"); return }
+        val mpm = getSystemService(MediaProjectionManager::class.java)
+        val intent = if (Build.VERSION.SDK_INT >= 34) {
+            mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        } else {
+            mpm.createScreenCaptureIntent()
+        }
+        startActivityForResult(intent, REQ_CAPTURE)
+    }
+
+    @Deprecated("Activity result API on a plain Activity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_CAPTURE) return
+        if (resultCode == RESULT_OK && data != null) CaptureService.start(this, resultCode, data) else toast("Screen sharing not allowed")
+    }
 
     private fun scanQr() {
         val opts = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
@@ -91,7 +139,7 @@ class MainActivity : Activity() {
 
     /** A pairing link can come from anywhere (QR, a web page), so the user always confirms the origin. */
     private fun confirmPairing(uri: String) {
-        val p = try { PairingPayload.parse(uri) } catch (e: PairingException) { toast("Not a PhoneBridge pairing code: ${e.message}"); return }
+        val p = try { PairingPayload.parse(uri, allowLoopbackHttp = BuildConfig.DEBUG) } catch (e: PairingException) { toast("Not a PhoneBridge pairing code: ${e.message}"); return }
         AlertDialog.Builder(this)
             .setTitle("Pair with this rig?")
             .setMessage("Screen frames will be sent to\n\n${p.origin}\n\nRig: ${p.rigId}\n\nOnly continue if you created this rig yourself.")
@@ -133,5 +181,8 @@ class MainActivity : Activity() {
     internal fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
     internal fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private companion object { const val REQ_PERMS = 1 }
+    private companion object {
+        const val REQ_PERMS = 1
+        const val REQ_CAPTURE = 2
+    }
 }

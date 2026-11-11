@@ -49,4 +49,17 @@ class PairingPayloadTest {
             PairingPayload.parse("phonebridge://pair?u=https%3A%2F%2Fu%3Ap%40a.b&r=r&t=t")
         }
     }
+
+    @Test fun loopbackHttpOnlyWhenAllowed() {
+        val uri = "phonebridge://pair?u=http%3A%2F%2F127.0.0.1%3A8787&r=rig_1&t=tok"
+        assertThrows(PairingException::class.java) { PairingPayload.parse(uri) }
+        val p = PairingPayload.parse(uri, allowLoopbackHttp = true)
+        assertEquals("http://127.0.0.1:8787", p.origin)
+        assertEquals("ws://127.0.0.1:8787/ws/phone?rig=rig_1", p.phoneSocketUrl())
+        assertEquals("http://localhost:8787", PairingPayload.parse(uri.replace("127.0.0.1", "localhost"), allowLoopbackHttp = true).origin)
+        // Only loopback: a LAN or public host over http is still rejected.
+        assertThrows(PairingException::class.java) {
+            PairingPayload.parse("phonebridge://pair?u=http%3A%2F%2F192.168.1.5%3A8787&r=r&t=t", allowLoopbackHttp = true)
+        }
+    }
 }

@@ -11,6 +11,12 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
 
+    <!-- OriginOS background settings screens opened from the checklist. -->
+    <queries>
+        <package android:name="com.android.settings" />
+        <package android:name="com.iqoo.powersaving" />
+    </queries>
+
     <application
         android:name=".PhoneBridgeApp"
         android:allowBackup="false"
@@ -37,5 +43,10 @@
                 <data android:scheme="phonebridge" android:host="pair" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".CaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
     </application>
 </manifest>
