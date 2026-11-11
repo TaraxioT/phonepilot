@@ -37,4 +37,12 @@ final class SharedConfigTests: XCTestCase {
         try secrets.write(SharedConfig.tokenKey, nil)
         XCTAssertNil(config.pairing)
     }
+
+    func testNativeScreenIsSharedAndSurvivesUnpair() throws {
+        let (config, _, _) = makeConfig()
+        XCTAssertNil(config.nativeScreen)
+        config.nativeScreen = .init(w: 1206, h: 2622)
+        try config.clear()
+        XCTAssertEqual(config.nativeScreen, .init(w: 1206, h: 2622))
+    }
 }

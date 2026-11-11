@@ -65,6 +65,9 @@ struct BroadcastStatsRows: View {
                 LabeledContent("Last encode / OCR", value: String(format: "%.0f / %.0f ms", s.lastEncodeMs, s.lastOcrMs))
             }
             LabeledContent("Memory (peak)", value: String(format: "%.1f MB (%.1f MB)", s.footprintMB, s.peakFootprintMB))
+            if let avail = s.availableMB {
+                LabeledContent("Headroom", value: String(format: "%.1f MB", avail))
+            }
             if let err = s.lastError {
                 Text(err).font(.caption).foregroundStyle(.red)
             }

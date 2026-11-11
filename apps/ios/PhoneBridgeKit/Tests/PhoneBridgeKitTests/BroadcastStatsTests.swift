@@ -20,13 +20,22 @@ final class BroadcastStatsTests: XCTestCase {
 
     func testMetricsLogWritesCsvRows() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("m-\(UUID().uuidString).csv")
-        let w = BroadcastStatsWriter(defaults: UserDefaults(suiteName: "stats.\(UUID().uuidString)")!, probe: { 1_048_576 }, logURL: url)
+        let w = BroadcastStatsWriter(defaults: UserDefaults(suiteName: "stats.\(UUID().uuidString)")!, probe: { 1_048_576 },
+                                     available: { 2 * 1_048_576 }, logURL: url)
+        XCTAssertNil(w.logError)
         w.started()
-        w.frameServed(.init(encodeMs: 1, ocrMs: 2, bytes: 3))
+        w.frameServed(.init(encodeMs: 1, ocrMs: 2, bytes: 3, encodeMB: 4, ocrMB: 5))
         w.flush()
         let lines = try String(contentsOf: url, encoding: .utf8).split(separator: "\n")
-        XCTAssertEqual(lines.first, "ts,event,footprintMB,encodeMs,ocrMs,bytes,detail")
-        XCTAssertTrue(lines.contains { $0.contains(",frame,1.0,1.0,2.0,3,") })
+        XCTAssertEqual(String(lines.first!), BroadcastStatsWriter.csvHeader)
+        XCTAssertTrue(lines.contains { $0.contains(",frame,1.0,2.0,1.0,2.0,3,4.0,5.0,") }, "\(lines)")
+    }
+
+    func testUnwritableLogIsReportedNotFatal() {
+        let w = BroadcastStatsWriter(defaults: UserDefaults(suiteName: "stats.\(UUID().uuidString)")!,
+                                     logURL: URL(fileURLWithPath: "/dev/null/nope/m.csv"))
+        XCTAssertNotNil(w.logError)
+        w.started()
     }
 
     func testMemoryProbeReadsFootprint() {

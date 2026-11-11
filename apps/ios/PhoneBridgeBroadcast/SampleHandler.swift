@@ -45,9 +45,11 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private func startHubOnce(screen: (Int, Int)) {
         startOnce.withLock {
             guard hub == nil, let pairing, let stats else { return }
+            stats.note("first_buffer", detail: "\(screen.0)x\(screen.1)")
             let server = FrameServer(store: store, ocr: { try OcrRunner.run($0) })
             server.onFrame = { stats.frameServed($0) }
-            let hello = Self.hello(screen: .init(w: min(screen.0, screen.1), h: max(screen.0, screen.1)))
+            let hello = Self.hello(screen: SharedConfig.shared().nativeScreen
+                ?? .init(w: min(screen.0, screen.1), h: max(screen.0, screen.1)))
             let hub = HubClient(pairing: pairing, hello: hello) { await server.handle($0) }
             hub.onState = { stats.state($0) }
             self.hub = hub

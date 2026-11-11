@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import PhoneBridgeKit
 
 @main
@@ -20,7 +21,11 @@ final class AppModel {
     private(set) var pairing: PairingPayload?
     var pairError: String?
 
-    init() { pairing = config.pairing }
+    init() {
+        pairing = config.pairing
+        let native = UIScreen.main.nativeBounds.size
+        config.nativeScreen = .init(w: Int(min(native.width, native.height)), h: Int(max(native.width, native.height)))
+    }
 
     func pair(with uri: String) {
         do {

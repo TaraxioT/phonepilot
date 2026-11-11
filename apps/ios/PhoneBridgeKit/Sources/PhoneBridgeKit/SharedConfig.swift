@@ -14,6 +14,7 @@ public final class SharedConfig: @unchecked Sendable {
     static let originKey = "pairing.origin"
     static let rigKey = "pairing.rigId"
     static let tokenKey = "pairing.phoneToken"
+    static let screenKey = "device.nativeScreen"
 
     public let defaults: UserDefaults
     private let secrets: SecretStore
@@ -40,6 +41,15 @@ public final class SharedConfig: @unchecked Sendable {
         try secrets.write(Self.tokenKey, p.token)
         defaults.set(p.origin.absoluteString, forKey: Self.originKey)
         defaults.set(p.rigId, forKey: Self.rigKey)
+    }
+
+    /// Native screen pixels, written by the app (the extension can't read `UIScreen`, and ReplayKit buffers are downscaled).
+    public var nativeScreen: PhoneHello.Screen? {
+        get {
+            guard let a = defaults.array(forKey: Self.screenKey) as? [Int], a.count == 2 else { return nil }
+            return .init(w: a[0], h: a[1])
+        }
+        set { defaults.set(newValue.map { [$0.w, $0.h] }, forKey: Self.screenKey) }
     }
 
     public func clear() throws {

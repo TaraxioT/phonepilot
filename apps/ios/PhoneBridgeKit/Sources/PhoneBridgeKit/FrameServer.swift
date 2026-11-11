@@ -6,7 +6,14 @@ import Foundation
 public final class FrameServer: @unchecked Sendable {
     public typealias OcrFn = @Sendable (CGImage) throws -> [OcrBox]
 
-    public struct Timing: Sendable { public var encodeMs: Double; public var ocrMs: Double; public var bytes: Int }
+    public struct Timing: Sendable {
+        public var encodeMs: Double, ocrMs: Double, bytes: Int
+        /// Footprint right after encoding and right after OCR, in MB.
+        public var encodeMB: Double = 0, ocrMB: Double = 0
+        public init(encodeMs: Double, ocrMs: Double, bytes: Int, encodeMB: Double = 0, ocrMB: Double = 0) {
+            self.encodeMs = encodeMs; self.ocrMs = ocrMs; self.bytes = bytes; self.encodeMB = encodeMB; self.ocrMB = ocrMB
+        }
+    }
 
     private let store: FrameStore<ScreenBuffer>
     private let encoder: FrameEncoder
@@ -39,9 +46,11 @@ public final class FrameServer: @unchecked Sendable {
                 let image = try encoder.scaled(buf.pixels, maxSide: req.maxSide, orientation: buf.orientation)
                 let jpeg = try encoder.jpeg(image, quality: req.quality)
                 let t1 = DispatchTime.now()
+                let encodeMB = MemoryProbe.footprintMB()
                 let boxes = (req.ocr ? try ocr?(image) : nil) ?? []
                 let t2 = DispatchTime.now()
-                onFrame?(Timing(encodeMs: ms(t0, t1), ocrMs: ms(t1, t2), bytes: jpeg.count))
+                onFrame?(Timing(encodeMs: ms(t0, t1), ocrMs: ms(t1, t2), bytes: jpeg.count,
+                                encodeMB: encodeMB, ocrMB: MemoryProbe.footprintMB()))
                 return .frame(FrameResponse(id: req.id, ts: ts, w: image.width, h: image.height,
                                             jpegB64: jpeg.base64EncodedString(), ocr: boxes))
             } catch FrameEncoder.EncodeError.tooLarge {
