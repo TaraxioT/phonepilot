@@ -6,6 +6,7 @@
 #include "hid/BleHid.h"
 #include "net/Provisioning.h"
 #include "net/WsClient.h"
+#include "ota/Ota.h"
 #include "proto/Command.h"
 #include "store/NvsKv.h"
 
@@ -14,6 +15,7 @@ static Settings settings(kv);
 static BleHid hid;
 static WsClient ws;
 static uint32_t restartAt = 0;
+static std::string otaUrl, otaSha;
 
 static std::string hello() {
   return helloJson(FW_VERSION, settings.rig(), hid.mac(), hid.mode(), hid.connected(), ESP.getFreeHeap());
@@ -29,6 +31,7 @@ static ExecHooks hooks() {
     restartAt = millis() + 200;
   };
   h.status = [] { toServer(hello()); };
+  h.ota = [](const std::string& url, const std::string& sha) { otaUrl = url; otaSha = sha; };
   return h;
 }
 static Executor exec(hid, settings, hooks());
@@ -47,6 +50,16 @@ static void serialLine(String& line) {
                   provisioning::portalActive(), settings.srv().c_str(), settings.rig().c_str(), (unsigned)ESP.getFreeHeap(),
                   (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getPsramSize(), millis() / 1000);
   }
+}
+
+static void runOta() {
+  const std::string url = otaUrl, sha = otaSha;
+  otaUrl.clear();
+  hid.releaseAll();
+  ota::Callbacks cb;
+  cb.event = [](const char* kind, const char* detail) { toServer(eventJson(kind, detail)); };
+  cb.pump = [] { ws.loop(millis()); hid.loop(); };
+  if (ota::run(url, sha, cb) == OtaResult::Ok) restartAt = millis() + 500;
 }
 
 void setup() {
@@ -81,6 +94,7 @@ void loop() {
     const char c = (char)Serial.read();
     if (c == '\n') { serialLine(buf); buf = ""; } else if (c != '\r' && buf.length() < 2048) buf += c;
   }
+  if (!otaUrl.empty()) runOta();
   if (restartAt && (int32_t)(millis() - restartAt) >= 0) ESP.restart();
   delay(1);
 }
