@@ -1,0 +1,39 @@
+// Owned by the Lead lane. Frozen after Wave 0: request changes in docs/contract-changes.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "esp-auto",
+  "account_id": "a22fe9411b81705409eb7cdf9be367e3",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  // Unit tests and plain `wrangler dev` don't need Docker. Lane A: `wrangler dev --enable-containers` to run the image.
+  "dev": { "enable_containers": false },
+  "durable_objects": {
+    "bindings": [
+      { "name": "DEVICE_HUB", "class_name": "DeviceHub" },
+      { "name": "AGENT", "class_name": "AgentContainer" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DeviceHub", "AgentContainer"] }],
+  "containers": [
+    {
+      "class_name": "AgentContainer",
+      "image": "../agent/Dockerfile",
+      // Smallest predefined type with >= 2 GiB memory: standard-1 = 1/2 vCPU, 4 GiB, 8 GB disk.
+      "instance_type": "standard-1",
+      "max_instances": 3
+    }
+  ],
+  "workflows": [{ "name": "recipe-run", "binding": "RECIPE_RUN", "class_name": "RecipeRunWorkflow" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "esp-auto", "migrations_dir": "migrations" }],
+  "r2_buckets": [{ "binding": "FRAMES", "bucket_name": "esp-auto-frames" }],
+  "assets": {
+    "directory": "../web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/internal/*", "/ws/*", "/hooks/*"]
+  },
+  "triggers": { "crons": ["* * * * *"] }
+  // Secrets (wrangler secret put): ANTHROPIC_API_KEY, INTERNAL_TOKEN, ACCESS_TEAM_DOMAIN, ACCESS_AUD
+}

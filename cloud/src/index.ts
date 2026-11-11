@@ -1,0 +1,29 @@
+// Owned by the Lead lane. FROZEN after Wave 0 — lanes implement the modules this file delegates to.
+import type { Env } from "./env.js";
+import { handleRecipes } from "./recipes/routes.js";
+import { handleScheduled } from "./recipes/scheduler.js";
+import { handleApi } from "./routes/api.js";
+import { handleInternal } from "./routes/internal.js";
+import { handleWs } from "./routes/ws.js";
+
+export { AgentContainer } from "./agent/AgentContainer.js";
+export { DeviceHub } from "./hub/DeviceHub.js";
+export { RecipeRunWorkflow } from "./recipes/RecipeRunWorkflow.js";
+export type { Env } from "./env.js";
+
+export default {
+  async fetch(req, env, ctx): Promise<Response> {
+    const { pathname } = new URL(req.url);
+    if (pathname.startsWith("/ws/")) return handleWs(req, env, ctx);
+    if (pathname === "/api/recipes" || pathname.startsWith("/api/recipes/") || pathname.startsWith("/hooks/")
+      || pathname === "/internal/recipes" || pathname.startsWith("/internal/recipes/")) {
+      return handleRecipes(req, env, ctx);
+    }
+    if (pathname.startsWith("/internal/")) return handleInternal(req, env, ctx);
+    if (pathname.startsWith("/api/")) return handleApi(req, env, ctx);
+    return env.ASSETS.fetch(req);
+  },
+  async scheduled(controller, env, ctx): Promise<void> {
+    await handleScheduled(controller, env, ctx);
+  },
+} satisfies ExportedHandler<Env>;
