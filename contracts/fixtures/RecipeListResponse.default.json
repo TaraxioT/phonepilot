@@ -1,0 +1,18 @@
+{
+  "recipes": [
+    {
+      "id": "rcp_01",
+      "name": "SMS myself",
+      "platform": "android",
+      "activeVersion": 1,
+      "latestVersion": 2,
+      "schedule": {
+        "cron": "0 7 * * 1-5",
+        "rigId": "rig_01",
+        "params": {
+          "text": "Good morning"
+        }
+      }
+    }
+  ]
+}

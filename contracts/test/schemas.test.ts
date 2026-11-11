@@ -91,3 +91,17 @@ describe("review fixes", () => {
     }
   });
 });
+
+describe("contract change 2026-11-12 (lane W)", () => {
+  test("list and action response shapes exist", () => {
+    for (const s of ["RunListResponse", "ApprovalListResponse", "RecipeListResponse", "UiMessage"]) expect(schemas[s], s).toBeDefined();
+  });
+
+  test("UI socket messages carry a t discriminator", () => {
+    const status = JSON.parse(readFileSync(join(FIXTURES, "RigStatus.online.json"), "utf8"));
+    const event = JSON.parse(readFileSync(join(FIXTURES, "StoredRunEvent.default.json"), "utf8"));
+    expect(C.UiMessage.parse({ t: "status", status }).t).toBe("status");
+    expect(C.UiMessage.parse({ t: "event", event }).t).toBe("event");
+    expect(C.UiMessage.safeParse(status).success).toBe(false); // bare payloads are not valid UI messages
+  });
+});

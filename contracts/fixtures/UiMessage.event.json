@@ -1,0 +1,14 @@
+{
+  "t": "event",
+  "event": {
+    "runId": "run_01",
+    "seq": 3,
+    "ts": 1762880000000,
+    "event": {
+      "type": "frame",
+      "frameKey": "frames/rig_01/20261112/01JCF8Z5Q7H3K9M2N4P6R8T0VW.jpg",
+      "w": 460,
+      "h": 1024
+    }
+  }
+}

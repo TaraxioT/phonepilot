@@ -1,4 +1,14 @@
 // Request/response bodies for the route table in api.ts. Field names follow the D1 columns in plan tasks C1 and R2.
+//
+// Routes whose bodies reuse other schemas (contract change 2026-11-12, lane W):
+//   POST /api/rigs/:rigId/command   CommandInput → DeviceAck
+//   POST /api/rigs/:rigId/stop      → RigStatus      · POST /api/rigs/:rigId/resume → RigStatus
+//   POST /api/recipes               RecipeDraft → SaveRecipeResponse (new recipe, version 1)
+//   PUT  /api/recipes/:id           RecipeDraft → SaveRecipeResponse (adds a draft version)
+//   POST /api/recipes/:id/versions/:v/promote → RecipeSummary
+//   PUT  /api/recipes/:id/schedule  ScheduleRequest → RecipeSummary
+//   POST /api/recipes/:id/run       RunRecipeRequest → StartRunResponse
+//   WS   /api/rigs/:rigId/ws        server → client: UiMessage (JSON text); "ping"/"pong" keepalive is plain text
 import { z } from "zod";
 import { RunKind, RunStatus, RigStatus, StoredRunEvent } from "./api.js";
 import { FrameResponse, Platform } from "./phone.js";
@@ -30,6 +40,8 @@ export const Run = z.object({ id: z.string(), rigId: z.string(), kind: RunKind, 
   startedAt: Ts, endedAt: Ts.nullable() });
 export const StartRunRequest = z.object({ rigId: z.string(), prompt: z.string().min(1).max(4000) });
 export const StartRunResponse = z.object({ runId: z.string() });
+/** GET /api/runs?rigId= — newest first. */
+export const RunListResponse = z.object({ runs: z.array(Run) });
 /** GET /api/runs/:runId */
 export const RunDetail = z.object({ run: Run, events: z.array(StoredRunEvent) });
 
@@ -37,6 +49,8 @@ export const RunDetail = z.object({ run: Run, events: z.array(StoredRunEvent) })
 export const ApprovalState = z.enum(["pending", "approved", "denied", "expired"]);
 export const Approval = z.object({ id: z.string(), runId: z.string(), rigId: z.string(), summary: z.string(), frameKey: z.string().nullable(),
   status: ApprovalState, createdAt: Ts, decidedAt: Ts.nullable() });
+/** GET /api/approvals?status= — newest first. */
+export const ApprovalListResponse = z.object({ approvals: z.array(Approval) });
 /** POST /api/approvals/:id */
 export const ApprovalDecision = z.object({ decision: z.enum(["approved", "denied"]) });
 /** POST /internal/approvals */
@@ -52,6 +66,8 @@ export const RecipeSummary = z.object({ id: z.string(), name: z.string(), platfo
   latestVersion: z.number().int().min(1), schedule: RecipeSchedule.nullable() });
 export const RecipeVersion = z.object({ recipeId: z.string(), version: z.number().int().min(1), status: RecipeVersionStatus,
   createdBy: z.enum(["user", "agent"]), createdAt: Ts, recipe: Recipe });
+/** GET /api/recipes */
+export const RecipeListResponse = z.object({ recipes: z.array(RecipeSummary) });
 /** GET /api/recipes/:id */
 export const RecipeDetail = z.object({ recipe: RecipeSummary, versions: z.array(RecipeVersion) });
 /** POST /internal/recipes (agent save_recipe; a repair passes recipeId to add a draft version) */
@@ -66,6 +82,13 @@ export const WebhookTokenResponse = z.object({ token: z.string() });
 /** POST /hooks/recipes/:id/run (Bearer webhookToken) → StartRunResponse */
 export const HookRunRequest = z.object({ rigId: z.string().optional(), params: z.record(z.string(), z.string()).default({}) });
 
+// UI socket
+/** Every server → UI message on /api/rigs/:rigId/ws. */
+export const UiMessage = z.discriminatedUnion("t", [
+  z.object({ t: z.literal("status"), status: RigStatus }),
+  z.object({ t: z.literal("event"), event: StoredRunEvent }),
+]);
+
 export type Rig = z.infer<typeof Rig>;
 export type RigListResponse = z.infer<typeof RigListResponse>;
 export type CreateRigRequest = z.infer<typeof CreateRigRequest>;
@@ -78,6 +101,10 @@ export type Run = z.infer<typeof Run>;
 export type StartRunRequest = z.infer<typeof StartRunRequest>;
 export type StartRunResponse = z.infer<typeof StartRunResponse>;
 export type RunDetail = z.infer<typeof RunDetail>;
+export type RunListResponse = z.infer<typeof RunListResponse>;
+export type ApprovalListResponse = z.infer<typeof ApprovalListResponse>;
+export type RecipeListResponse = z.infer<typeof RecipeListResponse>;
+export type UiMessage = z.infer<typeof UiMessage>;
 export type ApprovalState = z.infer<typeof ApprovalState>;
 export type Approval = z.infer<typeof Approval>;
 export type ApprovalDecision = z.infer<typeof ApprovalDecision>;
