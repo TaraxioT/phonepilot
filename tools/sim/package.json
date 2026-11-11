@@ -1,0 +1,31 @@
+{
+  "name": "@esp-auto/sim",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "sim-bridge": "./bin/sim-bridge.mjs",
+    "sim-phone": "./bin/sim-phone.mjs"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json",
+    "sim-bridge": "tsx src/fakeBridge.ts",
+    "sim-phone": "tsx src/fakePhone.ts"
+  },
+  "dependencies": {
+    "@esp-auto/contracts": "workspace:*",
+    "tsx": "^4.20.6",
+    "ulid": "^3.0.2",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "@types/ws": "^8.18.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.0"
+  }
+}
