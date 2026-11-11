@@ -1,0 +1,16 @@
+node_modules
+dist
+!web/dist
+web/dist/*
+!web/dist/index.html
+.wrangler
+.pio
+build
+DerivedData
+*.xcodeproj
+.dev.vars
+local.properties
+.superpowers
+.DS_Store
+.gradle
+*.log
