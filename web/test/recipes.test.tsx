@@ -91,4 +91,44 @@ describe("recipes", () => {
     await user.click(within(reveal).getByRole("button", { name: "I saved it" }));
     expect(screen.queryByText(token)).not.toBeInTheDocument();
   });
+
+  it("editor toggles a param secret and saves it", async () => {
+    const { calls } = mock();
+    const { user } = renderApp("/recipes/new");
+    const editor = await screen.findByLabelText("Recipe JSON");
+    await user.clear(editor);
+    await user.click(editor);
+    await user.paste('{"name":"Unlock","platform":"ios","params":{"pin":{"description":"SIM PIN"}},"steps":[{"op":"type","text":"{{pin}}"}]}');
+    const params = await screen.findByRole("list", { name: "Parameters" });
+    const box = within(params).getByRole("checkbox", { name: "pin is secret" });
+    expect(box).not.toBeChecked();
+    await user.click(box);
+    expect(within(screen.getByRole("list", { name: "Parameters" })).getByRole("checkbox", { name: "pin is secret" })).toBeChecked();
+    expect(JSON.parse((editor as HTMLTextAreaElement).value).params.pin).toEqual({ description: "SIM PIN", secret: true });
+    await user.click(screen.getByRole("button", { name: "Save recipe" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST" && c.path === "/api/recipes")?.body)
+      .toMatchObject({ params: { pin: { description: "SIM PIN", secret: true } } }));
+  });
+
+  it("secret params get password inputs in the run dialog and schedule", async () => {
+    const db = (await import("../src/mocks/db")).createMockDb();
+    const active = db.recipes[0]!.versions.find((v) => v.status === "active")!;
+    active.recipe.params = { ...active.recipe.params, pin: { description: "SIM PIN", secret: true } };
+    mock(db);
+    const { user } = renderApp("/recipes/rcp_01");
+    const steps = await screen.findByRole("region", { name: "Steps of v1" });
+    expect(within(steps).getByText("secret")).toBeInTheDocument();
+
+    const form = screen.getByRole("form", { name: "Schedule" });
+    expect(within(form).getByLabelText("pin")).toHaveAttribute("type", "password");
+    expect(within(form).getByLabelText("text")).toHaveAttribute("type", "text");
+
+    await user.click(screen.getByRole("button", { name: "Run…" }));
+    const dialog = screen.getByRole("dialog", { name: "Run SMS myself" });
+    const pin = within(dialog).getByLabelText("pin");
+    expect(pin).toHaveAttribute("type", "password");
+    expect(pin).toHaveAccessibleDescription(/SIM PIN/);
+    await user.click(within(dialog).getByRole("button", { name: "Show pin" }));
+    expect(pin).toHaveAttribute("type", "text");
+  });
 });

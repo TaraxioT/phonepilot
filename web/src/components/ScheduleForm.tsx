@@ -2,23 +2,24 @@ import type { RecipeSummary, Rig } from "@esp-auto/contracts";
 import { useState } from "react";
 import { useSchedule } from "../api";
 import { ErrorNote } from "./ErrorNote";
+import { type Param, ParamField } from "./ParamField";
 
 const CRON = /^\s*(\S+\s+){4}\S+\s*$/;
 
 /** Cron schedule for a recipe. Cloudflare cron triggers run in UTC. */
-export function ScheduleForm({ recipe, rigs, params }: { recipe: RecipeSummary; rigs: Rig[]; params: string[] }) {
+export function ScheduleForm({ recipe, rigs, params }: { recipe: RecipeSummary; rigs: Rig[]; params: Param[] }) {
   const save = useSchedule(recipe.id);
   const s = recipe.schedule;
   const [cron, setCron] = useState(s?.cron ?? "");
   const [rigId, setRigId] = useState(s?.rigId ?? rigs[0]?.id ?? "");
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(params.map((p) => [p, s?.params[p] ?? ""])));
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(params.map((p) => [p.name, s?.params[p.name] ?? ""])));
   const cronOk = CRON.test(cron);
-  const complete = cronOk && !!rigId && params.every((p) => values[p]?.trim());
+  const complete = cronOk && !!rigId && params.every((p) => values[p.name]?.trim());
 
   return (
     <form className="panel form" aria-label="Schedule" onSubmit={(e) => {
       e.preventDefault();
-      if (complete) save.mutate({ cron: cron.trim(), rigId, params: values });
+      if (complete) save.mutate({ cron: cron.trim(), rigId, params: Object.fromEntries(params.map((p) => [p.name, values[p.name]!.trim()])) });
     }}>
       <h2 className="panel-title">Schedule</h2>
       <p className="small muted">{s ? <>Runs <code>{s.cron}</code> on {rigs.find((r) => r.id === s.rigId)?.name ?? s.rigId}.</> : "Not scheduled."}</p>
@@ -36,10 +37,7 @@ export function ScheduleForm({ recipe, rigs, params }: { recipe: RecipeSummary; 
         </select>
       </label>
       {params.map((p) => (
-        <label key={p} className="field">
-          <span className="legend mono-legend">{p}</span>
-          <input value={values[p] ?? ""} onChange={(e) => setValues({ ...values, [p]: e.target.value })} />
-        </label>
+        <ParamField key={p.name} param={p} value={values[p.name] ?? ""} onChange={(v) => setValues({ ...values, [p.name]: v })} />
       ))}
       <ErrorNote error={save.error} action="Saving the schedule" />
       <div className="row">

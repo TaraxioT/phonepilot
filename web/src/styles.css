@@ -144,7 +144,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .form { display: grid; gap: 14px; max-width: 560px; }
 .field { display: grid; gap: 6px; border: 0; padding: 0; margin: 0; min-width: 0; }
-input[type="text"], input:not([type]), input[type="search"], textarea, select {
+input[type="text"], input[type="password"], input:not([type]), input[type="search"], textarea, select {
   font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: var(--r);
   padding: 10px 12px; min-height: 44px; width: 100%;
 }
@@ -448,5 +448,18 @@ pre.code { margin: 0; padding: 10px 12px; background: var(--panel); border: 1px 
 .problems { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
 .problems li { overflow-wrap: anywhere; }
 .mono-legend { font-family: var(--font-mono); text-transform: none; letter-spacing: 0; font-size: 0.85rem; }
+
+/* Secret recipe params: amber tag, password input with a Show switch. */
+.secret-tag {
+  margin-left: 6px; font-family: var(--font-legend); font-weight: 700; font-size: 0.68rem; letter-spacing: 0.1em; text-transform: uppercase;
+  padding: 1px 6px; border-radius: 3px; border: 1px solid var(--amber); color: var(--amber); vertical-align: middle;
+}
+.param-head { display: flex; align-items: center; gap: 2px; }
+.param-input { display: flex; gap: 8px; align-items: stretch; min-width: 0; }
+.param-input input { flex: 1 1 auto; min-width: 0; }
+.param-toggles { margin: 0 0 4px; padding: 0; list-style: none; display: grid; gap: 6px; }
+.param-toggles li { display: flex; align-items: center; justify-content: space-between; gap: 12px; overflow-wrap: anywhere; }
+.check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.check input { width: 18px; height: 18px; accent-color: var(--amber); }
 
 .dialog { border: 2px solid var(--cobalt); box-shadow: 0 0 0 4px color-mix(in srgb, var(--cobalt) 20%, transparent); }

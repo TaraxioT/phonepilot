@@ -60,6 +60,7 @@ export function RecipeEditor(props: { initial: string; saveLabel: string; pendin
             </>
           ) : result.draft ? (
             <>
+              <ParamToggles draft={result.draft} onChange={(d) => setText(draftText(d))} />
               <p className="legend">Steps</p>
               <StepList steps={result.draft.steps} />
             </>
@@ -86,5 +87,28 @@ export function StepList({ steps }: { steps: Action[] }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+/** Declared params with a Secret switch each; flipping one rewrites the JSON. */
+function ParamToggles({ draft, onChange }: { draft: RecipeDraft; onChange: (d: RecipeDraft) => void }) {
+  const entries = Object.entries(draft.params);
+  if (!entries.length) return null;
+  return (
+    <>
+      <p className="legend">Parameters</p>
+      <ul className="param-toggles" aria-label="Parameters">
+        {entries.map(([name, p]) => (
+          <li key={name}>
+            <code>{name}</code>
+            <label className="check small">
+              <input type="checkbox" checked={p.secret} aria-label={`${name} is secret`}
+                onChange={(e) => onChange({ ...draft, params: { ...draft.params, [name]: { ...p, secret: e.target.checked } } })} />
+              Secret
+            </label>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }

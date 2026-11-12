@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { usePromote, useRecipe, useRigs, useRunRecipe, useSaveRecipe, useWebhookToken } from "../api";
 import { ErrorNote } from "../components/ErrorNote";
 import { draftText, RecipeEditor, StepList } from "../components/RecipeEditor";
+import { type Param, ParamField, paramList } from "../components/ParamField";
 import { ScheduleForm } from "../components/ScheduleForm";
 import { formatAgo } from "../format";
 
@@ -51,7 +52,7 @@ export function Recipe() {
   const active = sorted.find((v) => v.status === "active");
   const shown = sorted.find((v) => v.version === selected) ?? active ?? sorted[0]!;
   const matching: Rig[] = (rigs.data?.rigs ?? []).filter((r) => r.platform === recipe.platform);
-  const params = Object.keys(active?.recipe.params ?? shown.recipe.params);
+  const params = paramList(active?.recipe.params ?? shown.recipe.params);
 
   return (
     <section className="stack recipe-page">
@@ -107,7 +108,7 @@ export function Recipe() {
           <h2 className="panel-title">Steps · v{shown.version}</h2>
           {Object.keys(shown.recipe.params).length ? (
             <p className="small muted">Parameters: {Object.entries(shown.recipe.params).map(([k, p]) => (
-              <span key={k}><code>{k}</code>{p.description ? ` (${p.description})` : ""} </span>
+              <span key={k}><code>{k}</code>{p.secret ? <span className="secret-tag">secret</span> : null}{p.description ? ` (${p.description})` : ""} </span>
             ))}</p>
           ) : null}
           <StepList steps={shown.recipe.steps} />
@@ -122,18 +123,18 @@ export function Recipe() {
   );
 }
 
-function RunDialog(props: { recipeId: string; name: string; version: number | null; params: string[]; rigs: Rig[]; onClose: () => void }) {
+function RunDialog(props: { recipeId: string; name: string; version: number | null; params: Param[]; rigs: Rig[]; onClose: () => void }) {
   const run = useRunRecipe(props.recipeId);
   const navigate = useNavigate();
   const [rigId, setRigId] = useState(props.rigs.length === 1 ? props.rigs[0]!.id : "");
   const [values, setValues] = useState<Record<string, string>>({});
-  const complete = !!rigId && props.version !== null && props.params.every((p) => values[p]?.trim());
+  const complete = !!rigId && props.version !== null && props.params.every((p) => values[p.name]?.trim());
   return (
     <section className="panel dialog" role="dialog" aria-label={`Run ${props.name}`}>
       <form className="form" onSubmit={(e) => {
         e.preventDefault();
         if (!complete) return;
-        run.mutate({ rigId, params: Object.fromEntries(props.params.map((p) => [p, values[p]!.trim()])) },
+        run.mutate({ rigId, params: Object.fromEntries(props.params.map((p) => [p.name, values[p.name]!.trim()])) },
           { onSuccess: ({ runId }) => navigate(`/runs/${encodeURIComponent(runId)}`) });
       }}>
         <h2 className="panel-title">Run {props.name}</h2>
@@ -146,10 +147,7 @@ function RunDialog(props: { recipeId: string; name: string; version: number | nu
           </select>
         </label>
         {props.params.map((p) => (
-          <label key={p} className="field">
-            <span className="legend mono-legend">{p}</span>
-            <input value={values[p] ?? ""} onChange={(e) => setValues({ ...values, [p]: e.target.value })} required />
-          </label>
+          <ParamField key={p.name} param={p} value={values[p.name] ?? ""} onChange={(v) => setValues({ ...values, [p.name]: v })} required />
         ))}
         <ErrorNote error={run.error} action="Starting the recipe" />
         <div className="row">
@@ -161,10 +159,10 @@ function RunDialog(props: { recipeId: string; name: string; version: number | nu
   );
 }
 
-function WebhookPanel({ recipeId, params }: { recipeId: string; params: string[] }) {
+function WebhookPanel({ recipeId, params }: { recipeId: string; params: Param[] }) {
   const create = useWebhookToken(recipeId);
   const origin = typeof location === "undefined" ? "" : location.origin;
-  const body = JSON.stringify({ params: Object.fromEntries(params.map((p) => [p, "…"])) });
+  const body = JSON.stringify({ params: Object.fromEntries(params.map((p) => [p.name, "…"])) });
   return (
     <section className="panel stack" aria-label="Webhook">
       <h2 className="panel-title">Webhook</h2>
