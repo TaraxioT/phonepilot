@@ -1,0 +1,36 @@
+// Spike S2 Worker: POST /spike → SpikeContainer → Agent SDK. Throwaway; never imported.
+import { Container, getContainer } from "@cloudflare/containers";
+
+interface Env {
+  SPIKE: DurableObjectNamespace<SpikeContainer>;
+  ANTHROPIC_API_KEY: string;
+  SPIKE_TOKEN: string;
+}
+
+export class SpikeContainer extends Container<Env> {
+  override defaultPort = 8080;
+  override sleepAfter = "10m";
+  constructor(ctx: DurableObjectState<Env>, env: Env) {
+    super(ctx, env);
+    this.envVars = { ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY };
+  }
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    if (req.headers.get("authorization") !== `Bearer ${env.SPIKE_TOKEN}`) return new Response("unauthorized", { status: 401 });
+    const stub = getContainer(env.SPIKE, "s2");
+    if (req.method === "POST" && url.pathname === "/spike") {
+      const t0 = Date.now();
+      const r = await stub.fetch(new Request("http://container/run", { method: "POST" }));
+      const body = (await r.json()) as Record<string, unknown>;
+      return Response.json({ status: r.status, workerTotalMs: Date.now() - t0, ...body });
+    }
+    if (req.method === "POST" && url.pathname === "/spike/destroy") {
+      await stub.destroy();
+      return Response.json({ destroyed: true });
+    }
+    return new Response("not found", { status: 404 });
+  },
+} satisfies ExportedHandler<Env>;

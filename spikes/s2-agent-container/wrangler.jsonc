@@ -1,0 +1,16 @@
+// Spike S2 only. Separate Worker so the real `esp-auto` Worker is untouched. Delete after the spike.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "esp-auto-s2-spike",
+  "account_id": "a22fe9411b81705409eb7cdf9be367e3",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "durable_objects": { "bindings": [{ "name": "SPIKE", "class_name": "SpikeContainer" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SpikeContainer"] }],
+  "containers": [
+    { "class_name": "SpikeContainer", "image": "./container/Dockerfile", "instance_type": "standard-1", "max_instances": 1 }
+  ]
+  // Secrets: ANTHROPIC_API_KEY, SPIKE_TOKEN
+}
