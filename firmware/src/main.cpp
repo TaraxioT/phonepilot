@@ -1,5 +1,6 @@
 // Bridge firmware: BLE HID (hands) + executor, driven over WSS by the Worker's DeviceHub.
-// Bench: CmdEnvelope JSON lines on the serial console are executed too (acks printed back); `info` prints state.
+// Bench: CmdEnvelope JSON lines on the serial console are executed too (acks printed back); `info` prints state;
+// `srv <origin> <rig> <token>` stores the server without the portal; `reboot`.
 #include <Arduino.h>
 #include <WiFi.h>
 #include "exec/Executor.h"
@@ -42,6 +43,16 @@ static void serialLine(String& line) {
   line.trim();
   if (line.startsWith("{")) {
     exec.submit(line.c_str(), line.length(), serialSink);
+  } else if (line.startsWith("srv ")) {  // srv <origin> <rigId> <bridgeToken>: bench provisioning without the portal
+    char o[128], r[65], t[129];
+    if (sscanf(line.c_str() + 4, "%127s %64s %128s", o, r, t) == 3 && settings.setServer(o, r, t)) {
+      Serial.println("srv ok, restarting");
+      restartAt = millis() + 200;
+    } else {
+      Serial.println("srv: usage srv <origin> <rigId> <token>");
+    }
+  } else if (line == "reboot") {
+    restartAt = millis() + 50;
   } else if (line == "info") {
     Serial.printf("name=%s mac=%s mode=%s ble=%d peer=%s wifi=%d ip=%s ws=%d reconnects=%u portal=%d srv=%s rig=%s heap=%u "
                   "minheap=%u psram=%u up=%lu\n",

@@ -90,7 +90,8 @@ void WsClient::loop(uint32_t now) {
   }
   ws.loop();
   if (!open_) return;
-  if (now - lastPing_ >= kPingMs) {
+  now = millis();  // events inside ws.loop() are stamped with millis(), later than the caller's `now`
+  if ((int32_t)(now - lastPing_) >= (int32_t)kPingMs) {
     lastPing_ = now;
     ws.sendTXT("ping");
   }

@@ -22,7 +22,8 @@ class LinkWatchdog {
  public:
   explicit LinkWatchdog(uint32_t timeoutMs) : timeout_(timeoutMs) {}
   void onRx(uint32_t nowMs) { last_ = nowMs; }
-  bool expired(uint32_t nowMs) const { return nowMs - last_ > timeout_; }
+  // Signed difference: an rx stamped after `nowMs` (inside the same loop pass) counts as fresh, and millis() may wrap.
+  bool expired(uint32_t nowMs) const { return (int32_t)(nowMs - last_) > (int32_t)timeout_; }
  private:
   uint32_t timeout_, last_ = 0;
 };
