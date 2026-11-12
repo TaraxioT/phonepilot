@@ -1,0 +1,107 @@
+import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { RunEvent, StartAgentRun } from "@esp-auto/contracts";
+import { FakeHub } from "@esp-auto/core/testing";
+import { describe, expect, it } from "vitest";
+import { type QueryFn, runAgent } from "../src/runner.js";
+
+const input: StartAgentRun = { runId: "run_01", rigId: "rig_01", kind: "agent", prompt: "Open Settings", platform: "ios" };
+
+const assistant = (text: string) => ({ type: "assistant", message: { content: [{ type: "text", text }] }, parent_tool_use_id: null }) as unknown as SDKMessage;
+const result = (subtype: "success" | "error_max_turns", text = "done") =>
+  ({ type: "result", subtype, result: text, is_error: subtype !== "success", num_turns: 1, errors: [] }) as unknown as SDKMessage;
+
+function fakeQuery(script: (opts: Options) => AsyncGenerator<SDKMessage>) {
+  const seen: { prompt: string; options: Options }[] = [];
+  const q: QueryFn = ({ prompt, options }) => {
+    seen.push({ prompt: prompt as string, options: options! });
+    return script(options!);
+  };
+  return { q, seen };
+}
+
+function collect() {
+  const events: RunEvent[] = [];
+  return { events, sink: async (ev: RunEvent) => void events.push(ev) };
+}
+
+describe("runAgent", () => {
+  it("emits status running then done, and forwards assistant text as agent_text", async () => {
+    const { q } = fakeQuery(async function* () {
+      yield assistant("Looking at the screen.");
+      yield result("success", "Settings is open.");
+    });
+    const { events, sink } = collect();
+    const out = await runAgent(input, { hub: new FakeHub(), events: sink, signal: new AbortController().signal, queryImpl: q });
+    expect(out).toEqual({ outcome: "succeeded", summary: "Settings is open." });
+    expect(events).toEqual([
+      { type: "status", status: "running" },
+      { type: "agent_text", text: "Looking at the screen." },
+      { type: "done", outcome: "succeeded", summary: "Settings is open." },
+    ]);
+  });
+
+  it("passes the agreed query options", async () => {
+    const { q, seen } = fakeQuery(async function* () {
+      yield result("success");
+    });
+    await runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q });
+    const o = seen[0]!.options;
+    expect(o.model).toBe("claude-opus-5-5");
+    expect(o.tools).toEqual([]);
+    expect(Object.keys(o.mcpServers ?? {})).toEqual(["phone"]);
+    expect(o.allowedTools).toEqual(["mcp__phone__*"]);
+    expect(o.skills).toBe("all");
+    expect(o.cwd).toBe("/home/node/workspace");
+    expect(o.settingSources).toEqual(["project"]);
+    expect(o.maxTurns).toBe(60);
+    expect(o.abortController).toBeInstanceOf(AbortController);
+    expect(seen[0]!.prompt).toContain("Open Settings");
+  });
+
+  it("an error result → done failed", async () => {
+    const { q } = fakeQuery(async function* () {
+      yield result("error_max_turns");
+    });
+    const { events, sink } = collect();
+    const out = await runAgent(input, { hub: new FakeHub(), events: sink, signal: new AbortController().signal, queryImpl: q });
+    expect(out.outcome).toBe("failed");
+    expect(events.at(-1)).toMatchObject({ type: "done", outcome: "failed" });
+  });
+
+  it("a thrown error → done failed with the message", async () => {
+    const { q } = fakeQuery(async function* () {
+      throw new Error("boom");
+    });
+    const { events, sink } = collect();
+    const out = await runAgent(input, { hub: new FakeHub(), events: sink, signal: new AbortController().signal, queryImpl: q });
+    expect(out).toEqual({ outcome: "failed", summary: "boom" });
+    expect(events.at(-1)).toEqual({ type: "done", outcome: "failed", summary: "boom" });
+  });
+
+  it("cancel aborts and emits done cancelled", async () => {
+    const { q } = fakeQuery(async function* (opts) {
+      yield assistant("working");
+      await new Promise<void>((_, reject) =>
+        opts.abortController!.signal.addEventListener("abort", () => reject(new Error("aborted by user"))));
+    });
+    const ctl = new AbortController();
+    const { events, sink } = collect();
+    const p = runAgent(input, { hub: new FakeHub(), events: sink, signal: ctl.signal, queryImpl: q });
+    await new Promise((r) => setTimeout(r, 5));
+    ctl.abort();
+    const out = await p;
+    expect(out.outcome).toBe("cancelled");
+    expect(events.at(-1)).toMatchObject({ type: "done", outcome: "cancelled" });
+  });
+
+  it("still finishes when posting an event fails", async () => {
+    const { q } = fakeQuery(async function* () {
+      yield result("success", "ok");
+    });
+    const out = await runAgent(input, {
+      hub: new FakeHub(), signal: new AbortController().signal, queryImpl: q,
+      events: async () => { throw new Error("worker down"); },
+    });
+    expect(out.outcome).toBe("succeeded");
+  });
+});
