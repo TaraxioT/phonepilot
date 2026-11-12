@@ -29,7 +29,7 @@
     }
   ],
   "workflows": [{ "name": "recipe-run", "binding": "RECIPE_RUN", "class_name": "RecipeRunWorkflow" }],
-  "d1_databases": [{ "binding": "DB", "database_name": "esp-auto", "migrations_dir": "migrations" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "esp-auto", "database_id": "8da1a038-5608-43ee-9053-5fea50b35442", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "FRAMES", "bucket_name": "esp-auto-frames" }],
   "assets": {
     "directory": "../web/dist",
