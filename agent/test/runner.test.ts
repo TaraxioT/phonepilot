@@ -57,6 +57,7 @@ describe("runAgent", () => {
     expect(o.maxTurns).toBe(60);
     expect(o.abortController).toBeInstanceOf(AbortController);
     expect(seen[0]!.prompt).toContain("Open Settings");
+    expect(o.systemPrompt).toEqual(expect.stringContaining("iOS"));
   });
 
   it("an error result → done failed", async () => {

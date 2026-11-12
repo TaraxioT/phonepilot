@@ -1,0 +1,30 @@
+---
+name: ios-basics
+description: How to drive an iPhone through the phone tools - Spotlight and Shortcuts, the AssistiveTouch pointer, the on-screen keyboard, and going back without a back button.
+---
+
+# Driving iOS
+
+## Fast paths first
+- `run_shortcut` runs a Shortcut by name through Spotlight (Cmd+Space, type the name, Enter). If the user names a Shortcut, or the task is one a Shortcut covers, use it.
+- `open_app` opens an app the same way. It is faster and more reliable than finding an icon on the home screen.
+- `system` with `home` goes to the home screen (Cmd+H). `search` opens Spotlight. `app_switcher` shows recent apps.
+
+## The pointer
+- iOS sees the bridge as a mouse through AssistiveTouch. A tap moves the pointer and clicks; you may see a grey round pointer on screenshots. Ignore it.
+- Taps land well on buttons and list rows. Very small targets (under about 30 px on a 1024 px screenshot) can miss; prefer `tap_text` on their label, or tap the centre of the row.
+- Swipes scroll lists: swipe up (end y smaller than start y) to see content further down. In relative mouse mode swipes are unsupported and return `unsupported_on_platform`; scroll with the keyboard instead (Page Down / arrow keys) or tap visible items.
+- Long press opens context menus and app icon menus.
+
+## Keyboard
+- `type_text` types ASCII only. Text with other characters fails with `non_ascii_text` on iOS; tell the user instead of changing their text.
+- With a hardware keyboard attached, iOS often hides the on-screen keyboard. Typing still works when a field is focused. `system` `keyboard_toggle` (Eject) shows or hides it if you need to see it.
+- Focus a field by tapping it before typing. `press_key` ENTER submits search fields and many forms.
+
+## Going back
+- iOS has no system back key. Use the app's back button (usually top-left, often labelled with the previous screen's name or "<"), a Cancel / Done / Close button, or swipe from the left edge to the right (start x near 0).
+- To leave an app, use `system` `home`.
+
+## Things that look like progress but are not
+- A Spotlight result list does not mean the app opened. Check the next screenshot.
+- Alerts ("Allow …", "Trust …", "Sign in") need the user. Approve-type buttons are gated; anything about passwords or accounts, finish failed and say what the phone is asking.

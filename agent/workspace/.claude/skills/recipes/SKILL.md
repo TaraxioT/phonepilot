@@ -1,0 +1,35 @@
+---
+name: recipes
+description: How to write a good recipe with save_recipe - step format, normalized coordinates, expect checkpoints and {{param}} placeholders, so the task replays without the agent.
+---
+
+# Writing recipes
+
+A recipe replays later with no model in the loop, so it must not depend on your judgement. Each step is one action. If a check fails, the replay stops and a repair run starts.
+
+## Step format (JSON)
+- `{"op":"open_app","name":"Messages"}` and, on iOS, `{"op":"run_shortcut","name":"Lights Off"}`
+- `{"op":"tap_text","text":"New Message"}` (add `"occurrence":2` for the second match from the top)
+- `{"op":"type","text":"{{body}}"}`, `{"op":"key","key":"ENTER"}`, `{"op":"system","action":"home"}`
+- `{"op":"expect","text":"Delivered","timeoutMs":8000}` waits for text; `"absent":true` waits for it to disappear
+- `{"op":"wait","ms":500}` only when nothing visible changes
+- `tap`, `long_press` and `swipe` take NORMALIZED coordinates 0..1 (x across, y down), not pixels. Avoid them unless no label exists.
+
+## Rules
+1. Start from a known state: `system` `home`, then `open_app` or `run_shortcut`.
+2. Prefer `tap_text` on stable labels (button names, contact names) over coordinates.
+3. Put an `expect` after every step that changes the screen, on text that proves the change happened.
+4. Use `{{param}}` for anything the user may change (message text, contact, time). Declare each in `params` with a description. Names are lowercase letters, digits and underscores.
+5. Mark the irreversible step with `"approve": true` on its `tap_text` so replays ask the user first.
+6. Save the whole recipe, from the first step to the final check. In a repair run, save the full corrected recipe, not only the changed steps.
+
+## Example
+{"name":"Text Mom","params":{"text":{"description":"message body"}},"steps":[
+ {"op":"system","action":"home"},
+ {"op":"open_app","name":"Messages"},
+ {"op":"expect","text":"Messages"},
+ {"op":"tap_text","text":"Mom"},
+ {"op":"expect","text":"iMessage"},
+ {"op":"type","text":"{{text}}"},
+ {"op":"tap_text","text":"Send","approve":true},
+ {"op":"expect","text":"Delivered","timeoutMs":10000}]}

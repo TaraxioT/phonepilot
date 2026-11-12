@@ -3,6 +3,7 @@ import { type Options, query, type SDKMessage } from "@anthropic-ai/claude-agent
 import type { HubClient, PointerMode, RigStatus, RunEvent, StartAgentRun } from "@esp-auto/contracts";
 import type { InternalApi } from "./internalApi.js";
 import { makeApprovalHook, makeRequestApprovalTool } from "./hooks/approval.js";
+import { buildSystemPrompt } from "./prompt.js";
 import { createPhoneServer } from "./tools/phoneServer.js";
 import { RunState } from "./tools/state.js";
 
@@ -61,6 +62,7 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
     });
     const options: Options = {
       model: MODEL,
+      systemPrompt: buildSystemPrompt(input, deps.status),
       tools: [],
       mcpServers: { phone },
       allowedTools: ["mcp__phone__*"],

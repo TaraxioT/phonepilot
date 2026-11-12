@@ -1,0 +1,61 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { RigStatus, StartAgentRun } from "@esp-auto/contracts";
+import { describe, expect, it } from "vitest";
+import { buildSystemPrompt } from "../src/prompt.js";
+
+const agent: StartAgentRun = { runId: "run_01", rigId: "rig_01", kind: "agent", prompt: "Open Settings", platform: "ios" };
+const repair: StartAgentRun = { ...agent, kind: "repair", prompt: "Repair recipe", repair: { recipeId: "rcp_9", version: 3, failedIndex: 2, error: "expect_timeout" } };
+const status: RigStatus = { rigId: "rig_01", paused: false, activeRunId: "run_01",
+  bridge: { online: true, mode: "abs_mouse", bleConnected: true, lastSeen: 1 },
+  phone: { online: true, platform: "ios", screen: { w: 1206, h: 2622 }, appVer: "1.0", lastSeen: 1 } };
+
+describe("buildSystemPrompt", () => {
+  it("prompt names the platform and screen size", () => {
+    const p = buildSystemPrompt(agent, status);
+    expect(p).toContain("iOS");
+    expect(p).toContain("1206×2622");
+    expect(p).toContain("abs_mouse");
+    const a = buildSystemPrompt({ ...agent, platform: "android" }, { ...status, phone: { ...status.phone, platform: "android", screen: { w: 1440, h: 3200 } } });
+    expect(a).toContain("Android");
+    expect(a).toContain("1440×3200");
+  });
+
+  it("states the working rules", () => {
+    const p = buildSystemPrompt(agent, status);
+    for (const s of ["mcp__phone__screen", "run_shortcut", "open_app", "tap_text", "phone_offline", "bridge_offline", "paused",
+      "request_approval", "save_recipe", "finish"]) expect(p).toContain(s);
+  });
+
+  it("repair prompt section present only for kind 'repair'", () => {
+    expect(buildSystemPrompt(agent, status)).not.toMatch(/repair/i);
+    const p = buildSystemPrompt(repair, status);
+    expect(p).toMatch(/## Repair/);
+    expect(p).toContain("rcp_9");
+    expect(p).toContain("step 2");
+    expect(p).toContain("expect_timeout");
+  });
+
+  it("works without a rig status", () => {
+    const p = buildSystemPrompt(agent, undefined);
+    expect(p).toContain("iOS");
+    expect(p).toContain("unknown");
+  });
+});
+
+describe("skills", () => {
+  const skillsDir = join(fileURLToPath(new URL("..", import.meta.url)), "workspace/.claude/skills");
+
+  it("skills directory contains SKILL.md with name/description frontmatter", () => {
+    const names = readdirSync(skillsDir).sort();
+    expect(names).toEqual(["android-basics", "ios-basics", "recipes"]);
+    for (const n of names) {
+      const md = readFileSync(join(skillsDir, n, "SKILL.md"), "utf8");
+      const fm = /^---\n([\s\S]*?)\n---\n/.exec(md);
+      expect(fm, n).not.toBeNull();
+      expect(fm![1]).toMatch(new RegExp(`^name: ${n}$`, "m"));
+      expect(fm![1]).toMatch(/^description: .{20,}$/m);
+    }
+  });
+});
