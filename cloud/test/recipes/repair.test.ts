@@ -52,6 +52,15 @@ describe("buildRepairPrompt", () => {
     expect(isSecretParam("word", { description: "Kept secret" })).toBe(true);
   });
 
+  it("secret: true marks any param secret, whatever its name", () => {
+    expect(isSecretParam("word", { secret: true })).toBe(true);
+    expect(isSecretParam("word", { secret: false })).toBe(false);
+    const r = RecipeSchema.parse({ ...sms, params: { text: {}, member_code: { secret: true } } });
+    const p = buildRepairPrompt(r, 0, "text_not_found", { text: "code 77815", member_code: "77815" });
+    expect(p).toContain("member_code = ***");
+    expect(p).not.toContain("77815");
+  });
+
   it("a secret value is masked even where it appears inside another param's value", () => {
     const p = buildRepairPrompt(sms, 0, "text_not_found", { text: "my pin is 4921", pin: "4921", api_token: "x" });
     expect(p).not.toContain("4921");

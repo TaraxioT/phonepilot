@@ -6,11 +6,11 @@ const SECRET_PARTS = new Set(["secret", "password", "passwd", "pass", "passcode"
 const SECRET_DESCRIPTION = /\b(secret|password|passcode|pin|otp|token|api key|cvv|cvc)\b/i;
 
 /**
- * Recipe params have no `secret` flag in the v1 contract (requested in docs/contract-changes.md), so a param is treated
- * as secret when any part of its name, or its description, says so.
+ * A param is secret when the recipe marks it `secret: true`. As a fallback for recipes saved without the flag, it is
+ * also secret when any part of its name, or its description, says so.
  */
-export function isSecretParam(name: string, spec: { description?: string | undefined }): boolean {
-  return name.split("_").some((p) => SECRET_PARTS.has(p)) || SECRET_DESCRIPTION.test(spec.description ?? "");
+export function isSecretParam(name: string, spec: { description?: string | undefined; secret?: boolean | undefined }): boolean {
+  return spec.secret === true || name.split("_").some((p) => SECRET_PARTS.has(p)) || SECRET_DESCRIPTION.test(spec.description ?? "");
 }
 
 /** Param values for the prompt: secret ones as ***, and secret values masked wherever they appear in the others. */
