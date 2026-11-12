@@ -3,6 +3,7 @@ import type { RunEvent, StartAgentRun } from "@esp-auto/contracts";
 import { FakeHub } from "@esp-auto/core/testing";
 import { describe, expect, it } from "vitest";
 import { type QueryFn, runAgent } from "../src/runner.js";
+import { RunState } from "../src/tools/state.js";
 
 const input: StartAgentRun = { runId: "run_01", rigId: "rig_01", kind: "agent", prompt: "Open Settings", platform: "ios" };
 
@@ -103,5 +104,25 @@ describe("runAgent", () => {
       events: async () => { throw new Error("worker down"); },
     });
     expect(out.outcome).toBe("succeeded");
+  });
+
+  it("the finish tool's outcome wins over the SDK result", async () => {
+    const state = new RunState();
+    const { q } = fakeQuery(async function* () {
+      state.finish = { outcome: "failed", summary: "Settings is not installed" };
+      yield result("success", "I could not do it.");
+    });
+    const { events, sink } = collect();
+    const out = await runAgent(input, { hub: new FakeHub(), events: sink, signal: new AbortController().signal, queryImpl: q, state });
+    expect(out).toEqual({ outcome: "failed", summary: "Settings is not installed" });
+    expect(events.at(-1)).toEqual({ type: "done", outcome: "failed", summary: "Settings is not installed" });
+  });
+
+  it("registers the phone MCP server with an sdk instance", async () => {
+    const { q, seen } = fakeQuery(async function* () {
+      yield result("success");
+    });
+    await runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q });
+    expect(seen[0]!.options.mcpServers!.phone).toMatchObject({ type: "sdk", name: "phone" });
   });
 });

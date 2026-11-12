@@ -1,6 +1,9 @@
 // One Agent SDK session for one run. Emits RunEvents; always ends with exactly one `done`.
-import { createSdkMcpServer, type Options, query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { HubClient, RunEvent, StartAgentRun } from "@esp-auto/contracts";
+import { type Options, query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { HubClient, PointerMode, RigStatus, RunEvent, StartAgentRun } from "@esp-auto/contracts";
+import type { InternalApi } from "./internalApi.js";
+import { createPhoneServer } from "./tools/phoneServer.js";
+import { RunState } from "./tools/state.js";
 
 export const MODEL = "claude-opus-5-5";
 export const WORKSPACE = "/home/node/workspace";
@@ -14,6 +17,20 @@ export interface RunDeps {
   events: (ev: RunEvent) => Promise<void>;
   signal: AbortSignal;
   queryImpl?: QueryFn;
+  /** Worker /internal/* calls beyond the hub (recipes, approvals). Missing in unit tests. */
+  api?: Pick<InternalApi, "saveRecipe" | "createApproval" | "waitApproval">;
+  /** Rig status at start; fills the pointer mode. */
+  status?: RigStatus;
+  state?: RunState;
+}
+
+const notConfigured = async (): Promise<never> => {
+  throw new Error("internal: no Worker API in this run");
+};
+
+/** The bridge's current mode, else the platform default (Android digitizer, iOS absolute mouse pending S1). */
+export function pointerModeFor(input: StartAgentRun, status?: RigStatus): PointerMode {
+  return status?.bridge.mode ?? (input.platform === "android" ? "touch" : "abs_mouse");
 }
 
 export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ outcome: Outcome; summary: string }> {
@@ -32,7 +49,11 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
   let summary = "the agent ended without a result";
   try {
     await emit({ type: "status", status: "running" });
-    const phone = createSdkMcpServer({ name: "phone", tools: [] });
+    const state = deps.state ?? new RunState();
+    const phone = createPhoneServer({
+      input, hub: deps.hub, state, pointerMode: pointerModeFor(input, deps.status),
+      api: { saveRecipe: deps.api ? (r) => deps.api!.saveRecipe(r) : notConfigured },
+    });
     const options: Options = {
       model: MODEL,
       tools: [],
@@ -59,6 +80,7 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
         }
       }
     }
+    if (state.finish) ({ outcome, summary } = state.finish);
     if (deps.signal.aborted) [outcome, summary] = ["cancelled", "cancelled by the user"];
   } catch (e) {
     if (deps.signal.aborted) [outcome, summary] = ["cancelled", "cancelled by the user"];

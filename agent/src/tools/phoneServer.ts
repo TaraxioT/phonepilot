@@ -1,0 +1,185 @@
+// The in-process MCP server "phone". Claude sees each tool as mcp__phone__<name>.
+// Pointer tools take PIXEL coordinates of the most recent image Claude was shown and convert with pxToNorm.
+import { createSdkMcpServer, type McpSdkServerConfigWithInstance, type SdkMcpToolDefinition, tool } from "@anthropic-ai/claude-agent-sdk";
+import {
+  Action, type ActionInput, type Frame, type HubClient, hubErrorCode, KeyName, Mod, type PointerMode, RecipeDraft, type SaveRecipeRequest,
+  type SaveRecipeResponse, type StartAgentRun, SystemAction,
+} from "@esp-auto/contracts";
+import { type ActionResult, performAction, pxToNorm } from "@esp-auto/core";
+import { z } from "zod";
+import { type CallToolResult, fail, imageBlock, ok, textBlock } from "./result.js";
+import type { RunState } from "./state.js";
+
+/** Longest side of the screenshot returned after each action (keeps image tokens down). */
+export const AFTER_ACTION_MAX_SIDE = 768;
+/** Longest side of the screenshot the screen tool returns. */
+export const SCREEN_MAX_SIDE = 1024;
+const MAX_OCR_LINES = 200;
+
+export interface ToolContext {
+  input: StartAgentRun;
+  hub: HubClient;
+  api: { saveRecipe(req: SaveRecipeRequest): Promise<SaveRecipeResponse> };
+  state: RunState;
+  pointerMode: PointerMode;
+  sleep?: (ms: number) => Promise<void>;
+  /** Tools added by later tasks (request_approval). */
+  extraTools?: SdkMcpToolDefinition<any>[];
+}
+
+const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+function describeFrame(frame: Frame): string {
+  const px = (v: number, size: number) => Math.round(v * size);
+  const lines = frame.ocr.slice(0, MAX_OCR_LINES).map((b) =>
+    `${JSON.stringify(b.text)} x=${px(b.x, frame.w)} y=${px(b.y, frame.h)} w=${px(b.w, frame.w)} h=${px(b.h, frame.h)}`);
+  const more = frame.ocr.length > MAX_OCR_LINES ? `\n… ${frame.ocr.length - MAX_OCR_LINES} more boxes` : "";
+  const ocr = lines.length ? `OCR boxes (pixels, top-left x/y):\n${lines.join("\n")}${more}` : "OCR: no text found.";
+  return `Screen ${frame.w}×${frame.h} px. Pixel coordinates for tap, long_press and swipe now refer to this image.\n${ocr}`;
+}
+
+const errorText = (e: unknown) => {
+  const msg = e instanceof Error ? e.message : String(e);
+  const code = hubErrorCode(e);
+  return code && !msg.startsWith(code) ? `${code}: ${msg}` : msg;
+};
+
+export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
+  const { hub, state, input } = ctx;
+  const sleep = ctx.sleep ?? realSleep;
+  const runId = input.runId;
+
+  async function show(maxSide: number): Promise<Frame> {
+    const frame = await hub.getFrame({ ocr: true, maxSide, runId });
+    state.shown(frame);
+    return frame;
+  }
+
+  /** Pixel point in the last image → normalized, or an error message. */
+  function norm(x: number, y: number): { x: number; y: number } | string {
+    const img = state.image;
+    if (!img) return "call screen first: pointer tools need a screenshot to measure coordinates against";
+    if (x < 0 || y < 0 || x > img.w || y > img.h) return `point (${x}, ${y}) is outside the last screen (${img.w}×${img.h} px)`;
+    return pxToNorm({ x, y }, img);
+  }
+
+  async function act(action: ActionInput): Promise<CallToolResult> {
+    let res: ActionResult;
+    try {
+      res = await performAction(Action.parse(action), {
+        hub, platform: input.platform, pointerMode: ctx.pointerMode, runId, sleep, ...(state.lastFrame ? { lastFrame: state.lastFrame } : {}),
+      });
+    } catch (e) {
+      return fail(`bridge_error: ${errorText(e)}`);
+    }
+    if (!res.ok) {
+      if (res.frame) {
+        state.shown(res.frame);
+        return fail(`${res.error}: ${res.detail}`, imageBlock(res.frame), textBlock(describeFrame(res.frame)));
+      }
+      return fail(`${res.error}: ${res.detail}`);
+    }
+    try {
+      const frame = await show(AFTER_ACTION_MAX_SIDE);
+      return ok(textBlock(`${action.op} done.`), imageBlock(frame), textBlock(describeFrame(frame)));
+    } catch (e) {
+      return fail(`${action.op} was sent, but the screen could not be read: ${errorText(e)}`);
+    }
+  }
+
+  const px = z.number().min(0).describe("pixels in the last screenshot");
+
+  return [
+    tool("screen", "Take a fresh screenshot of the phone. Returns the image and the on-screen text (OCR) with pixel boxes. Call this before any pointer action and whenever you are unsure what is on screen.",
+      { ocr: z.boolean().optional().describe("include OCR text boxes (default true)") },
+      async ({ ocr }) => {
+        try {
+          const frame = await hub.getFrame({ ocr: ocr ?? true, maxSide: SCREEN_MAX_SIDE, runId });
+          state.shown(frame);
+          return ok(imageBlock(frame), textBlock(describeFrame(frame)));
+        } catch (e) {
+          return fail(errorText(e));
+        }
+      }, { annotations: { readOnlyHint: true } }),
+
+    tool("tap", "Tap a point given in pixels of the last screenshot.", { x: px, y: px }, async ({ x, y }) => {
+      const p = norm(x, y);
+      return typeof p === "string" ? fail(p) : act({ op: "tap", ...p });
+    }),
+
+    tool("tap_text", "Find on-screen text (OCR, case-insensitive) and tap its center. Prefer this over raw tap.",
+      { text: z.string().min(1), occurrence: z.number().int().min(1).optional().describe("1 = topmost match") },
+      async ({ text, occurrence }) => {
+        if (!state.image) return fail(norm(0, 0) as string);
+        return act({ op: "tap_text", text, ...(occurrence ? { occurrence } : {}) });
+      }),
+
+    tool("long_press", "Press and hold a point given in pixels of the last screenshot.",
+      { x: px, y: px, holdMs: z.number().int().min(300).max(5000).optional() },
+      async ({ x, y, holdMs }) => {
+        const p = norm(x, y);
+        return typeof p === "string" ? fail(p) : act({ op: "long_press", ...p, ...(holdMs ? { holdMs } : {}) });
+      }),
+
+    tool("swipe", "Drag from (x1,y1) to (x2,y2), pixels of the last screenshot. Swipe up (y2 < y1) to scroll down.",
+      { x1: px, y1: px, x2: px, y2: px, durationMs: z.number().int().min(50).max(3000).optional() },
+      async ({ x1, y1, x2, y2, durationMs }) => {
+        const a = norm(x1, y1);
+        const b = norm(x2, y2);
+        if (typeof a === "string") return fail(a);
+        if (typeof b === "string") return fail(b);
+        return act({ op: "swipe", x1: a.x, y1: a.y, x2: b.x, y2: b.y, ...(durationMs ? { durationMs } : {}) });
+      }),
+
+    tool("type_text", "Type text into the focused field with the keyboard.", { text: z.string().min(1).max(4000) },
+      async ({ text }) => act({ op: "type", text })),
+
+    tool("press_key", "Press one key, optionally with modifiers (e.g. key ENTER; key 'a' with mods [GUI]).",
+      { key: KeyName, mods: z.array(Mod).max(4).optional() },
+      async ({ key, mods }) => act({ op: "key", key, ...(mods ? { mods } : {}) })),
+
+    tool("system", "System navigation: home, back (Android), app_switcher, search, keyboard_toggle, volume_up, volume_down.",
+      { action: SystemAction }, async ({ action }) => act({ op: "system", action })),
+
+    tool("run_shortcut", "iOS only: run a Shortcut by name through Spotlight. Fastest way to do anything a Shortcut covers.",
+      { name: z.string().min(1) }, async ({ name }) => act({ op: "run_shortcut", name })),
+
+    tool("open_app", "Open an app by name through search (Spotlight on iOS, the search key on Android).",
+      { name: z.string().min(1) }, async ({ name }) => act({ op: "open_app", name })),
+
+    tool("wait_for", "Wait until text appears on screen (or disappears with absent: true).",
+      { text: z.string().min(1), timeoutMs: z.number().int().min(0).max(60000).optional(), absent: z.boolean().optional() },
+      async ({ text, timeoutMs, absent }) => act({ op: "expect", text, ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(absent ? { absent } : {}) })),
+
+    tool("save_recipe", "Save the task as a replayable recipe draft. Steps use the action format with NORMALIZED coordinates (0..1); prefer tap_text and add expect checkpoints. Use {{param}} in text for parameters.",
+      {
+        name: z.string().min(1).max(80),
+        params: z.record(z.string(), z.object({ description: z.string().optional() })).optional(),
+        steps: z.array(Action).describe("1..200 steps"),
+      },
+      async ({ name, params, steps }) => {
+        const draft = RecipeDraft.safeParse({ name, platform: input.platform, params: params ?? {}, steps });
+        if (!draft.success) return fail(`invalid recipe: ${draft.error.message}`);
+        try {
+          const repairOf = input.kind === "repair" ? input.repair?.recipeId : undefined;
+          const saved = await ctx.api.saveRecipe({ runId, draft: draft.data, ...(repairOf ? { recipeId: repairOf } : {}) });
+          return ok(textBlock(`Saved recipe ${saved.recipeId} version ${saved.version} as a draft. The user promotes it.`));
+        } catch (e) {
+          return fail(`save failed: ${errorText(e)}`);
+        }
+      }),
+
+    tool("finish", "End the run. Call exactly once, last, with the outcome and a short summary for the user.",
+      { outcome: z.enum(["succeeded", "failed"]), summary: z.string().min(1).max(2000) },
+      async ({ outcome, summary }) => {
+        state.finish = { outcome, summary };
+        return ok(textBlock("Recorded. Stop now."));
+      }),
+
+    ...(ctx.extraTools ?? []),
+  ];
+}
+
+export function createPhoneServer(ctx: ToolContext): McpSdkServerConfigWithInstance {
+  return createSdkMcpServer({ name: "phone", tools: buildPhoneTools(ctx) });
+}
