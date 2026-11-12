@@ -52,7 +52,7 @@ const smsSteps: RecipeDraft["steps"] = [
 
 describe("runRecipe", () => {
   it("workflow runs every step via performAction and emits recipe_step events", async () => {
-    const h = harness(recipe({ steps: smsSteps, params: { text: {} } }), { hub: new FakeHub([{ ocr: [box("Start chat"), box("Send", 0.8, 0.9, 0.1, 0.04)] }]) });
+    const h = harness(recipe({ steps: smsSteps, params: { text: { secret: false } } }), { hub: new FakeHub([{ ocr: [box("Start chat"), box("Send", 0.8, 0.9, 0.1, 0.04)] }]) });
     expect(await h.run()).toMatchObject({ outcome: "succeeded" });
 
     expect(h.hub.commands.map((c) => c.op)).toEqual(["consumer", "type", "key", "type", "tap"]);

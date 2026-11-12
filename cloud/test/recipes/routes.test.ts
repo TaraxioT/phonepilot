@@ -168,7 +168,7 @@ describe("running recipes", () => {
 
   it("missing param → 400; wrong platform → 400; no active version → 409; unknown rig → 404", async () => {
     const rig = await createRig("ios");
-    const withParam = await createRecipe(draft({ params: { who: {} }, steps: [{ op: "type", text: "hi {{who}}" }] }));
+    const withParam = await createRecipe(draft({ params: { who: { secret: false } }, steps: [{ op: "type", text: "hi {{who}}" }] }));
     expect((await api(`/api/recipes/${withParam}/run`, post({ rigId: rig.rigId, params: {} }))).status).toBe(400);
 
     const android = await createRecipe(draft({ platform: "android", steps: [{ op: "system", action: "back" }] }));

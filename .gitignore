@@ -14,3 +14,7 @@ local.properties
 .DS_Store
 .gradle
 *.log
+
+.env
+.env.*
+!.env.example

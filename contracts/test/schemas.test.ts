@@ -45,6 +45,11 @@ test("tap defaults holdMs to 60", () => expect(C.DeviceCommand.parse({ op: "tap"
 test("coordinates outside [0,1] rejected", () => expect(C.Action.safeParse({ op: "tap", x: 1.2, y: 0 }).success).toBe(false));
 test("recipe needs at least one step", () =>
   expect(C.RecipeDraft.safeParse({ name: "x", platform: "ios", steps: [] }).success).toBe(false));
+test("recipe params default secret to false and accept secret: true", () => {
+  const d = C.RecipeDraft.parse({ name: "x", platform: "ios", params: { a: {}, pin: { secret: true } }, steps: [{ op: "system", action: "home" }] });
+  expect(d.params).toEqual({ a: { secret: false }, pin: { secret: true } });
+  expect(C.RecipeDraft.safeParse({ name: "x", platform: "ios", params: { pin: { secret: "yes" } }, steps: [{ op: "system", action: "home" }] }).success).toBe(false);
+});
 test("cmd envelope id must be a 26-char ULID-length string", () =>
   expect(C.CmdEnvelope.safeParse({ t: "cmd", id: "short", cmd: { op: "status" } }).success).toBe(false));
 test("SYSTEM_KEYS entries are valid device commands", () => {
