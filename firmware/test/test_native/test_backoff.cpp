@@ -33,9 +33,21 @@ static void test_link_watchdog() {
   w.onRx(51001);
   TEST_ASSERT_FALSE(w.expired(60000));
 }
+// A frame stamped inside ws.loop() can be later than the loop's `now`; that must not read as 49 days of silence.
+static void test_link_watchdog_rx_after_now() {
+  LinkWatchdog w(50000);
+  w.onRx(20005);
+  TEST_ASSERT_FALSE(w.expired(20000));
+  TEST_ASSERT_FALSE(w.expired(70005));
+  TEST_ASSERT_TRUE(w.expired(70006));
+  w.onRx(0xFFFFFFF0u);  // millis() wraps after 49.7 days
+  TEST_ASSERT_FALSE(w.expired(100));
+  TEST_ASSERT_TRUE(w.expired(50000));
+}
 
 void run_backoff_tests() {
   RUN_TEST(test_backoff_sequence_caps_at_30s);
   RUN_TEST(test_backoff_resets_after_open);
   RUN_TEST(test_link_watchdog);
+  RUN_TEST(test_link_watchdog_rx_after_now);
 }
