@@ -1,0 +1,110 @@
+import type { HookInput, SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
+import type { ApprovalState, CreateApprovalRequest, RunEvent, StartAgentRun } from "@esp-auto/contracts";
+import { box, makeFrame } from "@esp-auto/core/testing";
+import { describe, expect, it } from "vitest";
+import { makeApprovalHook, makeRequestApprovalTool } from "../src/hooks/approval.js";
+import type { CallToolResult } from "../src/tools/result.js";
+import { RunState } from "../src/tools/state.js";
+
+const input: StartAgentRun = { runId: "run_01", rigId: "rig_01", kind: "agent", prompt: "Text Mom", platform: "ios" };
+
+function stateWith(ocr = [box("Send", 0.45, 0.88, 0.1, 0.04), box("Cancel", 0.05, 0.05, 0.15, 0.04)]) {
+  const state = new RunState();
+  state.shown(makeFrame({ w: 1000, h: 2000, ocr }));
+  return state;
+}
+
+async function gate(state: RunState, tool: string, toolInput: Record<string, unknown>) {
+  const hook = makeApprovalHook(state);
+  const hookInput = { hook_event_name: "PreToolUse", tool_name: `mcp__phone__${tool}`, tool_input: toolInput, tool_use_id: "tu_1",
+    session_id: "s", transcript_path: "/t", cwd: "/w" } as HookInput;
+  return (await hook(hookInput, "tu_1", { signal: new AbortController().signal })) as SyncHookJSONOutput;
+}
+
+const denied = (out: SyncHookJSONOutput) => out.hookSpecificOutput?.hookEventName === "PreToolUse" && out.hookSpecificOutput.permissionDecision === "deny";
+const reason = (out: SyncHookJSONOutput) => (out.hookSpecificOutput as { permissionDecisionReason?: string } | undefined)?.permissionDecisionReason ?? "";
+
+function approvalApi(decisions: ApprovalState[]) {
+  const created: CreateApprovalRequest[] = [];
+  const waits: number[] = [];
+  return {
+    created, waits,
+    api: {
+      createApproval: async (req: CreateApprovalRequest) => (created.push(req), { approvalId: "ap_1" }),
+      waitApproval: async (_id: string, waitMs: number) => (waits.push(waitMs), { status: decisions.shift() ?? "pending" }),
+    },
+  };
+}
+
+async function request(state: RunState, decisions: ApprovalState[], signal = new AbortController().signal) {
+  const events: RunEvent[] = [];
+  const a = approvalApi(decisions);
+  const t = makeRequestApprovalTool({ input, state, api: a.api, events: async (ev) => void events.push(ev), signal });
+  const result = (await t.handler({ summary: "Send 'hello' to Mom" }, {})) as CallToolResult;
+  const text = result.content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("\n");
+  return { result, text, events, ...a };
+}
+
+describe("approval gate", () => {
+  it("tap on 'Send' without approval is denied with approval_required", async () => {
+    const out = await gate(stateWith(), "tap", { x: 500, y: 1800 });
+    expect(denied(out)).toBe(true);
+    expect(reason(out)).toBe('approval_required: "send" near target. Call request_approval with a one-line summary first.');
+  });
+
+  it("tap far from keywords is allowed", async () => {
+    const out = await gate(stateWith(), "tap", { x: 500, y: 1000 });
+    expect(denied(out)).toBe(false);
+  });
+
+  it("tap_text on a keyword and long_press near one are gated; swipe and screen are not", async () => {
+    const state = stateWith();
+    expect(denied(await gate(state, "tap_text", { text: "Send" }))).toBe(true);
+    expect(denied(await gate(state, "long_press", { x: 500, y: 1800 }))).toBe(true);
+    expect(denied(await gate(state, "swipe", { x1: 500, y1: 1800, x2: 500, y2: 100 }))).toBe(false);
+    expect(denied(await gate(state, "screen", {}))).toBe(false);
+  });
+
+  it("tap_text resolves the label's position: a harmless label next to 'Delete' is gated", async () => {
+    const state = stateWith([box("Edit", 0.40, 0.5, 0.06, 0.04), box("Delete", 0.47, 0.5, 0.06, 0.04)]);
+    expect(denied(await gate(state, "tap_text", { text: "Edit" }))).toBe(true);
+  });
+
+  it("before any screen the gate stays out of the way (the tool itself errors)", async () => {
+    expect(denied(await gate(new RunState(), "tap", { x: 1, y: 1 }))).toBe(false);
+  });
+
+  it("after approved request_approval the next tap passes and the one after is gated again", async () => {
+    const state = stateWith();
+    const r = await request(state, ["pending", "approved"]);
+    expect(r.result.isError).toBeFalsy();
+    expect(r.text).toMatch(/^approved/);
+    expect(r.created[0]).toEqual({ runId: "run_01", rigId: "rig_01", summary: "Send 'hello' to Mom", frameKey: state.lastFrame!.frameKey });
+    expect(r.waits).toEqual([25000, 25000]);
+    expect(denied(await gate(state, "tap", { x: 500, y: 1800 }))).toBe(false);
+    expect(denied(await gate(state, "tap", { x: 500, y: 1800 }))).toBe(true);
+  });
+
+  it("denied approval → tool returns approval_denied and the run status returns to running", async () => {
+    const state = stateWith();
+    const r = await request(state, ["denied"]);
+    expect(r.result.isError).toBe(true);
+    expect(r.text).toMatch(/^approval_denied/);
+    expect(r.events).toEqual([{ type: "status", status: "waiting_approval" }, { type: "status", status: "running" }]);
+    expect(denied(await gate(state, "tap", { x: 500, y: 1800 }))).toBe(true);
+  });
+
+  it("expired approval counts as denied", async () => {
+    const r = await request(stateWith(), ["expired"]);
+    expect(r.result.isError).toBe(true);
+    expect(r.text).toMatch(/^approval_denied: .*expired/);
+  });
+
+  it("a cancelled run stops waiting", async () => {
+    const ctl = new AbortController();
+    ctl.abort();
+    const r = await request(stateWith(), ["pending", "pending", "approved"], ctl.signal);
+    expect(r.result.isError).toBe(true);
+    expect(r.waits.length).toBeLessThanOrEqual(1);
+  });
+});

@@ -2,6 +2,7 @@
 import { type Options, query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { HubClient, PointerMode, RigStatus, RunEvent, StartAgentRun } from "@esp-auto/contracts";
 import type { InternalApi } from "./internalApi.js";
+import { makeApprovalHook, makeRequestApprovalTool } from "./hooks/approval.js";
 import { createPhoneServer } from "./tools/phoneServer.js";
 import { RunState } from "./tools/state.js";
 
@@ -53,6 +54,10 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
     const phone = createPhoneServer({
       input, hub: deps.hub, state, pointerMode: pointerModeFor(input, deps.status),
       api: { saveRecipe: deps.api ? (r) => deps.api!.saveRecipe(r) : notConfigured },
+      extraTools: [makeRequestApprovalTool({
+        input, state, events: emit, signal: deps.signal,
+        api: deps.api ?? { createApproval: notConfigured, waitApproval: notConfigured },
+      })],
     });
     const options: Options = {
       model: MODEL,
@@ -65,6 +70,7 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
       settingSources: ["project"],
       maxTurns: MAX_TURNS,
       abortController,
+      hooks: { PreToolUse: [{ hooks: [makeApprovalHook(state)], onFailure: "block" }] },
     };
     for await (const m of (deps.queryImpl ?? query)({ prompt: input.prompt, options })) {
       if (m.type === "assistant" && m.parent_tool_use_id === null) {

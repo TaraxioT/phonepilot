@@ -125,4 +125,15 @@ describe("runAgent", () => {
     await runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q });
     expect(seen[0]!.options.mcpServers!.phone).toMatchObject({ type: "sdk", name: "phone" });
   });
+
+  it("registers the approval gate as a blocking PreToolUse hook", async () => {
+    const { q, seen } = fakeQuery(async function* () {
+      yield result("success");
+    });
+    await runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q });
+    const pre = seen[0]!.options.hooks?.PreToolUse;
+    expect(pre).toHaveLength(1);
+    expect(pre![0]!.hooks).toHaveLength(1);
+    expect(pre![0]!.onFailure).toBe("block");
+  });
 });
