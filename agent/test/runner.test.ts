@@ -2,7 +2,7 @@ import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { RunEvent, StartAgentRun } from "@esp-auto/contracts";
 import { FakeHub } from "@esp-auto/core/testing";
 import { describe, expect, it } from "vitest";
-import { type QueryFn, runAgent } from "../src/runner.js";
+import { type QueryFn, runAgent, sdkEnv } from "../src/runner.js";
 import { RunState } from "../src/tools/state.js";
 
 const input: StartAgentRun = { runId: "run_01", rigId: "rig_01", kind: "agent", prompt: "Open Settings", platform: "ios" };
@@ -58,6 +58,7 @@ describe("runAgent", () => {
     expect(o.abortController).toBeInstanceOf(AbortController);
     expect(seen[0]!.prompt).toContain("Open Settings");
     expect(o.systemPrompt).toEqual(expect.stringContaining("iOS"));
+    expect(o.env).toBeDefined();
   });
 
   it("an error result → done failed", async () => {
@@ -136,5 +137,11 @@ describe("runAgent", () => {
     expect(pre).toHaveLength(1);
     expect(pre![0]!.hooks).toHaveLength(1);
     expect(pre![0]!.onFailure).toBe("block");
+  });
+
+  it("sdkEnv passes only what the Claude Code subprocess needs, never host auth or the internal token", () => {
+    const env = sdkEnv({ PATH: "/bin", HOME: "/home/node", ANTHROPIC_API_KEY: "sk-1", INTERNAL_TOKEN: "secret", HUB_BASE_URL: "https://h",
+      ANTHROPIC_BASE_URL: "http://proxy", ANTHROPIC_AUTH_TOKEN: "x", CLAUDE_CODE_OAUTH_TOKEN: "y", CLAUDECODE: "1", TMPDIR: "/tmp" });
+    expect(env).toEqual({ PATH: "/bin", HOME: "/home/node", TMPDIR: "/tmp", ANTHROPIC_API_KEY: "sk-1", CLAUDE_AGENT_SDK_CLIENT_APP: "esp-auto-agent/0.1.0" });
   });
 });

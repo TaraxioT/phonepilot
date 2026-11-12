@@ -8,7 +8,8 @@ import { createPhoneServer } from "./tools/phoneServer.js";
 import { RunState } from "./tools/state.js";
 
 export const MODEL = "claude-opus-5-5";
-export const WORKSPACE = "/home/node/workspace";
+/** Agent SDK cwd: skills live in .claude/skills here. The container image copies agent/workspace to the default. */
+export const workspaceDir = (): string => process.env.AGENT_WORKSPACE ?? "/home/node/workspace";
 export const MAX_TURNS = 60;
 
 export type Outcome = "succeeded" | "failed" | "cancelled";
@@ -29,6 +30,17 @@ export interface RunDeps {
 const notConfigured = async (): Promise<never> => {
   throw new Error("internal: no Worker API in this run");
 };
+
+/** Variables the Claude Code subprocess may see. Everything else (host auth, ANTHROPIC_BASE_URL, INTERNAL_TOKEN) stays out. */
+const SDK_ENV_KEYS = ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "TZ", "ANTHROPIC_API_KEY"] as const;
+
+/** The SDK's `env` option replaces the subprocess environment, so the CLI authenticates with ANTHROPIC_API_KEY only. */
+export function sdkEnv(from: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const k of SDK_ENV_KEYS) if (from[k]) env[k] = from[k]!;
+  env.CLAUDE_AGENT_SDK_CLIENT_APP = "esp-auto-agent/0.1.0";
+  return env;
+}
 
 /** The bridge's current mode, else the platform default (Android digitizer, iOS absolute mouse pending S1). */
 export function pointerModeFor(input: StartAgentRun, status?: RigStatus): PointerMode {
@@ -68,14 +80,17 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
       allowedTools: ["mcp__phone__*"],
       skills: "all",
       permissionMode: "dontAsk",
-      cwd: WORKSPACE,
+      cwd: workspaceDir(),
+      env: sdkEnv(),
       settingSources: ["project"],
       maxTurns: MAX_TURNS,
       abortController,
       hooks: { PreToolUse: [{ hooks: [makeApprovalHook(state)], onFailure: "block" }] },
     };
     for await (const m of (deps.queryImpl ?? query)({ prompt: input.prompt, options })) {
-      if (m.type === "assistant" && m.parent_tool_use_id === null) {
+      if (m.type === "system" && m.subtype === "init") {
+        console.log("run", input.runId, "session", m.session_id, "model", m.model, "auth", m.apiKeySource, "tools", m.tools.length);
+      } else if (m.type === "assistant" && m.parent_tool_use_id === null) {
         const text = m.message.content.flatMap((b) => (b.type === "text" && b.text.trim() ? [b.text] : [])).join("\n");
         if (text) await emit({ type: "agent_text", text });
       } else if (m.type === "result") {

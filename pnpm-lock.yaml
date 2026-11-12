@@ -128,6 +128,9 @@ importers:
         specifier: ^4.1.12
         version: 4.6.7
     devDependencies:
+      '@esp-auto/sim':
+        specifier: workspace:*
+        version: link:../tools/sim
       '@types/node':
         specifier: ^24.10.0
         version: 24.19.2
@@ -139,7 +142,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^4.1.0
-        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@27.4.0(supports-color@10.2.2))(vite@7.3.8(@types/node@24.19.2)(lightningcss@1.33.0)(tsx@4.23.15))
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@27.4.0(supports-color@10.2.2))(msw@3.0.4(@types/node@24.19.2)(supports-color@10.2.2)(typescript@5.9.3)(vite@7.3.8(@types/node@24.19.2)(lightningcss@1.33.0)(tsx@4.23.15)))(vite@7.3.8(@types/node@24.19.2)(lightningcss@1.33.0)(tsx@4.23.15))
 
   cloud:
     dependencies:
@@ -167,7 +170,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^4.1.0
-        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@27.4.0(supports-color@10.2.2))(vite@7.3.8(@types/node@24.19.2)(lightningcss@1.33.0)(tsx@4.23.15))
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@27.4.0(supports-color@10.2.2))(msw@3.0.4(@types/node@24.19.2)(supports-color@10.2.2)(typescript@5.9.3)(vite@7.3.8(@types/node@24.19.2)(lightningcss@1.33.0)(tsx@4.23.15)))(vite@7.3.8(@types/node@24.19.2)(lightningcss@1.33.0)(tsx@4.23.15))
       wrangler:
         specifier: ^4.150.0
         version: 4.160.0(@cloudflare/workers-types@5.20261110.1)(@types/node@24.19.2)
@@ -227,7 +230,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^4.1.0
-        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@27.4.0(supports-color@10.2.2))(vite@7.3.8(@types/node@24.19.2)(lightningcss@1.33.0)(tsx@4.23.15))
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@27.4.0(supports-color@10.2.2))(msw@3.0.4(@types/node@24.19.2)(supports-color@10.2.2)(typescript@5.9.3)(vite@7.3.8(@types/node@24.19.2)(lightningcss@1.33.0)(tsx@4.23.15)))(vite@7.3.8(@types/node@24.19.2)(lightningcss@1.33.0)(tsx@4.23.15))
 
   web:
     dependencies:
