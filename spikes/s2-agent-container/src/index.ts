@@ -4,6 +4,7 @@ import { Container, getContainer } from "@cloudflare/containers";
 interface Env {
   SPIKE: DurableObjectNamespace<SpikeContainer>;
   ANTHROPIC_API_KEY: string;
+  ANTHROPIC_WORKSPACE_ID?: string;
   SPIKE_TOKEN: string;
 }
 
@@ -13,6 +14,8 @@ export class SpikeContainer extends Container<Env> {
   constructor(ctx: DurableObjectState<Env>, env: Env) {
     super(ctx, env);
     this.envVars = { ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY };
+    // The spike's container passes its env straight to Claude Code, which sends ANTHROPIC_CUSTOM_HEADERS.
+    if (env.ANTHROPIC_WORKSPACE_ID) this.envVars.ANTHROPIC_CUSTOM_HEADERS = `anthropic-workspace-id: ${env.ANTHROPIC_WORKSPACE_ID}`;
   }
 }
 

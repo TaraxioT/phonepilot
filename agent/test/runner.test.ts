@@ -144,4 +144,11 @@ describe("runAgent", () => {
       ANTHROPIC_BASE_URL: "http://proxy", ANTHROPIC_AUTH_TOKEN: "x", CLAUDE_CODE_OAUTH_TOKEN: "y", CLAUDECODE: "1", TMPDIR: "/tmp" });
     expect(env).toEqual({ PATH: "/bin", HOME: "/home/node", TMPDIR: "/tmp", ANTHROPIC_API_KEY: "sk-1", CLAUDE_AGENT_SDK_CLIENT_APP: "esp-auto-agent/0.1.0" });
   });
+
+  it("sdkEnv turns ANTHROPIC_WORKSPACE_ID into the anthropic-workspace-id header for keys not scoped to a workspace", () => {
+    const env = sdkEnv({ ANTHROPIC_API_KEY: "sk-1", ANTHROPIC_WORKSPACE_ID: "wrkspc_01abc" });
+    expect(env.ANTHROPIC_CUSTOM_HEADERS).toBe("anthropic-workspace-id: wrkspc_01abc");
+    expect(env).not.toHaveProperty("ANTHROPIC_WORKSPACE_ID");
+    expect(sdkEnv({ ANTHROPIC_API_KEY: "sk-1", ANTHROPIC_WORKSPACE_ID: "  " })).not.toHaveProperty("ANTHROPIC_CUSTOM_HEADERS");
+  });
 });

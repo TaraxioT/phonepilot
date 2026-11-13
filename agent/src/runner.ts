@@ -39,6 +39,9 @@ export function sdkEnv(from: NodeJS.ProcessEnv = process.env): Record<string, st
   const env: Record<string, string> = {};
   for (const k of SDK_ENV_KEYS) if (from[k]) env[k] = from[k]!;
   env.CLAUDE_AGENT_SDK_CLIENT_APP = "esp-auto-agent/0.1.0";
+  // A key not scoped to a workspace needs the workspace on every request; Claude Code sends ANTHROPIC_CUSTOM_HEADERS.
+  const workspace = from.ANTHROPIC_WORKSPACE_ID?.trim();
+  if (workspace) env.ANTHROPIC_CUSTOM_HEADERS = `anthropic-workspace-id: ${workspace}`;
   return env;
 }
 

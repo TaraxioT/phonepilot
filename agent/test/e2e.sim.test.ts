@@ -1,4 +1,5 @@
-// Simulator end-to-end (task A5). Opt-in: E2E=1 and ANTHROPIC_API_KEY (env, or agent/.env.e2e). Real API calls, costs cents.
+// Simulator end-to-end (task A5). Opt-in: E2E=1 and ANTHROPIC_API_KEY, plus ANTHROPIC_WORKSPACE_ID for a key not scoped to a
+// workspace (env, or agent/.env.e2e). Real API calls, costs cents.
 //   pnpm --filter @esp-auto/agent test:e2e
 // Starts `wrangler dev` on a throwaway local D1/R2/DO state, seeds a rig and a run, connects sim-bridge and sim-phone
 // (tools/sim/frames/ios-home), then runs the real runner in-process against the Worker's /internal API.
