@@ -1,207 +1,130 @@
 package pb.app
 
-import android.Manifest
-import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.graphics.Color
-import android.graphics.Typeface
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.view.View
-import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.view.Gravity
-import android.widget.Button
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import android.view.MotionEvent
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
-import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
+import pb.app.setup.Permissions
+import pb.app.ui.App
+import pb.app.ui.Host
+import pb.app.ui.PhoneBridgeTheme
+import pb.app.ui.TouchProbe
 import pb.core.PairingException
 import pb.core.PairingPayload
 
-class MainActivity : Activity() {
-    private lateinit var root: LinearLayout
-    private lateinit var status: TextView
-    private lateinit var list: LinearLayout
-    private lateinit var share: Button
-    private val ui = MainScope()
+/** Setup only: the wizard and the status screen. Tasks are given on the website. */
+class MainActivity : ComponentActivity(), Host {
+    private val setup get() = app.setup
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(20)) }
-        actionBar?.hide()
-        root.addView(header())
-        status = TextView(this).apply { textSize = 15f; setPadding(0, dp(8), 0, dp(12)) }
-        root.addView(status)
-        controls(root)
-        root.addView(TextView(this).apply { text = "Setup checklist"; textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, dp(16), 0, dp(4)) })
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(list)
-        val scroll = ScrollView(this).apply { addView(root) }
-        scroll.setOnApplyWindowInsetsListener { v, insets ->
-            val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom); insets
-        }
-        setContentView(scroll)
-        askRuntimePermissions()
-        handlePairingLink(intent)
-        ui.launch { RigState.flow.collect { refreshStatus() } }
+    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        // Denied for good (no rationale any more): the only way left is App info.
+        val blocked = result.filterValues { !it }.keys.any { !shouldShowRequestPermissionRationale(it) }
+        if (blocked) { toast("Allow it in App info → Permissions"); open(Permissions.appDetails(this)) }
+        setup.onPermissionsChanged()
     }
 
-    override fun onDestroy() {
-        ui.cancel()
-        super.onDestroy()
+    private val captureLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val data = r.data
+        if (r.resultCode == RESULT_OK && data != null) CaptureService.start(this, r.resultCode, data) else toast("Screen sharing wasn't started")
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        setContent { PhoneBridgeTheme { App(setup, this) } }
+        handleIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handlePairingLink(intent)
+        handleIntent(intent)
     }
 
     override fun onResume() {
         super.onResume()
-        refresh()
+        setup.refresh()
     }
 
-    /** Buttons. Kept in one place so later tasks can add rows. */
-    /** The app icon and name, in place of the system action bar. */
-    private fun header() = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(0, 0, 0, dp(8))
-        addView(ImageView(context).apply { setImageResource(R.mipmap.ic_launcher); contentDescription = null },
-            LinearLayout.LayoutParams(dp(52), dp(52)))
-        addView(LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), 0, 0, 0)
-            addView(TextView(context).apply { text = getString(R.string.app_name); textSize = 24f; typeface = Typeface.DEFAULT_BOLD })
-            addView(TextView(context).apply { text = getString(R.string.tagline); textSize = 13f; setTextColor(Color.GRAY) })
-        })
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) TouchProbe.emit(TouchProbe.Touch(ev.rawX, ev.rawY, ev.device?.name, ev.eventTime))
+        return super.dispatchTouchEvent(ev)
     }
 
-    private fun controls(parent: LinearLayout) {
-        share = button("Start screen sharing") {
-            if (RigState.flow.value.capturing) CaptureService.stop(this) else requestCapture()
-        }
-        parent.addView(share)
-        parent.addView(button("Scan pairing QR code") { scanQr() })
-        parent.addView(button("Unpair") {
-            app.pairing.clear(); onPairingChanged(); refresh()
-        })
+    private fun handleIntent(intent: Intent?) {
+        if (intent?.action == CaptureService.ACTION_RESUME_SHARING) { intent.action = null; startSharing(); return }
+        val data = intent?.data ?: return
+        if (data.scheme != PairingPayload.SCHEME) return
+        intent.data = null // don't re-prompt on recreation
+        confirmPairing(data.toString())
     }
 
-    private fun refreshStatus() {
-        val p = app.pairing.load()
-        val s = RigState.flow.value
-        status.text = buildString {
-            append(if (p == null) "Not paired" else "Rig ${p.rigId}\n${p.origin}")
-            append("\nScreen sharing: ").append(if (s.capturing) "on" else "off")
-            append("\nHub: ").append(s.hub.name.lowercase())
-            if (s.frames > 0) append("\nFrames sent: ${s.frames} (last ${s.lastFrameMs} ms)")
-            s.lastError?.let { if (s.hub != RigState.Hub.CONNECTED) append("\nLast error: $it") }
-        }
-        share.text = if (s.capturing) "Stop screen sharing" else "Start screen sharing"
-    }
+    // ---- Host ----
 
-    internal fun refresh() {
-        refreshStatus()
-        list.removeAllViews()
-        for (item in Checklist.items(this)) list.addView(row(item))
-    }
+    override fun requestPermissions(perms: List<String>) = permissionLauncher.launch(perms.toTypedArray())
 
-    /** Hook for the capture service to reconnect with new credentials. */
-    internal fun onPairingChanged() = CaptureService.reconnect(this)
+    override fun open(intent: Intent): Boolean = try { startActivity(intent); true } catch (e: ActivityNotFoundException) {
+        toast("This phone doesn't have that settings screen"); false
+    } catch (e: SecurityException) { toast("Android didn't let PhoneBridge open that screen"); false }
 
     /** Each start asks for consent (Android 14+ tokens are single-use). The config preselects the whole screen. */
-    private fun requestCapture() {
-        if (app.pairing.load() == null) { toast("Pair with a rig first"); return }
+    override fun startSharing() {
+        if (app.pairing.load() == null) { toast("Connect to your server first"); return }
         val mpm = getSystemService(MediaProjectionManager::class.java)
-        val intent = if (Build.VERSION.SDK_INT >= 34) {
-            mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
-        } else {
-            mpm.createScreenCaptureIntent()
-        }
-        startActivityForResult(intent, REQ_CAPTURE)
+        captureLauncher.launch(if (Build.VERSION.SDK_INT >= 34) mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay()) else mpm.createScreenCaptureIntent())
     }
 
-    @Deprecated("Activity result API on a plain Activity")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQ_CAPTURE) return
-        if (resultCode == RESULT_OK && data != null) CaptureService.start(this, resultCode, data) else toast("Screen sharing not allowed")
-    }
+    override fun stopSharing() { CaptureService.stop(this) }
 
-    private fun scanQr() {
+    override fun scanQr() {
         val opts = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
         GmsBarcodeScanning.getClient(this, opts).startScan()
             .addOnSuccessListener { code -> code.rawValue?.let { confirmPairing(it) } }
-            .addOnFailureListener { toast("Scanner unavailable: ${it.message}") }
+            .addOnFailureListener { toast("The code scanner isn't available: ${it.message}") }
     }
 
-    private fun handlePairingLink(intent: Intent?) {
-        val data = intent?.data ?: return
-        if (data.scheme != PairingPayload.SCHEME) return
-        intent.data = null // don't re-prompt on rotation / recreation
-        confirmPairing(data.toString())
+    override fun openUrl(url: String) { open(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+
+    override fun shareUrl(url: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Give my phone tasks at $url")
+        open(Intent.createChooser(send, "Share the PhoneBridge website"))
+    }
+
+    override fun unpairServer() {
+        CaptureService.stop(this)
+        app.pairing.clear()
+        setup.refresh()
+    }
+
+    override fun realScreenSize(): Pair<Int, Int> {
+        val b = windowManager.maximumWindowMetrics.bounds
+        return b.width() to b.height()
     }
 
     /** A pairing link can come from anywhere (QR, a web page), so the user always confirms the origin. */
     private fun confirmPairing(uri: String) {
-        val p = try { PairingPayload.parse(uri, allowLoopbackHttp = BuildConfig.DEBUG) } catch (e: PairingException) { toast("Not a PhoneBridge pairing code: ${e.message}"); return }
-        AlertDialog.Builder(this)
-            .setTitle("Pair with this rig?")
-            .setMessage("Screen frames will be sent to\n\n${p.origin}\n\nRig: ${p.rigId}\n\nOnly continue if you created this rig yourself.")
-            .setPositiveButton("Pair") { _, _ -> app.pairing.save(p); onPairingChanged(); refresh(); toast("Paired with ${p.rigId}") }
+        val p = try { PairingPayload.parse(uri, allowLoopbackHttp = BuildConfig.DEBUG) } catch (e: PairingException) {
+            toast("That isn't a PhoneBridge pairing code (${e.message})"); return
+        }
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Connect to this server?")
+            .setMessage("Screen frames will be sent to\n\n${p.origin}\n\nRig: ${p.rigId}\n\nOnly continue if this is your own server.")
+            .setPositiveButton("Connect") { _, _ -> app.pairing.save(p); CaptureService.reconnect(this); setup.refresh(); toast("Connected to ${p.rigId}") }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
-    private fun askRuntimePermissions() {
-        val want = buildList {
-            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-            if (Build.VERSION.SDK_INT >= 31) add(Manifest.permission.BLUETOOTH_CONNECT)
-        }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (want.isNotEmpty()) requestPermissions(want.toTypedArray(), REQ_PERMS)
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        refresh()
-    }
-
-    private fun row(item: Checklist.Item): View = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(0, dp(8), 0, dp(8))
-        val mark = when (item.state) { Checklist.State.OK -> "✅"; Checklist.State.MISSING -> "⬜"; Checklist.State.UNKNOWN -> "❔" }
-        addView(TextView(context).apply { text = "$mark  ${item.title}"; textSize = 16f })
-        addView(TextView(context).apply { text = item.detail; textSize = 13f; setTextColor(Color.GRAY); setPadding(dp(30), 0, 0, 0) })
-        item.action?.let { intent ->
-            if (item.state != Checklist.State.OK) setOnClickListener { runCatching { startActivity(intent) }.onFailure { toast("Can't open settings") } }
-        }
-    }
-
-    internal fun button(label: String, onClick: () -> Unit) = Button(this).apply {
-        text = label; isAllCaps = false
-        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-        setOnClickListener { onClick() }
-    }
-
-    internal fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-    internal fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
-    private companion object {
-        const val REQ_PERMS = 1
-        const val REQ_CAPTURE = 2
-    }
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
 }

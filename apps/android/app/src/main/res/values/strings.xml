@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">PhoneBridge</string>
     <string name="tagline">Lets your esp-auto rig see this screen</string>
+    <string name="channel_stopped">Screen sharing stopped</string>
     <string name="channel_capture">PhoneBridge screen sharing</string>
     <string name="a11y_description">PhoneBridge reads the on-screen element tree (text, labels and positions) only when your esp-auto rig asks for a screen frame. It never performs taps or gestures and does not store what it reads.</string>
 </resources>

@@ -58,6 +58,8 @@ class CaptureService : Service(), PhoneProtocol.Port {
     private var reader: ImageReader? = null
     private var hub: HubClient? = null
     private var size = Point()
+    /** Set when the user stopped sharing on purpose, so no "tap to resume" notification. */
+    private var userStopped = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -69,7 +71,7 @@ class CaptureService : Service(), PhoneProtocol.Port {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> { stopSelf(); return START_NOT_STICKY }
+            ACTION_STOP -> { userStopped = true; stopSelf(); return START_NOT_STICKY }
             ACTION_RECONNECT -> { restartHub(); return START_NOT_STICKY }
         }
         val code = intent?.getIntExtra(EXTRA_CODE, Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
@@ -90,6 +92,7 @@ class CaptureService : Service(), PhoneProtocol.Port {
         mp.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
                 Log.i(TAG, "projection stopped by the system or user")
+                if (!userStopped) notifyStopped()
                 stopSelf()
             }
             override fun onCapturedContentResize(width: Int, height: Int) {
@@ -100,6 +103,7 @@ class CaptureService : Service(), PhoneProtocol.Port {
         startDisplay(mp)
         getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, handler)
         RigState.update { it.copy(capturing = true) }
+        getSystemService(NotificationManager::class.java).cancel(NOTIF_STOPPED)
         restartHub()
         return START_NOT_STICKY
     }
@@ -233,6 +237,23 @@ class CaptureService : Service(), PhoneProtocol.Port {
 
     // ---- notification ----
 
+    /** Sharing ended without the user asking (the phone locked, or Android stopped it): offer to resume. */
+    private fun notifyStopped() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_STOPPED, getString(R.string.channel_stopped), NotificationManager.IMPORTANCE_DEFAULT))
+        val resume = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java).setAction(ACTION_RESUME_SHARING)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = Notification.Builder(this, CHANNEL_STOPPED)
+            .setSmallIcon(R.drawable.ic_stat_phonebridge)
+            .setColor(getColor(R.color.brand_accent))
+            .setContentTitle("Screen sharing stopped")
+            .setContentText("Tap to resume, so the website can see the screen again")
+            .setContentIntent(resume)
+            .setAutoCancel(true)
+            .build()
+        runCatching { nm.notify(NOTIF_STOPPED, n) }
+    }
+
     private fun notification(): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.channel_capture), NotificationManager.IMPORTANCE_LOW))
@@ -253,6 +274,9 @@ class CaptureService : Service(), PhoneProtocol.Port {
         private const val TAG = "CaptureService"
         private const val CHANNEL = "capture"
         private const val NOTIF_ID = 1
+        private const val NOTIF_STOPPED = 2
+        private const val CHANNEL_STOPPED = "sharing_stopped"
+        const val ACTION_RESUME_SHARING = "pb.app.RESUME_SHARING"
         private const val OCR_MIN_SIDE = 1280
         private const val EXTRA_CODE = "code"
         private const val EXTRA_DATA = "data"

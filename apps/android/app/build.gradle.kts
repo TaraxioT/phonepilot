@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.kotlin.compose)
 }
 
 android {
@@ -27,7 +28,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
-    buildFeatures { buildConfig = true }
+    buildFeatures { buildConfig = true; compose = true }
 }
 
 kotlin { jvmToolchain(21) }
@@ -39,4 +40,13 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.gms.code.scanner)
     implementation(libs.mlkit.text)
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.icons)
+    implementation(libs.compose.tooling.preview)
+    implementation(libs.activity.compose)
+    implementation(libs.serialization.json)
+    debugImplementation(libs.compose.tooling)
 }
