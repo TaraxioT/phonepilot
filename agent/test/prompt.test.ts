@@ -28,6 +28,13 @@ describe("buildSystemPrompt", () => {
       "request_approval", "save_recipe", "finish"]) expect(p).toContain(s);
   });
 
+  it("says tools ride out a phone or bridge reconnect, and to finish failed only after that", () => {
+    const p = buildSystemPrompt(agent, status);
+    expect(p).toContain("about 45 s");
+    expect(p).toContain("The phone was reconnecting");
+    expect(p).not.toContain("retrying will not help");
+  });
+
   it("repair prompt section present only for kind 'repair'", () => {
     expect(buildSystemPrompt(agent, status)).not.toMatch(/repair/i);
     const p = buildSystemPrompt(repair, status);

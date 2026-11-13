@@ -120,6 +120,16 @@ describe("runAgent", () => {
     expect(events.at(-1)).toEqual({ type: "done", outcome: "failed", summary: "Settings is not installed" });
   });
 
+  it("a phone that never reconnected fails the run with that reason, even if the model did not call finish", async () => {
+    const state = new RunState();
+    const { q } = fakeQuery(async function* () {
+      state.offline = { code: "phone_offline", summary: "phone_offline: the phone did not reconnect within 44 s" };
+      yield result("success", "I could not reach the phone.");
+    });
+    const out = await runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q, state });
+    expect(out).toMatchObject({ outcome: "failed", summary: "phone_offline: the phone did not reconnect within 44 s" });
+  });
+
   it("registers the phone MCP server with an sdk instance", async () => {
     const { q, seen } = fakeQuery(async function* () {
       yield result("success");

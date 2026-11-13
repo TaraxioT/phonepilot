@@ -11,6 +11,9 @@ export class RunState {
   /** Set by the finish tool; runAgent prefers it over the SDK result. */
   finish: { outcome: "succeeded" | "failed"; summary: string } | undefined;
 
+  /** Set when retries for an offline phone or bridge ran out; cleared by the next tool call that reaches them. */
+  offline: { code: "phone_offline" | "bridge_offline"; summary: string } | undefined;
+
   /** Records a frame whose image was returned to Claude. */
   shown(frame: Frame): void {
     this.lastFrame = frame;

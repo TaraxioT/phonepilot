@@ -12,8 +12,10 @@ function setup(frames: ConstructorParameters<typeof FakeHub>[0] = [{ w: 512, h: 
   const hub = new FakeHub(frames);
   const saved: SaveRecipeRequest[] = [];
   const state = new RunState();
+  const clock = virtualSleep();
+  const notes: string[] = [];
   const ctx: ToolContext = {
-    input, hub, state, pointerMode: "abs_mouse", sleep: virtualSleep().sleep,
+    input, hub, state, pointerMode: "abs_mouse", sleep: clock.sleep, notify: async (t) => void notes.push(t),
     api: { saveRecipe: async (req) => (saved.push(req), { recipeId: req.recipeId ?? "rcp_1", version: req.recipeId ? 4 : 1 }) },
   };
   const tools = new Map(buildPhoneTools(ctx).map((t) => [t.name, t]));
@@ -25,7 +27,7 @@ function setup(frames: ConstructorParameters<typeof FakeHub>[0] = [{ w: 512, h: 
     if (!parsed.success) return Promise.resolve({ isError: true, content: [{ type: "text", text: `schema: ${parsed.error.message}` }] } as CallToolResult);
     return t.handler(parsed.data as never, {}) as Promise<CallToolResult>;
   };
-  return { hub, saved, state, tools, call };
+  return { hub, saved, state, tools, call, slept: clock.slept, notes };
 }
 
 const text = (r: CallToolResult) => r.content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("\n");
@@ -174,5 +176,74 @@ describe("phone tools", () => {
     const r = await call("finish", { outcome: "failed", summary: "Settings app is missing" });
     expect(r.isError).toBeFalsy();
     expect(state.finish).toEqual({ outcome: "failed", summary: "Settings app is missing" });
+  });
+});
+
+describe("reconnecting after phone_offline / bridge_offline", () => {
+  const BACKOFF = [2000, 4000, 8000, 15000, 15000];
+  const offline = (code: "phone_offline" | "bridge_offline") => new HubError(code, "no frame within 5300 ms");
+
+  it("screen retries a phone_offline with backoff, tells the user, and tells the model the phone came back", async () => {
+    const { call, slept, notes, hub, state } = setup([offline("phone_offline"), offline("phone_offline"), { w: 512, h: 1024 }]);
+    const r = await call("screen");
+    expect(r.isError).toBeFalsy();
+    expect(slept).toEqual([2000, 4000]);
+    expect(notes).toEqual([
+      "The phone is reconnecting (phone_offline); trying again in 2 s.",
+      "The phone is reconnecting (phone_offline); trying again in 4 s.",
+    ]);
+    expect(text(r)).toMatch(/^The phone was reconnecting \(phone_offline\) and came back after 6 s\./);
+    expect(images(r)).toHaveLength(1);
+    expect(hub.calls.filter((c) => c.kind === "frame")).toHaveLength(3);
+    expect(state.offline).toBeUndefined();
+  });
+
+  it("gives up after about 45 s with a clear message and records it on the run", async () => {
+    const { call, slept, hub, state } = setup([offline("phone_offline")]);
+    const r = await call("screen");
+    expect(r.isError).toBe(true);
+    expect(slept).toEqual(BACKOFF);
+    expect(hub.calls.filter((c) => c.kind === "frame")).toHaveLength(6);
+    expect(text(r)).toContain("phone_offline");
+    expect(text(r)).toContain("did not reconnect within 44 s");
+    expect(text(r)).toContain('call finish with outcome "failed"');
+    expect(state.offline).toMatchObject({ code: "phone_offline" });
+    expect(state.offline!.summary).toContain("did not reconnect within 44 s");
+  });
+
+  it("an action that fails with bridge_offline is sent again once the bridge is back", async () => {
+    const { call, hub, slept, notes } = setup([{ w: 512, h: 1024 }]);
+    await call("screen");
+    let n = 0;
+    hub.onCommand = () => (n++ === 0 ? offline("bridge_offline") : undefined);
+    const r = await call("tap", { x: 100, y: 200 });
+    expect(r.isError).toBeFalsy();
+    expect(hub.commands.filter((c) => c.op === "tap")).toHaveLength(2);
+    expect(slept).toContain(2000);
+    expect(notes).toEqual(["The bridge is reconnecting (bridge_offline); trying again in 2 s."]);
+    expect(text(r)).toContain("The bridge was reconnecting (bridge_offline) and came back after 2 s.");
+  });
+
+  it("a lost after-action screenshot is retried without repeating the action", async () => {
+    const { call, hub } = setup([{ w: 512, h: 1024 }, offline("phone_offline"), { w: 512, h: 1024 }]);
+    await call("screen");
+    const r = await call("tap", { x: 100, y: 200 });
+    expect(r.isError).toBeFalsy();
+    expect(hub.commands.filter((c) => c.op === "tap")).toHaveLength(1);
+    expect(images(r)).toHaveLength(1);
+    expect(text(r)).toContain("came back after 2 s");
+  });
+
+  it("paused and busy are not retried", async () => {
+    for (const code of ["paused", "busy"] as const) {
+      const { call, hub, slept, notes } = setup([{ w: 512, h: 1024 }]);
+      await call("screen");
+      hub.onCommand = () => new HubError(code);
+      const r = await call("tap", { x: 100, y: 200 });
+      expect(r.isError).toBe(true);
+      expect(slept).not.toContain(2000);
+      expect(notes).toEqual([]);
+      expect(hub.commands.filter((c) => c.op === "tap")).toHaveLength(1);
+    }
   });
 });

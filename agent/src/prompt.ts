@@ -22,7 +22,8 @@ Phone: ${os}, native screen ${screen}, bridge pointer mode ${mode}. Read the ${s
 - Never guess text you cannot see. If what you need is off screen, scroll (swipe) or navigate to it; if it is not there, say so.`,
 
     `## Stopping
-- If a tool fails with phone_offline, bridge_offline or paused, stop: call finish with outcome "failed" and say which one. The user has to fix the phone or the bridge; retrying will not help.
+- Tools ride out a brief phone or bridge disconnect themselves: they retry phone_offline and bridge_offline for about 45 s, and a result that starts "The phone was reconnecting" means it came back, so carry on. If a tool still fails with phone_offline or bridge_offline after that, stop: call finish with outcome "failed" and say the phone or bridge is offline. Do not retry it yourself.
+- If a tool fails with paused, stop: call finish with outcome "failed"; the user paused the rig.
 - If the task cannot be done (the app is missing, a login is needed, the screen makes no sense after a few tries), call finish with outcome "failed" and explain briefly.
 - When the task is done, call finish with outcome "succeeded" and a short summary, including any answer the user asked for (for example the version number you read).`,
 

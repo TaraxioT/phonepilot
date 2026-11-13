@@ -8,6 +8,7 @@ import {
 import { type ActionResult, performAction, pxToNorm } from "@esp-auto/core";
 import { z } from "zod";
 import { type CallToolResult, fail, imageBlock, ok, textBlock } from "./result.js";
+import { type Attempt, attemptHub, offlineCode, type Reconnected, withReconnect } from "./reconnect.js";
 import type { RunState } from "./state.js";
 
 /** Longest side of the screenshot returned after each action (keeps image tokens down). */
@@ -23,6 +24,8 @@ export interface ToolContext {
   state: RunState;
   pointerMode: PointerMode;
   sleep?: (ms: number) => Promise<void>;
+  /** User-visible progress line (the runner posts it as agent_text), e.g. while the phone reconnects. */
+  notify?: (text: string) => Promise<void>;
   /** Tools added by later tasks (request_approval). */
   extraTools?: SdkMcpToolDefinition<any>[];
 }
@@ -48,6 +51,15 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
   const { hub, state, input } = ctx;
   const sleep = ctx.sleep ?? realSleep;
   const runId = input.runId;
+  const rc = { sleep, ...(ctx.notify ? { notify: ctx.notify } : {}) };
+  const notes = (...n: (string | null)[]) => n.filter((x): x is string => x !== null).map((x) => textBlock(x));
+
+  /** Retries ran out: remember it for the run's summary and tell the model to stop. */
+  function giveUp(r: Extract<Reconnected<unknown>, { ok: false }>): CallToolResult {
+    state.offline = { code: r.code, summary: r.message };
+    const what = r.code === "phone_offline" ? "phone" : "bridge";
+    return fail(`${r.message}\nThe run cannot continue: call finish with outcome "failed" and say the ${what} is offline.`);
+  }
 
   async function show(maxSide: number): Promise<Frame> {
     const frame = await hub.getFrame({ ocr: true, maxSide, runId });
@@ -64,14 +76,22 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
   }
 
   async function act(action: ActionInput): Promise<CallToolResult> {
-    let res: ActionResult;
+    let sent: Reconnected<ActionResult>;
     try {
-      res = await performAction(Action.parse(action), {
-        hub, platform: input.platform, pointerMode: ctx.pointerMode, runId, sleep, ...(state.lastFrame ? { lastFrame: state.lastFrame } : {}),
+      // An offline phone or bridge means the action did not get through; it is sent again once they are back.
+      sent = await withReconnect(rc, async (): Promise<Attempt<ActionResult>> => {
+        const r = await performAction(Action.parse(action), {
+          hub, platform: input.platform, pointerMode: ctx.pointerMode, runId, sleep, ...(state.lastFrame ? { lastFrame: state.lastFrame } : {}),
+        });
+        const code = r.ok ? null : offlineCode(r.error);
+        return code && !r.ok ? { offline: code, detail: r.detail } : { value: r };
       });
     } catch (e) {
       return fail(`bridge_error: ${errorText(e)}`);
     }
+    if (!sent.ok) return giveUp(sent);
+    state.offline = undefined;
+    const res = sent.value;
     if (!res.ok) {
       if (res.frame) {
         state.shown(res.frame);
@@ -80,8 +100,9 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
       return fail(`${res.error}: ${res.detail}`);
     }
     try {
-      const frame = await show(AFTER_ACTION_MAX_SIDE);
-      return ok(textBlock(`${action.op} done.`), imageBlock(frame), textBlock(describeFrame(frame)));
+      const after = await withReconnect(rc, () => attemptHub(() => show(AFTER_ACTION_MAX_SIDE)));
+      if (!after.ok) return giveUp(after);
+      return ok(...notes(sent.note, after.note), textBlock(`${action.op} done.`), imageBlock(after.value), textBlock(describeFrame(after.value)));
     } catch (e) {
       return fail(`${action.op} was sent, but the screen could not be read: ${errorText(e)}`);
     }
@@ -94,9 +115,11 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
       { ocr: z.boolean().optional().describe("include OCR text boxes (default true)") },
       async ({ ocr }) => {
         try {
-          const frame = await hub.getFrame({ ocr: ocr ?? true, maxSide: SCREEN_MAX_SIDE, runId });
-          state.shown(frame);
-          return ok(imageBlock(frame), textBlock(describeFrame(frame)));
+          const r = await withReconnect(rc, () => attemptHub(() => hub.getFrame({ ocr: ocr ?? true, maxSide: SCREEN_MAX_SIDE, runId })));
+          if (!r.ok) return giveUp(r);
+          state.offline = undefined;
+          state.shown(r.value);
+          return ok(...notes(r.note), imageBlock(r.value), textBlock(describeFrame(r.value)));
         } catch (e) {
           return fail(errorText(e));
         }

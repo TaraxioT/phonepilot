@@ -90,6 +90,7 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
     const state = deps.state ?? new RunState();
     const phone = createPhoneServer({
       input, hub: deps.hub, state, pointerMode: pointerModeFor(input, deps.status),
+      notify: (text) => emit({ type: "agent_text", text }),
       api: { saveRecipe: deps.api ? (r) => deps.api!.saveRecipe(r) : notConfigured },
       extraTools: [makeRequestApprovalTool({
         input, state, events: emit, signal: deps.signal,
@@ -130,6 +131,8 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
       }
     }
     if (state.finish) ({ outcome, summary } = state.finish);
+    // The phone or bridge never came back and the model ended without finish: say so instead of its last words.
+    else if (state.offline) [outcome, summary] = ["failed", state.offline.summary];
     if (deps.signal.aborted) [outcome, summary] = ["cancelled", "cancelled by the user"];
   } catch (e) {
     if (deps.signal.aborted) [outcome, summary] = ["cancelled", "cancelled by the user"];
