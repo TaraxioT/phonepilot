@@ -33,6 +33,8 @@ export const InternalFrameResponse = z.object({ frame: FrameMeta, jpegB64: z.str
 export const SnapshotResponse = z.object({ frame: FrameMeta });
 /** POST /internal/rigs/:rigId/clipboard → 204 */
 export const ClipboardRequest = z.object({ text: z.string().max(4000) });
+/** POST /internal/rigs/:rigId/screenshot. */
+export const SaveScreenshotResponse = z.object({ name: z.string() });
 
 // Runs
 export const Run = z.object({ id: z.string(), rigId: z.string(), kind: RunKind, status: RunStatus, prompt: z.string().nullable(),
@@ -97,6 +99,7 @@ export type FrameMeta = z.infer<typeof FrameMeta>;
 export type InternalFrameResponse = z.infer<typeof InternalFrameResponse>;
 export type SnapshotResponse = z.infer<typeof SnapshotResponse>;
 export type ClipboardRequest = z.infer<typeof ClipboardRequest>;
+export type SaveScreenshotResponse = z.infer<typeof SaveScreenshotResponse>;
 export type Run = z.infer<typeof Run>;
 export type StartRunRequest = z.infer<typeof StartRunRequest>;
 export type StartRunResponse = z.infer<typeof StartRunResponse>;

@@ -59,6 +59,7 @@ export function describeAction(a: Action): string {
     case "open_app": return `Open ${a.name}`;
     case "expect": return `Expect ${a.absent ? "no " : ""}“${a.text}” within ${a.timeoutMs / 1000}s`;
     case "wait": return `Wait ${a.ms} ms`;
+    case "screenshot": return "Save a screenshot to the gallery";
   }
 }
 

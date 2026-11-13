@@ -12,6 +12,8 @@
     "ocr": true,
     "a11y": true,
     "findPointer": false,
-    "clipboard": true
+    "clipboard": true,
+    "events": true,
+    "saveImage": true
   }
 }

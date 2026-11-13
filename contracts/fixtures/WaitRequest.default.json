@@ -1,0 +1,9 @@
+{
+  "t": "wait_req",
+  "id": "01JCF8Z5Q7H3K9M2N4P6R8T0VW",
+  "quietMs": 150,
+  "maxSettleMs": 1500,
+  "text": "Send",
+  "absent": false,
+  "timeoutMs": 10000
+}

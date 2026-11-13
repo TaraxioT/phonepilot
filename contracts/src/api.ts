@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { Action, ActionError } from "./action.js";
 import { DeviceAck, DeviceCommand, PointerMode } from "./device.js";
-import { type Frame, FrameOptions, Platform } from "./phone.js";
+import { type Frame, FrameOptions, Platform, type TreeOptions, type TreeSnapshot } from "./phone.js";
 
 export const RunKind = z.enum(["agent", "recipe", "repair"]);
 export const RunStatus = z.enum(["queued", "running", "waiting_approval", "succeeded", "failed", "cancelled"]);
@@ -38,7 +38,19 @@ export interface HubClient {
   getFrame(opts: Partial<z.infer<typeof FrameOptions>> & { runId?: string }): Promise<Frame>;
   /** Throws unsupported_on_platform on ios. */
   setClipboard(text: string): Promise<void>;
+  /**
+   * Accessibility tree only, no image (phones with caps.events). Throws unsupported_on_platform when the phone has no
+   * event source (iOS, or the Android accessibility service is off): fall back to getFrame.
+   */
+  getTree?(opts: Partial<TreeOptions> & { runId?: string }): Promise<TreeSnapshot>;
+  /** Phone-side wait for text in the tree (see WaitRequest). Same unsupported_on_platform rule as getTree. */
+  waitText?(req: WaitTextInput): Promise<WaitTextResult>;
+  /** Saves the current screen to the phone's gallery; resolves with the file name. unsupported_on_platform without caps.saveImage. */
+  saveScreenshot?(opts?: { runId?: string }): Promise<{ name: string }>;
 }
+
+export interface WaitTextInput { text: string; absent?: boolean; timeoutMs?: number; quietMs?: number; maxSettleMs?: number; runId?: string }
+export interface WaitTextResult { hit: boolean; tree: TreeSnapshot }
 
 // Route table (paths are contract; handlers belong to lanes):
 //  WS   /ws/bridge?rig=ID   (Bearer bridgeToken)          → DeviceHub tag "bridge"
@@ -56,6 +68,9 @@ export interface HubClient {
 //  POST /hooks/recipes/:id/run (Bearer webhookToken) {rigId?,params}
 //  POST /internal/rigs/:rigId/commands CommandInput → DeviceAck
 //  POST /internal/rigs/:rigId/frame FrameOptions&{runId?} → {frame without jpeg, jpegB64}
+//  POST /internal/rigs/:rigId/tree TreeOptions&{runId?} → TreeSnapshot (nothing stored in R2)
+//  POST /internal/rigs/:rigId/wait WaitTextInput → WaitTextResult
+//  POST /internal/rigs/:rigId/screenshot {runId?} → SaveScreenshotResponse
 //  POST /internal/rigs/:rigId/clipboard {text} · GET /internal/rigs/:rigId/status
 //  POST /internal/approvals {runId,rigId,summary,frameKey} → {approvalId}
 //  GET  /internal/approvals/:id?waitMs=25000 → {status}

@@ -1,0 +1,22 @@
+{
+  "t": "tree",
+  "id": "01JCF8Z5Q7H3K9M2N4P6R8T0VW",
+  "ts": 1794600000000,
+  "w": 1080,
+  "h": 2400,
+  "a11y": [
+    {
+      "id": "n1",
+      "text": "Send",
+      "cls": "android.widget.ImageButton",
+      "clickable": true,
+      "editable": false,
+      "x": 0.85,
+      "y": 0.9,
+      "w": 0.1,
+      "h": 0.05
+    }
+  ],
+  "fg": "com.whatsapp",
+  "settled": true
+}

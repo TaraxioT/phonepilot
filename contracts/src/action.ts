@@ -16,6 +16,8 @@ export const Action = z.discriminatedUnion("op", [
   z.object({ op: z.literal("open_app"), name: z.string().min(1) }),
   z.object({ op: z.literal("expect"), text: z.string().min(1), timeoutMs: z.number().int().min(0).max(60000).default(8000), absent: z.boolean().default(false) }),
   z.object({ op: z.literal("wait"), ms: z.number().int().min(0).max(30000) }),
+  // Saves the current screen to the phone's gallery (HubClient.saveScreenshot); Android only for now.
+  z.object({ op: z.literal("screenshot") }),
 ]);
 export const ActionError = z.enum(["text_not_found", "expect_timeout", "bridge_error", "phone_offline", "bridge_offline", "landscape_unsupported",
   "unsupported_on_platform", "non_ascii_text", "paused", "approval_required", "approval_denied"]);

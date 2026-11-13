@@ -7,9 +7,18 @@ export const OcrBox = z.object({ text: z.string(), x: Norm, y: Norm, w: Norm, h:
 export const A11yNode = z.object({ id: z.string(), text: z.string().optional(), desc: z.string().optional(), cls: z.string(),
   clickable: z.boolean(), editable: z.boolean(), x: Norm, y: Norm, w: Norm, h: Norm });
 export const PhoneHello = z.object({ t: z.literal("hello"), role: z.literal("phone"), platform: Platform, appVer: z.string(), osVer: z.string(),
-  screen: z.object({ w: z.number().int(), h: z.number().int() }), caps: z.object({ ocr: z.boolean(), a11y: z.boolean(), findPointer: z.boolean(), clipboard: z.boolean() }) });
+  screen: z.object({ w: z.number().int(), h: z.number().int() }), caps: z.object({ ocr: z.boolean(), a11y: z.boolean(), findPointer: z.boolean(), clipboard: z.boolean(),
+    /** Android with the accessibility service: answers tree_req and wait_req, and settles frames on UI events (quietMs). */
+    events: z.boolean().default(false),
+    /** Can save the current screen to the phone's gallery (save_image_req). */
+    saveImage: z.boolean().default(false) }) });
 export const FrameOptions = z.object({ maxSide: z.number().int().min(256).max(1600).default(1024), quality: z.number().min(0.3).max(0.95).default(0.7),
   ocr: z.boolean().default(true), a11y: z.boolean().default(true), settleMs: z.number().int().min(0).max(3000).default(300),
+  /**
+   * Event-driven settle (phones with caps.events): capture once no accessibility event arrived for quietMs, at most
+   * maxSettleMs after the request. 0 = the fixed settleMs wait, which phones without events always use.
+   */
+  quietMs: z.number().int().min(0).max(1000).default(0), maxSettleMs: z.number().int().min(0).max(5000).default(1500),
   findPointer: z.object({ rgb: z.tuple([z.number().int(), z.number().int(), z.number().int()]), tolerance: z.number().int().max(128) }).optional() });
 export const FrameRequest = FrameOptions.extend({ t: z.literal("frame_req"), id: z.string() });
 export const FrameResponse = z.object({ t: z.literal("frame"), id: z.string(), ts: z.number().int(), w: z.number().int(), h: z.number().int(),
@@ -22,6 +31,34 @@ export const FrameError = z.object({ t: z.literal("frame_err"), id: z.string(), 
 /** Android only. */
 export const ClipboardSet = z.object({ t: z.literal("clipboard_set"), id: z.string(), text: z.string().max(4000) });
 export const PhoneAck = z.object({ t: z.literal("ack"), id: z.string(), ok: z.boolean() });
+
+// ── Tree-first observation and phone-side waits (Android, caps.events). No image is captured, encoded or stored. ──
+/** Settle options shared by tree_req and wait_req: answer once the UI was quiet for quietMs, at most maxSettleMs. */
+export const TreeOptions = z.object({ quietMs: z.number().int().min(0).max(1000).default(150),
+  maxSettleMs: z.number().int().min(0).max(5000).default(1500) });
+/** The accessibility tree only. w/h = screen size in px (node boxes are normalised, as in frames). */
+export const TreeSnapshot = z.object({ ts: z.number().int(), w: z.number().int(), h: z.number().int(), a11y: z.array(A11yNode),
+  fg: z.string().max(200).optional(),
+  /** False when maxSettleMs ran out while the UI was still changing (video, timers, animations). */
+  settled: z.boolean() });
+export const TreeRequest = TreeOptions.extend({ t: z.literal("tree_req"), id: z.string() });
+export const TreeResponse = TreeSnapshot.extend({ t: z.literal("tree"), id: z.string() });
+/**
+ * Waits on the phone until a node's text or description contains `text` (case-insensitive, whitespace collapsed), or
+ * until none does with absent: true. Re-checked on every accessibility event, so there is no polling. On a hit the phone
+ * still settles (quietMs/maxSettleMs) before answering. hit: false = timeoutMs ran out; `tree` is then the last tree.
+ */
+export const WaitRequest = TreeOptions.extend({ t: z.literal("wait_req"), id: z.string(), text: z.string().min(1).max(200),
+  absent: z.boolean().default(false), timeoutMs: z.number().int().min(0).max(60_000).default(10_000) });
+export const WaitResponse = z.object({ t: z.literal("wait"), id: z.string(), hit: z.boolean(), tree: TreeSnapshot });
+/** tree_req / wait_req failed: no_tree = the accessibility service is off. */
+export const TreeError = z.object({ t: z.literal("tree_err"), id: z.string(), err: z.enum(["no_tree", "internal"]) });
+/** Saves the current screen at full resolution to the gallery (Android: Pictures/Screenshots via MediaStore). */
+export const SaveImageRequest = z.object({ t: z.literal("save_image_req"), id: z.string() });
+export const SaveImageResponse = z.object({ t: z.literal("save_image"), id: z.string(), ok: z.boolean(),
+  /** File name as the gallery shows it, when ok. */
+  name: z.string().max(200).optional(),
+  err: z.enum(["not_broadcasting", "internal"]).optional() });
 
 /** Max JPEG payload in bytes (stays under the 1 MiB Workers WebSocket message limit after base64). */
 export const MAX_JPEG_BYTES = 512 * 1024;
@@ -36,4 +73,13 @@ export type FrameResponse = z.infer<typeof FrameResponse>;
 export type FrameError = z.infer<typeof FrameError>;
 export type ClipboardSet = z.infer<typeof ClipboardSet>;
 export type PhoneAck = z.infer<typeof PhoneAck>;
+export type TreeOptions = z.infer<typeof TreeOptions>;
+export type TreeSnapshot = z.infer<typeof TreeSnapshot>;
+export type TreeRequest = z.infer<typeof TreeRequest>;
+export type TreeResponse = z.infer<typeof TreeResponse>;
+export type WaitRequest = z.infer<typeof WaitRequest>;
+export type WaitResponse = z.infer<typeof WaitResponse>;
+export type TreeError = z.infer<typeof TreeError>;
+export type SaveImageRequest = z.infer<typeof SaveImageRequest>;
+export type SaveImageResponse = z.infer<typeof SaveImageResponse>;
 export type Frame = Omit<z.infer<typeof FrameResponse>, "t" | "id" | "jpegB64"> & { frameKey: string; jpeg: Uint8Array };
