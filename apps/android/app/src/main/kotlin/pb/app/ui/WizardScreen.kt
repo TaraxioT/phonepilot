@@ -68,6 +68,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -428,6 +430,9 @@ private fun JoinCard(net: WifiNetwork?, onCancel: () -> Unit, onJoin: (String, S
     // No autofocus: a programmatic keyboard request while the card animates in left Gboard stuck invisible on the
     // iQOO (ImeTracker: shown, then every request cancelled at PHASE_CLIENT_APPLY_ANIMATION). The user taps the field.
     val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val view = LocalView.current
+    val ctx = LocalContext.current
     SectionCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(net?.ssid ?: "Other network", style = MaterialTheme.typography.titleMedium)
@@ -444,6 +449,18 @@ private fun JoinCard(net: WifiNetwork?, onCancel: () -> Unit, onJoin: (String, S
                 modifier = Modifier.fillMaxWidth().then(if (other) Modifier else Modifier.focusRequester(focus)))
             Text("The password goes to the board over the encrypted Bluetooth link. PhoneBridge doesn't keep it.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // The paired board is a Bluetooth keyboard, so Gboard may show only its slim bar instead of the keys.
+            Text("Keyboard not showing? The board counts as a hardware keyboard, so your phone may show only a slim bar. " +
+                "Tap the ⌨ keyboard icon on that bar, or use the buttons below.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    runCatching { focus.requestFocus() }
+                    keyboard?.show()
+                    view.windowInsetsController?.show(android.view.WindowInsets.Type.ime())
+                }) { Text("Show keyboard") }
+                TextButton(onClick = { ctx.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showInputMethodPicker() }) { Text("Choose keyboard") }
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
                 TextButton(onClick = onCancel) { Text("Cancel") }
                 Button(onClick = { onJoin(ssid.trim(), pw) }, enabled = ok) { Text("Join") }
