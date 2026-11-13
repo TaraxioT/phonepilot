@@ -203,7 +203,7 @@ fun SimulateSwitch(c: SetupController) {
 private fun Server(c: SetupController, host: Host, single: Boolean) {
     val facts by c.facts.collectAsState()
     StepLayout(c, Step.SERVER, single, "Connect to your server",
-        "On the esp-auto website, open Settings → Pair a phone, then scan the QR code it shows.", bottom = {
+        "On the esp-auto website, open Phones → Add phone, create it, then scan the QR code it shows.", bottom = {
             NextButton(c, Step.SERVER, single, facts.paired)
         }) {
         val p = c.pairing()
