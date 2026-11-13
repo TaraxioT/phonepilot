@@ -1,88 +1,65 @@
-# PhoneBridge design system: "Console"
+# esp-auto design: two neobrutalist identities
 
-One design language for the website (`web/`), the Android app (`apps/android/`) and the iOS app (`apps/ios/`).
-Tokens live in [`tokens.json`](tokens.json); each platform maps them by hand (web: CSS custom properties in
-`web/src/styles.css`; Android: `pb.app.ui.Theme.kt`; iOS: `PhoneBridge/Theme.swift`). Change a value in `tokens.json`
-first, then in all three.
+The website and the PhoneBridge phone app share one structural language, **neobrutalism**, but each has its own
+palette and character, because they do different jobs.
 
-## The idea
+| | Website **"Bench"** | Phone app **"Board"** |
+|---|---|---|
+| Job | Give the phone a task from anywhere and watch it happen | Live on the driven phone: pair, set up, show status |
+| Metaphor | The maker's self-healing cutting mat: tasks are cards laid on the bench | The PCB itself: purple solder mask, gold pads, silkscreen labels |
+| Ground | Cutting-mat green with a printed grid | Solder-mask purple |
+| Signature | The mat: a 24 px grid with ruler ticks along the top edge; cards sit on it with hard shadows | The trace: setup steps are gold pads joined by a copper trace that fills in as each step completes |
 
-esp-auto is a remote control for a real phone. The UI should read like a calm instrument console: dark,
-flat, quiet, with state shown by small indicator lamps and short condensed legends, and one bright accent, the cyan
-"tap" from the app icon, for the thing you can do next. Nothing decorative competes with the live phone screen.
+Tokens live in [`tokens.json`](tokens.json) under `web` and `app`. Web maps them in `web/src/styles.css`; Android in
+`pb.app.ui.Theme.kt`; iOS in `PhoneBridge/Theme.swift`. Change `tokens.json` first.
 
-- **Flat and dark-first.** Navy ground from the brand icon. Surfaces are separated by a 1 px line and a small step in
-  lightness, never by drop shadows. Light mode exists on the web (same roles, light values); the apps are dark only.
-- **One accent.** Cyan is the only action colour: primary buttons, the live/working state, focus rings, links. Violet
-  means "the board" and nothing else. Status colours (ok, warn, danger) appear only in lamps, badges and errors.
-- **Lamps, not banners.** Every live thing (board, Wi-Fi, cloud, phone, runner, screen sharing) is a lamp: a 10 px dot
-  plus a legend and a short value ("Board · online"). A lamp pulses only while something is in progress.
-- **Legends.** Section labels and small captions use the condensed legend face in uppercase with wide tracking, like
-  silkscreen on hardware. Body text stays hyperlegible.
-- **Big, few, obvious.** Minimum touch target 48 px/dp. One primary button per screen. Steps that can finish on their
-  own advance on their own; the user only ever presses something when a decision or a system dialog needs them.
-- **Motion is information.** 150–200 ms ease-out for state changes; a 1.6 s lamp pulse for "working". No parallax, no
-  bouncing, respects reduced-motion.
+## Shared neobrutalist rules (both identities)
 
-Why not neumorphism or glass: both depend on soft shadows and translucency, which lose contrast on dark grounds and on
-outdoor phone screens, and render differently on each platform. Flat surfaces with lamps keep state legible at a glance
-and look the same in CSS, Compose and SwiftUI.
+- **Ink outlines.** Every card, button, input, chip and lamp has a solid ink border (web 2.5 px, app 2.5 dp). No hairlines, no grey borders.
+- **Hard shadows.** Offset, zero-blur shadows in ink: 4/4 for cards, 3/3 for buttons and inputs. Never blurred, never coloured gradients.
+- **Physical press.** Pressing a button moves it by the shadow offset and drops the shadow to 0 (100 ms). Disabled: no shadow, 45% ink border, flat fill.
+- **Flat, saturated fills.** Colour is used in solid blocks, not tints or gradients. Text on a fill always meets 4.5:1.
+- **Small radii.** Web 4 px, app 6 dp. Pills only for lamps.
+- **Big type, few words.** One loud display face, used for titles and big labels only; a sturdy body face; a mono face for IDs, coordinates and logs.
+- **Lamps stay.** Status is still a lamp + label + value, now a bordered square (web) or a gold pad (app).
+- **Motion:** only the press, a lamp blink for "working" (1.2 s steps, not a smooth pulse), and the trace fill in the app. Reduced motion: no blink, no fill animation.
+- **Focus:** 3 px solid outline in the identity's focus colour, offset 2 px.
 
-## Roles (see tokens.json for values)
+## Website: "Bench"
 
-| Role | Use |
-|---|---|
-| `ground` | Page / screen background |
-| `surface` | Cards, sheets, list groups |
-| `surface2` | Inputs, pressed rows, nested panels |
-| `line` | 1 px borders and dividers |
-| `ink` / `ink2` | Primary / secondary text |
-| `accent` / `onAccent` | The one action colour and text on it |
-| `board` | Anything about the ESP32 board |
-| `ok` / `warn` / `danger` | Lamps, badges, errors. `danger` also for the guarded Stop |
-| `lampOff` | A lamp that is off / unknown |
-| `brandGradient` | Only on the welcome/pairing hero and the "Ready" screen |
+You sit at a workbench and hand the phone a job. The page is the cutting mat; everything you act on is a card on it.
 
-## Type
+- **Mat** `#1F6F4A` is the page ground, with a `#2C8A5D` 24 px grid and, along the top edge under the bar, ruler ticks
+  every 24 px (long tick every 5th). Page titles sit directly on the mat in white.
+- **Cards** are white (`#FFFFFF`) with ink borders and 4/4 ink shadows.
+- **Jumper-wire colours** do the work: **blue** `#2563EB` is the one action colour (Send, Add phone, Open);
+  **red** `#E23D28` is Stop and errors only; **yellow** `#FFC93C` is "running / needs attention"; **mat green** is ok.
+- **Type:** display **Big Shoulders Display** 800, uppercase, tight (titles, the task box prompt, big numbers);
+  body **Schibsted Grotesk** 400/600; mono **Martian Mono** (run ids, coordinates, links).
+- **Signature moment:** the task box is the biggest card on the mat, with the prompt "WHAT SHOULD YOUR PHONE DO?" in
+  the display face and a full-width blue Send that presses into the mat.
+- Single theme (the mat is the identity); `prefers-color-scheme` does not switch it.
 
-| Style | Face | Size / line (px) | Weight | Notes |
-|---|---|---|---|---|
-| display | body face | 32 / 38 | 600 | One per screen at most |
-| title | body face | 22 / 28 | 600 | Screen and card titles |
-| body | body face | 16 / 24 | 400 | |
-| small | body face | 14 / 20 | 400 | Secondary values |
-| legend | legend face | 12 / 16 | 600 | UPPERCASE, tracking 0.08em |
-| mono | mono face | 13 / 18 | 400 | IDs, coordinates, logs |
+## Phone app: "Board"
 
-Faces: legend = Barlow Semi Condensed, body = Atkinson Hyperlegible, mono = IBM Plex Mono. Web bundles them
-(@fontsource). Android loads them as Google downloadable fonts (no bundled files). iOS uses the system faces with the
-same roles: legend = SF Pro, `.fontWidth(.condensed)`, semibold, uppercase; body = SF Pro; mono = SF Mono.
+The app lives on the phone the board drives, so it looks like the board: a purple PCB with gold pads and white
+silkscreen.
 
-## Shape and space
+- **Ground** solder-mask purple `#4B2A86`; deeper panels `#341C61`.
+- **Silkscreen** `#F6F2FF` for cards and text on purple; **ink** `#140B26` for borders, shadows and text on silk.
+- **Gold** `#F2B632` (ENIG pads) is the one action colour: primary buttons, completed pads and the filled trace.
+- **Cyan** `#22D3EE` (the tap from the app icon) means live / working. **ok** `#2BD576`, **danger** `#FF5A5F`,
+  **off** `#8C7FB0`.
+- **Type:** Android display **Chakra Petch** 700 (angular, silkscreen-like) for titles and legends, body
+  **Atkinson Hyperlegible**, mono **JetBrains Mono**, all as Google downloadable fonts. iOS: display = SF Pro,
+  `.black` weight, `.expanded` width; body SF Pro; mono SF Mono.
+- **Signature:** the setup checklist is a vertical copper trace on the purple board. Each step is a square gold pad
+  with a via hole; done pads are solid gold, the current pad blinks cyan, future pads are outlines. The trace between
+  pads fills gold as steps complete. Status rows reuse the pad as their lamp.
+- Dark purple only.
 
-Radii: `sm` 8 (inputs, chips), `md` 12 (buttons, rows), `lg` 20 (cards, sheets), `pill` 999 (lamps, badges).
-Spacing scale: 4, 8, 12, 16, 24, 32, 48. Screen padding 16 (phone) / 24 (tablet, desktop). Cards: `surface`, 1 px `line`
-border, radius `lg`, padding 16.
+## Setup and login flow (unchanged)
 
-## Components (same names on every platform)
-
-- **PrimaryButton**: filled `accent`, `onAccent` text, radius `md`, height 52, full width on phones. One per screen.
-- **SecondaryButton**: transparent, 1 px `line`, `ink` text.
-- **GuardedButton**: `danger`; needs a confirm (press-and-hold or a second tap) — used only for Stop.
-- **Card**: as above. Title in `title`, an optional legend above it.
-- **Lamp**: dot (10 px, `pill`) + legend + optional value. States: ok, warn, danger, off, working (accent, pulsing).
-- **StatusRow**: Lamp + label + value + an optional trailing one-tap fix ("Fix", "Resume").
-- **Checklist**: the setup flow. A vertical list of StatusRows that tick themselves (`ok`) as each step completes; the
-  current step shows its one action inline. No separate pages per step, no Back/Continue unless a choice is needed.
-- **QrPanel**: a white tile (QR needs light quiet zone) on `surface`, with the link text under it in `mono` and a lamp
-  that turns `ok` the moment the phone connects.
-
-## Setup and login: the flow every platform follows
-
-1. Website: **Add phone** (one click, no form) shows a QrPanel with `pairingLink`.
-2. Phone: scan it with the **camera app**. The link opens PhoneBridge directly (App Link / Universal Link). A known
-   origin pairs at once, with no confirm screen; the website's lamp turns ok within a second.
-3. The app runs the Checklist by itself, stopping only for what the OS insists a human taps: permission dialogs (asked
-   back to back from one "Allow" press), Bluetooth pairing, the Wi-Fi password (current network preselected), the
-   accessibility toggle (deep-linked), and the screen-sharing consent. The test tap runs automatically.
-4. Done: the app shows "Ready — give it tasks on the website" and the website page shows the phone online.
+Website "Add phone" → QR of `pairingLink` → scan with the camera → PhoneBridge pairs → the checklist runs itself,
+stopping only where the OS needs a tap. On Android 11+, screenshots come from the accessibility service, so there is
+no screen-sharing step; iOS still needs its broadcast.
