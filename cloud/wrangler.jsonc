@@ -25,7 +25,9 @@
       "image_build_context": "..",
       // Smallest predefined type with >= 2 GiB memory: standard-1 = 1/2 vCPU, 4 GiB, 8 GB disk.
       "instance_type": "standard-1",
-      "max_instances": 3
+      "max_instances": 3,
+      // The Anthropic API rejects unsupported regions (X3 landed in hkg08 → 403). APAC includes HKG; EEUR may include unsupported countries.
+      "constraints": { "regions": ["ENAM", "WNAM", "WEUR"] }
     }
   ],
   "workflows": [{ "name": "recipe-run", "binding": "RECIPE_RUN", "class_name": "RecipeRunWorkflow" }],
