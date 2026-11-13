@@ -120,16 +120,22 @@ echoed query. Neither the label nor the timings needed a change; both polls hit 
 - Sharing ran 3 min 2 s, with PhoneBridge in the background behind Settings, Calculator and the launcher, and
   OriginOS did not kill it. The OriginOS background settings were **not** on yet (no battery exemption).
 - **Locking ends sharing.** The projection's stop callback fired 6 ms before the keyguard was shown; the service
-  stopped, the notification went away and the socket closed (`1000 stopped`), as ruling 5 intends. The keyguard came
-  up 15.3 s after our last input, matching the phone's 15 s screen timeout, with the screen kept on while
-  charging; a manual lock at that moment can't be ruled out. Either way, a locked phone means a new consent prompt
-  and a 👤 tap to resume.
-- Pending 👤: survival with the OriginOS settings on, and a hands-off idle test to confirm the timeout locks the
-  phone during sharing.
+  stopped, the notification went away and the socket closed (`1000 stopped`), as ruling 5 intends. After a lock,
+  sharing needs a new consent dialog and a 👤 tap.
+- **Idle test.** Sharing restarted, PhoneBridge in front, no input for 68 s (`lastUserActivityTime`), watched every
+  3.5 s over adb: screen awake, no keyguard, projection on, and a frame afterwards came back in 0.6 s. The phone
+  was charging over USB with Developer options "Stay awake" on (`stay_on_while_plugged_in` 15), so the 15 s screen
+  timeout does not lock it. The 23:04 lock therefore wasn't the timeout; probably the power button (not yet
+  confirmed by the user). On battery, the 15 s timeout would turn the screen off and lock, which ends sharing
+  (not tested: the phone stays on USB for adb).
+- **OriginOS background settings** after the user's pass: battery unrestricted is confirmed (deviceidle user
+  whitelist, standby bucket 5). On OriginOS 6, Autostart and high background power use are one switch, under
+  Background power control ("Allow background power usage" vs "Smart control"). That switch and the Recents lock
+  can't be read over adb, so their state is unknown. Even without them, sharing survived 3 min in the background.
 
 **Decision.** Touch mode stays the Android default; the `abs_mouse` fallback is not needed. Change
 `app_switcher` to `GUI+TAB`, and launch apps through the app drawer's search, not a key (done in e855842 and
-verified on the phone). Since locking ends sharing, the runbook must have the user set a screen timeout longer than
-an agent run's longest pause (or keep the phone unlocked), and the agent should report `phone_offline` as "the
+verified on the phone). Since locking ends sharing, the runbook must keep the phone from locking during a run: keep it charging
+with "Stay awake" on, or set a screen timeout longer than the run's longest pause, and the agent should report `phone_offline` as "the
 phone locked; start screen sharing again".
 
