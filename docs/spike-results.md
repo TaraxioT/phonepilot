@@ -33,7 +33,7 @@ plan's fallback applies: move OCR to the agent container and keep only JPEG enco
 
 **Decision:** pending the 30-minute run.
 
-## S5 — Android BLE touch digitizer and MediaProjection (lane D) — touch PASS, consent pending 👤
+## S5 — Android BLE touch digitizer and MediaProjection (lane D) — touch, loop and open_app PASS; locking ends sharing
 
 **Setup.** iQOO 11 (I2212), Android 16 / OriginOS 6, 1440×3200. A 4 MB ESP32-S3 running PhoneBridge fw `0.1.1-4mb`
 in `touch` mode, paired as `PhoneBridge-3B9D-T`, driven over USB serial with one `CmdEnvelope` per line
@@ -79,10 +79,57 @@ notification shade. A swipe up (0.5,0.70 → 0.5,0.35) opens the app drawer with
 it only after a tap on the box, and the results then show the app. ENTER only closes the keyboard, so the result
 has to be tapped. A contract change is requested in `docs/contract-changes.md`.
 
-**MediaProjection consent.** Pending 👤: the user starts screen sharing in the app. To record: whether each start
-prompts (expected on Android 14+, since tokens are single-use); whether locking the phone or OriginOS ends the
-projection; and how long the service survives in the background with the OriginOS settings on.
+**Full loop (hub → phone → board).** Local `wrangler dev` hub, phone paired over `adb reverse tcp:8787`. The board
+has no Wi-Fi in this bench, so commands went over serial; frames went through the hub's `/internal/rigs/:id/frame`.
+
+| Measure | Value |
+|---|---|
+| Frame | portrait 461×1024 JPEG (1440×3200 screen, `maxSide` 1024), 20–55 KB |
+| Frame round trip through the hub | 0.49–0.85 s (phone side 445–502 ms: settle 300 + capture/encode ~50, OCR 88–151 ms) |
+| OCR | 9–48 boxes per frame; app UI, Settings and launcher text read correctly, boxes line up with the screen |
+| A11y | not tested (the accessibility service is optional and not enabled) |
+| Tap from OCR | tap at the centre of "Accessibility service (optional)" → Settings › Accessibility opened; the next frame changed (OCR "< Accessibility", "TalkBack", …) |
+| Hub reconnect | when `wrangler dev` reloaded, the socket dropped (EOF) and the app reconnected after 1 s; frames kept working |
+
+A frame requested right after a tap that opens a new screen, with `settleMs` 500, caught OriginOS's slide
+transition (text cut off at the left edge). The frame after it was clean. Steps that navigate should poll (as
+`expect` does) rather than trust a single frame.
+
+**Real `open_app` "Calculator".** `spikes/s5-android/open_app.live.test.ts` runs `packages/core` `performAction`
+unchanged (the e855842 drawer flow), with a `HubClient` whose commands go to the board over serial. Run twice, each
+starting from an app in the foreground; both opened Google Calculator (`topResumedActivity`
+`com.google.android.calculator`). Second run:
+
+| t (ms) | Step | Result |
+|---|---|---|
+| 0 | consumer `HOME` | ack 19 ms; then sleep 800 |
+| 1098 | `swipe` 0.5,0.70 → 0.5,0.35, 250 ms | ack 275 ms; then sleep 700 |
+| 2392 | frame (592 ms) | drawer open on the first poll; OCR reads the box as **"Q Search apps"** at y 0.16 (the magnifier is read as "Q") |
+| 2459 | tap "Search apps" at 0.24,0.17 | ack 66 ms; then sleep 500 |
+| 3357 | `type` "Calculator" | ack 395 ms |
+| 3847 | frame (490 ms) | results on the first poll: the query echo "Q Calculator" at y 0.17 (above the box's bottom edge, so filtered out), then "Calculator" at y 0.29 |
+| 3914 | tap the result at 0.16,0.29 | ack 66 ms → Calculator in front |
+
+Total 3.9 s. The "Search apps" label matches as a substring, and the below-the-box filter correctly skips the
+echoed query. Neither the label nor the timings needed a change; both polls hit on their first frame.
+
+**MediaProjection consent and background.**
+
+- Each start shows Android's system dialog (`MediaProjectionPermissionActivity`; the user accepted in 1.6 s). The
+  app asks for a new token every time (`createScreenCaptureIntent`), as Android 14+ requires.
+- Sharing ran 3 min 2 s, with PhoneBridge in the background behind Settings, Calculator and the launcher, and
+  OriginOS did not kill it. The OriginOS background settings were **not** on yet (no battery exemption).
+- **Locking ends sharing.** The projection's stop callback fired 6 ms before the keyguard was shown; the service
+  stopped, the notification went away and the socket closed (`1000 stopped`), as ruling 5 intends. The keyguard came
+  up 15.3 s after our last input, matching the phone's 15 s screen timeout, with the screen kept on while
+  charging; a manual lock at that moment can't be ruled out. Either way, a locked phone means a new consent prompt
+  and a 👤 tap to resume.
+- Pending 👤: survival with the OriginOS settings on, and a hands-off idle test to confirm the timeout locks the
+  phone during sharing.
 
 **Decision.** Touch mode stays the Android default; the `abs_mouse` fallback is not needed. Change
-`app_switcher` to `GUI+TAB`, and launch apps through the app drawer's search, not a key.
+`app_switcher` to `GUI+TAB`, and launch apps through the app drawer's search, not a key (done in e855842 and
+verified on the phone). Since locking ends sharing, the runbook must have the user set a screen timeout longer than
+an agent run's longest pause (or keep the phone unlocked), and the agent should report `phone_offline` as "the
+phone locked; start screen sharing again".
 
