@@ -1,19 +1,16 @@
 // Integration task X3, steps 2 and 3, against the DEPLOYED Worker (E2E=1 and E2E_ORIGIN; secrets as in e2eHarness.ts).
 //   E2E_ORIGIN=https://esp-auto.mathew.workers.dev pnpm --filter @esp-auto/agent test:x3
-// 2. A recipe replay through RecipeRunWorkflow (started by its webhook) finishes on the sims with no agent run and no
-//    container instance, so no LLM calls.
+// 2. A recipe replay through RecipeRunWorkflow (started by its webhook) finishes on the sims with no agent run, so no
+//    LLM calls.
 // 3. A recipe whose checkpoint text the sim frames don't have ("About This iPhone"; the frames say "About") fails at
-//    `expect`, starts a repair run in the agent container, and the agent saves draft v2. Real API calls, costs cents.
+//    `expect`, starts a repair run on the local runner, and the agent saves draft v2. Needs the runner (dist/runner.mjs)
+//    connected to the deployed Worker; uses your claude plan.
 // The recipes are saved through /internal/recipes (the agent's save_recipe path); v1 is promoted and the webhook token set
 // directly in D1, standing in for the Access-protected UI calls.
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import type { RecipeDraft, SaveRecipeResponse, StoredRunEvent } from "@esp-auto/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { cloudDir, deployedOrigin, enabled, type Harness, internalJson, sha256, sqlStr, startHarness, token, waitFor } from "./e2eHarness.js";
+import { deployedOrigin, enabled, type Harness, internalJson, sha256, sqlStr, startHarness, token, waitFor } from "./e2eHarness.js";
 
-const exec = promisify(execFile);
-const AGENT_CONTAINER_APP = process.env.E2E_AGENT_CONTAINER_APP ?? "esp-auto-agentcontainer";
 const TERMINAL = ["succeeded", "failed", "cancelled"];
 
 // tap_text reads one frame, so a checkpoint waits for the screen first (the sim cycles its frames on every request).
@@ -30,15 +27,6 @@ interface RunRow { id: string; kind: string; status: string; summary: string | n
 
 let h: Harness | undefined;
 const recipes: Record<"good" | "stale", { id: string; hookToken: string }> = { good: { id: "", hookToken: "" }, stale: { id: "", hookToken: "" } };
-
-/** Agent container instances for this rig (AgentContainer is addressed by rigId, and an instance is named after it). */
-async function containerInstances(): Promise<{ name: string; state: string; location: string }[]> {
-  const { stdout: list } = await exec("pnpm", ["exec", "wrangler", "containers", "list", "--json"], { cwd: cloudDir });
-  const app = (JSON.parse(list) as { id: string; name: string }[]).find((a) => a.name === AGENT_CONTAINER_APP);
-  if (!app) throw new Error(`no container application ${AGENT_CONTAINER_APP}`);
-  const { stdout } = await exec("pnpm", ["exec", "wrangler", "containers", "instances", app.id, "--json"], { cwd: cloudDir });
-  return (JSON.parse(stdout) as { name: string; state: string; location: string }[]).filter((i) => i.name === h!.rigId);
-}
 
 async function saveAndPromote(draft: RecipeDraft): Promise<{ id: string; hookToken: string }> {
   const { recipeId } = await internalJson<SaveRecipeResponse>(h!.origin, h!.internalToken, "POST", "/internal/recipes", { runId: "x3_setup", draft });
@@ -90,24 +78,20 @@ describe.skipIf(!enabled || !deployedOrigin)("X3: recipe replay and repair again
     await h?.close();
   }, 120_000);
 
-  it("step 2: replays through RecipeRunWorkflow with no agent run and no container", async () => {
-    const before = await containerInstances();
+  it("step 2: replays through RecipeRunWorkflow with no agent run", async () => {
     const t0 = Date.now();
     const runId = await triggerHook(recipes.good);
     const row = await waitTerminal(runId, 120_000);
     const evs = await events(runId);
-    const after = await containerInstances();
     const others = await h!.query<RunRow>(`SELECT id, kind, status FROM runs WHERE rig_id = ${sqlStr(h!.rigId)} AND id != ${sqlStr(runId)}
       AND started_at >= ${t0}`);
     console.log(JSON.stringify({ step: 2, run: row, ms: Date.now() - t0, events: evs.map((e) => e.type === "recipe_step" ? `step ${e.index} ${e.ok}` : e.type),
-      commands: h!.bridge.executed.map((e) => e.cmd.op), containerInstancesBefore: before.length, containerInstancesAfter: after.length, otherRuns: others }, null, 1));
+      commands: h!.bridge.executed.map((e) => e.cmd.op), otherRuns: others }, null, 1));
 
     expect(row).toMatchObject({ kind: "recipe", status: "succeeded", recipe_id: recipes.good.id, recipe_version: 1 });
     expect(evs.filter((e) => e.type === "recipe_step" && e.ok)).toHaveLength(4);
     expect(evs.some((e) => e.type === "agent_text")).toBe(false);
     expect(others).toEqual([]); // no agent or repair run
-    expect(before).toEqual([]);
-    expect(after).toEqual([]); // the agent container was never started
   }, 180_000);
 
   it("step 3: a checkpoint the frames don't have fails at expect, starts a repair run, and the agent saves draft v2", async () => {
@@ -125,13 +109,12 @@ describe.skipIf(!enabled || !deployedOrigin)("X3: recipe replay and repair again
     const versions = await h!.query<{ version: number; status: string; created_by: string; body_json: string }>(
       `SELECT version, status, created_by, body_json FROM recipe_versions WHERE recipe_id = ${sqlStr(recipes.stale.id)} ORDER BY version`);
     const repairEvents = await events(repair!.id);
-    const placement = (await containerInstances()).map((i) => ({ location: i.location, state: i.state }));
-    console.log(JSON.stringify({ step: 3, failedRun: row, repairRun: repaired, ms: Date.now() - t0, containerPlacement: placement,
+    console.log(JSON.stringify({ step: 3, failedRun: row, repairRun: repaired, ms: Date.now() - t0,
       repairEvents: repairEvents.map((e) => e.type === "agent_text" ? `text: ${e.text.slice(0, 160)}` : e.type === "action" ? `action ${e.action.op} ${e.ok}` : e.type),
       versions: versions.map((v) => ({ version: v.version, status: v.status, created_by: v.created_by, steps: (JSON.parse(v.body_json) as RecipeDraft).steps })) }, null, 1));
 
     expect(repaired.recipe_version).toBe(1);
-    expect(repairEvents.some((e) => e.type === "agent_text")).toBe(true); // the agent ran (in the container)
+    expect(repairEvents.some((e) => e.type === "agent_text")).toBe(true); // the agent ran (on the local runner)
     const v2 = versions.find((v) => v.version === 2);
     expect(v2).toMatchObject({ status: "draft", created_by: "agent" });
     const v2Steps = (JSON.parse(v2!.body_json) as RecipeDraft).steps;

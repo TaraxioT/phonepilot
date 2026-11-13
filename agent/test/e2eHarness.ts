@@ -1,8 +1,8 @@
 // Shared setup for the opt-in end-to-end tests (A5, X3): a Worker, a throwaway rig, sim-bridge and sim-phone.
 //   local    (default)          wrangler dev on a temporary D1/R2/DO state
 //   deployed (E2E_ORIGIN=https://…)  the deployed Worker and its remote D1; INTERNAL_TOKEN must match the Worker secret
-// Secrets come from the environment or agent/.env.e2e (gitignored): ANTHROPIC_API_KEY, optional ANTHROPIC_WORKSPACE_ID,
-// and INTERNAL_TOKEN in deployed mode. Nothing here prints them.
+// The agent authenticates with this Mac's `claude auth login` (runner.ts sdkEnv; no API key). Secrets come from the
+// environment or agent/.env.e2e (gitignored): INTERNAL_TOKEN in deployed mode. Nothing here prints them.
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -46,7 +46,6 @@ export interface Harness {
 }
 
 export async function startHarness(opts: { label: string; frames?: string }): Promise<Harness> {
-  if (!process.env.ANTHROPIC_API_KEY) throw new Error("E2E needs ANTHROPIC_API_KEY (env or agent/.env.e2e)");
   const stamp = Date.now();
   const rigId = `rig_${opts.label}_${stamp}`;
   const bridgeToken = token();

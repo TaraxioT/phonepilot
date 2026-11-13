@@ -11,7 +11,6 @@ export default defineConfig({
           INTERNAL_TOKEN: "test-internal-token",
           ACCESS_TEAM_DOMAIN: "esp-auto-test.cloudflareaccess.com",
           ACCESS_AUD: "test-access-aud",
-          ANTHROPIC_API_KEY: "test-anthropic-key",
           TEST_MIGRATIONS: await readD1Migrations("./migrations"),
         },
       },

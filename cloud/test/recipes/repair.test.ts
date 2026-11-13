@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { introspectWorkflow } from "cloudflare:test";
-import { type Recipe, Recipe as RecipeSchema, RecipeDetail, type RecipeDraft, SaveRecipeResponse } from "@esp-auto/contracts";
+import { hubErrorCode, type Recipe, Recipe as RecipeSchema, RecipeDetail, type RecipeDraft, SaveRecipeResponse } from "@esp-auto/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getRun } from "../../src/db.js";
 import { hubFor } from "../../src/hub/client.js";
@@ -118,14 +118,16 @@ describe("repair handoff", () => {
     expect(d.versions[0]).toMatchObject({ version: 3, status: "draft", createdBy: "agent", recipe: { name: "Go home (repaired)" } });
   });
 
-  it("agent start failure marks the repair run failed and frees the rig", async () => {
+  it("agent start failure marks the repair run failed, frees the rig and rethrows the reason", async () => {
     const rig = await createRig("ios");
     const recipe = await savedRecipe(draft());
-    startAgentRun.mockRejectedValueOnce(new Error("container down"));
-    expect(await startRepairRun(env, rig.rigId, { recipe, failedIndex: 0, error: "expect_timeout", detail: "", params: {} })).toBeNull();
+    startAgentRun.mockRejectedValueOnce(new Error("runner_offline: no local agent runner is connected; start it on your Mac"));
+    const err = await startRepairRun(env, rig.rigId, { recipe, failedIndex: 0, error: "expect_timeout", detail: "", params: {} })
+      .catch((e: unknown) => e);
+    expect(hubErrorCode(err)).toBe("runner_offline");
     const { results } = await env.DB.prepare("SELECT status, summary FROM runs WHERE kind = 'repair' AND rig_id = ?").bind(rig.rigId).all();
     expect(results[0]).toMatchObject({ status: "failed" });
-    expect(String(results[0]!.summary)).toContain("container down");
+    expect(String(results[0]!.summary)).toContain("no local agent runner is connected");
     expect((await hubFor(env, rig.rigId).status()).activeRunId).toBeNull();
   });
 

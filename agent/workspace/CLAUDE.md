@@ -1,3 +1,3 @@
 # esp-auto agent workspace
 
-This directory is the Agent SDK `cwd` inside the container. Skills live in `.claude/skills/`.
+This directory is the Agent SDK `cwd` on the local runner. Skills live in `.claude/skills/`.

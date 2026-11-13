@@ -43,6 +43,8 @@ export interface HubClient {
 // Route table (paths are contract; handlers belong to lanes):
 //  WS   /ws/bridge?rig=ID   (Bearer bridgeToken)          → DeviceHub tag "bridge"
 //  WS   /ws/phone?rig=ID    (Bearer phoneToken)           → DeviceHub tag "phone"
+//  WS   /ws/runner          (Bearer INTERNAL_TOKEN)        → AgentRunner DO "default" (contracts/src/runner.ts)
+//  GET  /api/runner (Access) → RunnerStatus
 //  WS   /api/rigs/:rigId/ws (Access)                      → DeviceHub tag "ui"  (pushes RigStatus + StoredRunEvent)
 //  GET  /api/rigs · POST /api/rigs {name,platform} → {rigId,bridgeToken,phoneToken,phonePairingUri}
 //  POST /api/rigs/:rigId/{snapshot|command|stop|resume}

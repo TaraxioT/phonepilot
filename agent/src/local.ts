@@ -1,0 +1,78 @@
+// Local runner entry point (dist/runner.mjs). Runs the Agent SDK on this Mac under the user's own `claude auth login`
+// and takes start/cancel from the Worker over one outbound WebSocket (runnerClient.ts). Runs report through the
+// Worker's /internal/* HTTP routes. Config: see config.ts (env, ~/.config/esp-auto/runner.env, internal-token file).
+// No API key is ever used: sdkEnv() keeps ANTHROPIC_API_KEY & co. away from Claude Code, and a run whose apiKeySource
+// shows an API key is stopped (runner.ts).
+import { hostname } from "node:os";
+import type { RigStatus } from "@esp-auto/contracts";
+import { loadConfig } from "./config.js";
+import { HttpHubClient } from "./hubHttp.js";
+import { InternalApi } from "./internalApi.js";
+import { KeepAwake } from "./keepAwake.js";
+import { RunnerClient } from "./runnerClient.js";
+import { DEFAULT_WORKSPACE, RunStop, runAgent } from "./runner.js";
+import { RUNNER_VERSION } from "./version.js";
+
+const SHUTDOWN_WAIT_MS = 8000;
+
+const loaded = loadConfig({ defaultWorkspace: DEFAULT_WORKSPACE });
+if (!loaded.ok) {
+  console.error(`esp-auto runner: ${loaded.error}`);
+  process.exit(1);
+}
+const config = loaded.config;
+
+// The run code reads these from process.env; the env file may supply them.
+for (const k of ["AGENT_MODEL", "REQUIRE_APPROVALS"] as const) {
+  const v = config.env[k];
+  if (v !== undefined && process.env[k] === undefined) process.env[k] = v;
+}
+process.env.AGENT_WORKSPACE = config.workspace;
+
+if (config.apiKeyIgnored) {
+  console.warn("esp-auto runner: ANTHROPIC_API_KEY is set but ignored; runs use your `claude auth login` only.");
+}
+console.log(`${RUNNER_VERSION} on ${hostname()} · hub ${config.hubBaseUrl} · token from ${config.tokenSource}` +
+  ` · workspace ${config.workspace}${config.envFile ? ` · env file ${config.envFile}` : ""}`);
+
+const api = new InternalApi(config.hubBaseUrl, config.internalToken);
+const keepAwake = new KeepAwake({ log: (m) => console.log(m) });
+
+const client = new RunnerClient({
+  hubBaseUrl: config.hubBaseUrl,
+  token: config.internalToken,
+  version: RUNNER_VERSION,
+  host: hostname(),
+  onActiveChange: (n) => keepAwake.update(n),
+  startRun: async (input, signal) => {
+    const hub = new HttpHubClient(api, input.rigId, input.runId);
+    let status: RigStatus | undefined;
+    try {
+      status = await hub.status();
+    } catch (e) {
+      console.warn("run", input.runId, "rig status unavailable:", e instanceof Error ? e.message : e);
+    }
+    await runAgent(input, { hub, api, signal, ...(status ? { status } : {}), events: (ev) => api.postEvent(input.runId, ev) });
+  },
+});
+client.start();
+
+// Logout, restart or launchctl bootout sends SIGTERM; Ctrl-C sends SIGINT. End active runs as failed (with their done
+// events) instead of leaving them to time out. A second signal exits at once.
+let stopping = false;
+const shutdown = (sig: string) => {
+  if (stopping) {
+    console.log(`${sig} again: exiting now`);
+    process.exit(1);
+  }
+  stopping = true;
+  const n = client.activeRunIds.length;
+  console.log(`${sig}: stopping${n ? ` ${n} active run(s)` : ""}`);
+  void client.stopAll(new RunStop("shutdown"), SHUTDOWN_WAIT_MS).finally(() => {
+    client.stop();
+    keepAwake.release();
+    process.exit(0);
+  });
+};
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));

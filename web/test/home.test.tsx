@@ -125,3 +125,26 @@ describe("home: the task page", () => {
     expect(screen.getByRole("radio", { name: /iQOO 11/ })).toBeChecked();
   });
 });
+
+describe("home: agent runner", () => {
+  it("shows the runner online with its host", async () => {
+    mock(idleDb());
+    renderApp("/");
+    expect(await screen.findByText("Agent runner: online on Mac")).toHaveAttribute("data-state", "online");
+  });
+
+  it("explains an offline runner, and shows the clear error when a start is refused", async () => {
+    const db = idleDb();
+    db.runner = { online: false, activeRunIds: [] };
+    mock(db);
+    const { user } = renderApp("/");
+    const note = await screen.findByLabelText("Agent runner");
+    expect(note).toHaveTextContent("Agent runner: offline. Start it on your Mac to run the agent. Recipe replays still work.");
+
+    await user.type(screen.getByLabelText("What should your phone do?"), "Set an alarm for 7:00");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("runner_offline");
+    expect(alert).toHaveTextContent("Start it on your Mac to run the agent.");
+  });
+});

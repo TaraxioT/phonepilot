@@ -7,7 +7,7 @@ import { handleApp } from "./routes/app.js";
 import { handleInternal } from "./routes/internal.js";
 import { handleWs } from "./routes/ws.js";
 
-export { AgentContainer } from "./agent/AgentContainer.js";
+export { AgentRunner } from "./agent/AgentRunner.js";
 export { DeviceHub } from "./hub/DeviceHub.js";
 export { RecipeRunWorkflow } from "./recipes/RecipeRunWorkflow.js";
 export type { Env } from "./env.js";

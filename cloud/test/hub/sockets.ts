@@ -16,8 +16,12 @@ export interface TestSocket {
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export async function openSocket(path: string, headers: Record<string, string>): Promise<TestSocket> {
-  const res = await exports.default.fetch(`${BASE}${path}`, { headers: { Upgrade: "websocket", ...headers } });
-  if (res.status !== 101 || !res.webSocket) throw new Error(`upgrade ${path} → ${res.status} ${await res.text()}`);
+  return socketFrom(await exports.default.fetch(`${BASE}${path}`, { headers: { Upgrade: "websocket", ...headers } }), path);
+}
+
+/** Wraps the client end of a 101 upgrade response (from the Worker or straight from a DO stub). */
+export async function socketFrom(res: Response, what = "socket"): Promise<TestSocket> {
+  if (res.status !== 101 || !res.webSocket) throw new Error(`upgrade ${what} → ${res.status} ${await res.text()}`);
   const ws = res.webSocket;
   ws.accept();
   const messages: unknown[] = [];

@@ -65,7 +65,11 @@ export async function startRecipeRun(env: Env, i: { rigId: string; recipeId: str
   return { runId };
 }
 
-/** Creates a queued repair run and hands it to the agent. Null when the rig is busy or the agent could not start. */
+/**
+ * Creates a queued repair run and hands it to the local agent runner. Null when the rig is busy. When the runner could
+ * not start it (offline, busy, no answer) the repair run is marked failed, the rig freed, and the error rethrown so the
+ * recipe run can say why.
+ */
 export async function startRepairRun(env: Env, rigId: string, req: RepairRequest): Promise<string | null> {
   const { recipe, failedIndex, error, params } = req;
   const prompt = buildRepairPrompt(recipe, failedIndex, error, params);
@@ -82,7 +86,7 @@ export async function startRepairRun(env: Env, rigId: string, req: RepairRequest
     await setRunStatus(env.DB, runId, "failed", summary);
     await hub.appendRunEvent(runId, { type: "done", outcome: "failed", summary }).catch(() => undefined);
     await hub.releaseRun(runId);
-    return null;
+    throw e;
   }
   return runId;
 }

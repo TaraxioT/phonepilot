@@ -330,7 +330,7 @@ export class DeviceHub extends DurableObject<Env> {
 
   /**
    * Makes `runId` the active run. False when another run is active. A held run that has already ended in D1 (its
-   * container died, or a release was lost) does not block the rig; one with no row yet is still starting and does.
+   * runner went away, or a release was lost) does not block the rig; one with no row yet is still starting and does.
    */
   async claimRun(runId: string): Promise<boolean> {
     const held = this.state().activeRunId;

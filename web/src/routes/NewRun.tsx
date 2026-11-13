@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useRigs, useStartRun } from "../api";
 import { ErrorNote } from "../components/ErrorNote";
+import { RunnerStatus } from "../components/RunnerStatus";
 import { PhaseTag } from "../components/StatusBadge";
 
 /** Prompt box that starts an agent run and goes to its timeline. With `rigId` the rig is fixed. */
@@ -35,6 +36,7 @@ export function NewRunForm({ rigId: fixedRig }: { rigId?: string }) {
         <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} maxLength={4000} required
           placeholder="e.g. Set an alarm for 7:00 tomorrow" />
       </label>
+      <RunnerStatus />
       <ErrorNote error={start.error} action="Sending the task" />
       <div className="row">
         <button type="submit" className="btn" disabled={start.isPending || !rigId || !prompt.trim()}>

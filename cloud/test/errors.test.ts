@@ -7,7 +7,7 @@ const ctx = {} as ExecutionContext;
 const req = new Request("https://esp-auto.test/internal/rigs/r1/status");
 
 describe("error contract", () => {
-  it("HUB_BASE_URL is configured for the agent container", () => {
+  it("HUB_BASE_URL is configured for the local agent runner", () => {
     expect(new URL(env.HUB_BASE_URL).protocol).toBe("https:");
   });
 

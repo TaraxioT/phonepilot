@@ -15,6 +15,7 @@ import {
   type RunEvent,
   RunDetail,
   RunListResponse,
+  RunnerStatus,
   RunRecipeRequest,
   SaveRecipeResponse,
   ScheduleRequest,
@@ -136,6 +137,9 @@ export function createHandlers(db: MockDb = createMockDb(), opts: HandlerOptions
       return json(RigStatus, r.status);
     }),
 
+    // ── Runner ──
+    http.get("/api/runner", () => json(RunnerStatus, db.runner)),
+
     // ── Runs ──
     http.get("/api/runs", ({ request }) => {
       const rigId = new URL(request.url).searchParams.get("rigId");
@@ -152,6 +156,7 @@ export function createHandlers(db: MockDb = createMockDb(), opts: HandlerOptions
       if (b instanceof Response) return b;
       const r = rig(b.rigId);
       if (!r) return fail("not_found", "rig");
+      if (!db.runner.online) return fail("runner_offline", "no local agent runner is connected; start it on your Mac");
       if (r.status.paused) return fail("paused", "rig is paused; resume it first");
       if (r.status.activeRunId) return fail("busy", `run ${r.status.activeRunId} is active`);
       const runId = nextId(db, "run");

@@ -2,7 +2,8 @@ import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { RunEvent, StartAgentRun } from "@esp-auto/contracts";
 import { FakeHub } from "@esp-auto/core/testing";
 import { describe, expect, it } from "vitest";
-import { agentModel, approvalsEnabled, placementNote, type QueryFn, RunStop, runAgent, sdkEnv } from "../src/runner.js";
+import { agentModel, approvalsEnabled, DEFAULT_WORKSPACE, placementNote, type QueryFn, RunStop, runAgent, sdkEnv, usesClaudeLogin,
+  workspaceDir } from "../src/runner.js";
 import { RunState } from "../src/tools/state.js";
 
 const input: StartAgentRun = { runId: "run_01", rigId: "rig_01", kind: "agent", prompt: "Open Settings", platform: "ios" };
@@ -52,7 +53,8 @@ describe("runAgent", () => {
     expect(Object.keys(o.mcpServers ?? {})).toEqual(["phone"]);
     expect(o.allowedTools).toEqual(["mcp__phone__*"]);
     expect(o.skills).toBe("all");
-    expect(o.cwd).toBe("/home/node/workspace");
+    expect(o.cwd).toBe(workspaceDir());
+    expect(o.env).not.toHaveProperty("ANTHROPIC_API_KEY");
     expect(o.settingSources).toEqual(["project"]);
     expect(o.maxTurns).toBe(60);
     expect(o.abortController).toBeInstanceOf(AbortController);
@@ -130,7 +132,7 @@ describe("runAgent", () => {
     expect(out).toMatchObject({ outcome: "failed", summary: "phone_offline: the phone did not reconnect within 44 s" });
   });
 
-  it("a container shutdown ends the run as failed with a clear summary, not cancelled", async () => {
+  it("a runner shutdown ends the run as failed with a clear summary, not cancelled", async () => {
     const { q } = fakeQuery(async function* (opts) {
       yield assistant("working");
       await new Promise<void>((_, reject) => opts.abortController!.signal.addEventListener("abort", () => reject(new Error("aborted"))));
@@ -142,7 +144,7 @@ describe("runAgent", () => {
     ctl.abort(new RunStop("shutdown"));
     const out = await p;
     expect(out.outcome).toBe("failed");
-    expect(out.summary).toContain("agent container was stopped");
+    expect(out.summary).toContain("local runner was stopped");
     expect(events.at(-1)).toMatchObject({ type: "done", outcome: "failed" });
   });
 
@@ -231,21 +233,46 @@ describe("runAgent", () => {
     expect(o.systemPrompt).toContain("request_approval");
   });
 
-  it("sdkEnv passes only what the Claude Code subprocess needs, never host auth or the internal token", () => {
-    const env = sdkEnv({ PATH: "/bin", HOME: "/home/node", ANTHROPIC_API_KEY: "sk-1", INTERNAL_TOKEN: "secret", HUB_BASE_URL: "https://h",
-      ANTHROPIC_BASE_URL: "http://proxy", ANTHROPIC_AUTH_TOKEN: "x", CLAUDE_CODE_OAUTH_TOKEN: "y", CLAUDECODE: "1", TMPDIR: "/tmp" });
-    expect(env).toEqual({ PATH: "/bin", HOME: "/home/node", TMPDIR: "/tmp", ANTHROPIC_API_KEY: "sk-1", CLAUDE_AGENT_SDK_CLIENT_APP: "esp-auto-agent/0.1.0" });
+  it("sdkEnv passes what Claude Code needs to find the user's login, never API keys, tokens, base URLs or the internal token", () => {
+    const env = sdkEnv({ PATH: "/bin", HOME: "/Users/me", USER: "me", LOGNAME: "me", SHELL: "/bin/zsh", TMPDIR: "/tmp", LANG: "en_GB.UTF-8",
+      LC_ALL: "C", TZ: "Europe/London", ANTHROPIC_API_KEY: "sk-1", ANTHROPIC_WORKSPACE_ID: "wrkspc_1", INTERNAL_TOKEN: "secret",
+      HUB_BASE_URL: "https://h", ANTHROPIC_BASE_URL: "http://proxy", ANTHROPIC_AUTH_TOKEN: "x", CLAUDE_CODE_OAUTH_TOKEN: "y",
+      ANTHROPIC_CUSTOM_HEADERS: "h: v", CLAUDECODE: "1" });
+    expect(env).toEqual({ PATH: "/bin", HOME: "/Users/me", USER: "me", LOGNAME: "me", SHELL: "/bin/zsh", TMPDIR: "/tmp", LANG: "en_GB.UTF-8",
+      LC_ALL: "C", TZ: "Europe/London", CLAUDE_AGENT_SDK_CLIENT_APP: "esp-auto-runner/0.2.0" });
   });
 
-  it("a network/region block adds where the container runs and where its traffic leaves", async () => {
+  it("sdkEnv fills USER (the Keychain lookup needs it) when the service environment lacks it", () => {
+    const env = sdkEnv({ PATH: "/bin", HOME: "/Users/me" });
+    expect(env.USER).toBeTruthy();
+    for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "INTERNAL_TOKEN"]) {
+      expect(env).not.toHaveProperty(k);
+    }
+  });
+
+  it("the default workspace is this checkout's agent/workspace; AGENT_WORKSPACE overrides it", () => {
+    expect(DEFAULT_WORKSPACE.replace(/\\/g, "/")).toMatch(/\/agent\/workspace$/);
+    const before = process.env.AGENT_WORKSPACE;
+    try {
+      delete process.env.AGENT_WORKSPACE;
+      expect(workspaceDir()).toBe(DEFAULT_WORKSPACE);
+      process.env.AGENT_WORKSPACE = "/tmp/ws";
+      expect(workspaceDir()).toBe("/tmp/ws");
+    } finally {
+      if (before === undefined) delete process.env.AGENT_WORKSPACE;
+      else process.env.AGENT_WORKSPACE = before;
+    }
+  });
+
+  it("a network/region block adds where the runner's traffic leaves", async () => {
     const blocked = "API Error: Request blocked before it reached Anthropic's API (HTTP 403) · the network this request came from isn't allowed";
     const { q } = fakeQuery(async function* () {
       throw new Error(blocked);
     });
     const { events, sink } = collect();
     const out = await runAgent(input, { hub: new FakeHub(), events: sink, signal: new AbortController().signal, queryImpl: q,
-      placement: async () => "container lhr01 WEUR GB, egress colo=LHR loc=GB" });
-    expect(out.summary).toBe(`${blocked} [container lhr01 WEUR GB, egress colo=LHR loc=GB]`);
+      placement: async () => "runner egress colo=LHR loc=GB" });
+    expect(out.summary).toBe(`${blocked} [runner egress colo=LHR loc=GB]`);
     expect(events.at(-1)).toMatchObject({ type: "done", outcome: "failed", summary: out.summary });
   });
 
@@ -260,12 +287,11 @@ describe("runAgent", () => {
     expect(asked).toBe(false);
   });
 
-  it("placementNote reads Cloudflare's container variables and the egress trace", async () => {
+  it("placementNote reads the egress colo and country from the Cloudflare trace", async () => {
     const fetchImpl = (async () => new Response("fl=1\nh=cloudflare.com\nip=203.0.113.9\ncolo=LHR\nloc=GB\nwarp=off\n")) as typeof fetch;
-    expect(await placementNote({ CLOUDFLARE_LOCATION: "lhr01", CLOUDFLARE_REGION: "WEUR", CLOUDFLARE_COUNTRY_A2: "GB" }, fetchImpl))
-      .toBe("container lhr01 WEUR GB, egress colo=LHR loc=GB");
+    expect(await placementNote(fetchImpl)).toBe("runner egress colo=LHR loc=GB");
     const down = (async () => { throw new Error("offline"); }) as typeof fetch;
-    expect(await placementNote({}, down)).toBe("container unknown, egress unknown");
+    expect(await placementNote(down)).toBe("runner egress unknown");
   });
 
   it("the model defaults to Sonnet 5.5 and AGENT_MODEL overrides it", () => {
@@ -289,10 +315,54 @@ describe("runAgent", () => {
     expect(seen[0]!.options.model).toBe("claude-opus-5-5");
   });
 
-  it("sdkEnv turns ANTHROPIC_WORKSPACE_ID into the anthropic-workspace-id header for keys not scoped to a workspace", () => {
-    const env = sdkEnv({ ANTHROPIC_API_KEY: "sk-1", ANTHROPIC_WORKSPACE_ID: "wrkspc_01abc" });
-    expect(env.ANTHROPIC_CUSTOM_HEADERS).toBe("anthropic-workspace-id: wrkspc_01abc");
-    expect(env).not.toHaveProperty("ANTHROPIC_WORKSPACE_ID");
-    expect(sdkEnv({ ANTHROPIC_API_KEY: "sk-1", ANTHROPIC_WORKSPACE_ID: "  " })).not.toHaveProperty("ANTHROPIC_CUSTOM_HEADERS");
+  it("usesClaudeLogin accepts only the claude.ai login sources ('none', legacy 'oauth')", () => {
+    for (const ok of ["none", "oauth"]) expect(usesClaudeLogin(ok)).toBe(true);
+    for (const key of ["ANTHROPIC_API_KEY", "apiKeyHelper", "/login managed key", "user", "project", "org", "temporary", "something-new", undefined]) {
+      expect(usesClaudeLogin(key)).toBe(false);
+    }
   });
+
+  const init = (apiKeySource: string) =>
+    ({ type: "system", subtype: "init", session_id: "s1", model: "m", apiKeySource, tools: [] }) as unknown as SDKMessage;
+
+  it("a run whose init shows an API key is stopped as failed with a clear summary, before any work", async () => {
+    let afterInit = false;
+    const { q, seen } = fakeQuery(async function* () {
+      yield init("ANTHROPIC_API_KEY");
+      afterInit = true;
+      yield assistant("working");
+      yield result("success");
+    });
+    const { events, sink } = collect();
+    const out = await runAgent(input, { hub: new FakeHub(), events: sink, signal: new AbortController().signal, queryImpl: q });
+    expect(out.outcome).toBe("failed");
+    expect(out.summary).toContain("using an API key (ANTHROPIC_API_KEY), not your claude login");
+    expect(out.summary).toContain("Unset ANTHROPIC_API_KEY");
+    expect(afterInit).toBe(false);
+    expect(seen[0]!.options.abortController!.signal.aborted).toBe(true);
+    expect(events.filter((e) => e.type === "agent_text")).toEqual([]);
+    expect(events.at(-1)).toMatchObject({ type: "done", outcome: "failed" });
+  });
+
+  it("apiKeyHelper and a Console /login key are API keys too", async () => {
+    for (const source of ["apiKeyHelper", "/login managed key"]) {
+      const { q } = fakeQuery(async function* () {
+        yield init(source);
+        yield result("success");
+      });
+      const out = await runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q });
+      expect(out).toMatchObject({ outcome: "failed" });
+      expect(out.summary).toContain(`(${source})`);
+    }
+  });
+
+  it("the claude.ai login (apiKeySource 'none') runs normally", async () => {
+    const { q } = fakeQuery(async function* () {
+      yield init("none");
+      yield result("success", "ok");
+    });
+    const out = await runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q });
+    expect(out).toMatchObject({ outcome: "succeeded", summary: "ok" });
+  });
+
 });

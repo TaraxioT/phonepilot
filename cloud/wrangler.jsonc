@@ -8,27 +8,17 @@
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
   "vars": { "HUB_BASE_URL": "https://esp-auto.mathew.workers.dev" },
-  // Unit tests and plain `wrangler dev` don't need Docker. Lane A: `wrangler dev --enable-containers` to run the image.
-  "dev": { "enable_containers": false },
   "durable_objects": {
     "bindings": [
       { "name": "DEVICE_HUB", "class_name": "DeviceHub" },
-      { "name": "AGENT", "class_name": "AgentContainer" }
+      // The local agent runner's WebSocket end (contracts/src/runner.ts); one instance, RUNNER_DO_NAME.
+      { "name": "AGENT_RUNNER", "class_name": "AgentRunner" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DeviceHub", "AgentContainer"] }],
-  "containers": [
-    {
-      "class_name": "AgentContainer",
-      "image": "../agent/Dockerfile",
-      // Repo root, so the agent image can `pnpm deploy` with contracts/ and packages/core (see /.dockerignore).
-      "image_build_context": "..",
-      // Smallest predefined type with >= 2 GiB memory: standard-1 = 1/2 vCPU, 4 GiB, 8 GB disk.
-      "instance_type": "standard-1",
-      "max_instances": 3,
-      // The Anthropic API rejects unsupported regions (X3 landed in hkg08 → 403). APAC includes HKG; EEUR may include unsupported countries.
-      "constraints": { "regions": ["ENAM", "WNAM", "WEUR"] }
-    }
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["DeviceHub", "AgentContainer"] },
+    // The agent moved from a Cloudflare Container to a local runner on the user's Mac.
+    { "tag": "v2", "new_sqlite_classes": ["AgentRunner"], "deleted_classes": ["AgentContainer"] }
   ],
   "workflows": [{ "name": "recipe-run", "binding": "RECIPE_RUN", "class_name": "RecipeRunWorkflow" }],
   "d1_databases": [{ "binding": "DB", "database_name": "esp-auto", "database_id": "8da1a038-5608-43ee-9053-5fea50b35442", "migrations_dir": "migrations" }],
@@ -40,5 +30,6 @@
     "run_worker_first": ["/api/*", "/app/*", "/internal/*", "/ws/*", "/hooks/*"]
   },
   "triggers": { "crons": ["* * * * *"] }
-  // Secrets (wrangler secret put): ANTHROPIC_API_KEY, INTERNAL_TOKEN, ACCESS_TEAM_DOMAIN, ACCESS_AUD
+  // Secrets (wrangler secret put): INTERNAL_TOKEN, ACCESS_TEAM_DOMAIN, ACCESS_AUD. No Claude credential lives here: the agent
+  // runs on the user's Mac under their own `claude` login (contracts/src/runner.ts).
 }

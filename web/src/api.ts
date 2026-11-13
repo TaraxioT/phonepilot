@@ -10,6 +10,7 @@ import {
   RecipeListResponse,
   RecipeSummary,
   RigListResponse,
+  RunnerStatus,
   RigStatus,
   Run,
   RunDetail,
@@ -91,6 +92,7 @@ export const api = {
   stop: (rigId: string) => request(RigStatus, "POST", `/api/rigs/${seg(rigId)}/stop`),
   resume: (rigId: string) => request(RigStatus, "POST", `/api/rigs/${seg(rigId)}/resume`),
   command: (rigId: string, body: z.input<typeof CommandInput>) => request(DeviceAck, "POST", `/api/rigs/${seg(rigId)}/command`, CommandInput.parse(body)),
+  runner: () => request(RunnerStatus, "GET", "/api/runner"),
   runs: (rigId?: string) => request(RunListResponse, "GET", rigId ? `/api/runs?rigId=${seg(rigId)}` : "/api/runs"),
   run: (runId: string) => request(RunDetail, "GET", `/api/runs/${seg(runId)}`),
   startRun: (body: StartRunRequest) => request(StartRunResponse, "POST", "/api/runs", StartRunRequest.parse(body)),
@@ -106,6 +108,7 @@ export const api = {
 
 export const keys = {
   rigs: ["rigs"] as const,
+  runner: ["runner"] as const,
   runs: (rigId?: string) => ["runs", rigId ?? "all"] as const,
   run: (runId: string) => ["run", runId] as const,
   recipes: ["recipes"] as const,
@@ -114,6 +117,8 @@ export const keys = {
 
 // ── Queries ───────────────────────────────────────────────────────────────────────────────────────────────────────
 export const useRigs = () => useQuery({ queryKey: keys.rigs, queryFn: api.rigs });
+/** Whether the local agent runner is connected. Polled, since it comes and goes with the user's Mac. */
+export const useRunner = () => useQuery({ queryKey: keys.runner, queryFn: api.runner, refetchInterval: 15_000 });
 export const useRuns = (rigId?: string) => useQuery({ queryKey: keys.runs(rigId), queryFn: () => api.runs(rigId) });
 export const useRun = (runId: string) => useQuery({ queryKey: keys.run(runId), queryFn: () => api.run(runId) });
 export const useRecipes = () => useQuery({ queryKey: keys.recipes, queryFn: api.recipes });

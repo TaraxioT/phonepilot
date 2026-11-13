@@ -7,6 +7,7 @@ import {
   Rig,
   RigStatus,
   Run,
+  type RunnerStatus,
   RunEvent,
   StoredRunEvent,
 } from "@esp-auto/contracts";
@@ -30,6 +31,7 @@ export type MockDb = {
   runs: Run[];
   events: Map<string, StoredRunEvent[]>;
   recipes: RecipeDetail[];
+  runner: RunnerStatus;
   seq: number;
   now: () => number;
 };
@@ -59,7 +61,7 @@ export function newRigStatus(rigId: string, platform: Platform, online: boolean)
 
 export function createMockDb(now: () => number = () => Date.now()): MockDb {
   const t = now();
-  const db: MockDb = { rigs: [], runs: [], events: new Map(), recipes: [], seq: 0, now };
+  const db: MockDb = { rigs: [], runs: [], events: new Map(), recipes: [], runner: { online: true, host: "Mac", version: "esp-auto-runner/0.2.0", connectedAt: t - 600_000, lastSeenAt: t - 5_000, activeRunIds: [] }, seq: 0, now };
 
   const [android] = rigList.rigs.map((r) => ({ ...Rig.parse(r), status: RigStatus.parse(r.status) }));
   // Fixture timestamps are fixed; make "last seen" read as live.

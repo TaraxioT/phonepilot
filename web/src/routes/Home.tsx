@@ -5,6 +5,7 @@ import { usePutRigStatus, useRigs, useRuns, useStartRun } from "../api";
 import { ErrorNote } from "../components/ErrorNote";
 import { LiveRun } from "../components/LiveRun";
 import { RigDock } from "../components/RigDock";
+import { RunnerStatus } from "../components/RunnerStatus";
 import { Led, PHASE_LABEL, rigPhase } from "../components/StatusBadge";
 import { useRigSocket, useRigSocketEffects } from "../ws";
 
@@ -139,6 +140,7 @@ export function Home() {
         {why ? <p className="ask-note warn-text">{why}</p>
           : offline ? <p className="ask-note warn-text">{rig.name} is offline. Open the PhoneBridge app on it and check the board is powered.</p>
           : null}
+        <RunnerStatus />
         <ErrorNote error={start.error} action="Sending the task" />
       </form>
 

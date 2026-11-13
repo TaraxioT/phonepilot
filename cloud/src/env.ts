@@ -1,21 +1,19 @@
 // Owned by the Lead lane. Bindings declared in wrangler.jsonc.
 import { HUB_ERROR_STATUS, hubErrorCode } from "@esp-auto/contracts";
-import type { AgentContainer } from "./agent/AgentContainer.js";
+import type { AgentRunner } from "./agent/AgentRunner.js";
 import type { DeviceHub } from "./hub/DeviceHub.js";
 
 export interface Env {
   DEVICE_HUB: DurableObjectNamespace<DeviceHub>;
-  AGENT: DurableObjectNamespace<AgentContainer>;
+  /** The local agent runner's end of its WebSocket (one instance, RUNNER_DO_NAME). */
+  AGENT_RUNNER: DurableObjectNamespace<AgentRunner>;
   RECIPE_RUN: Workflow;
   DB: D1Database;
   FRAMES: R2Bucket;
   ASSETS: Fetcher;
-  /** Public origin of this Worker; the agent container calls /internal/* here. */
+  /** Public origin of this Worker; the local agent runner calls /internal/* here. */
   HUB_BASE_URL: string;
   // Secrets
-  ANTHROPIC_API_KEY: string;
-  /** Optional: needed when ANTHROPIC_API_KEY is not scoped to a workspace (sent as anthropic-workspace-id). */
-  ANTHROPIC_WORKSPACE_ID?: string;
   INTERNAL_TOKEN: string;
   ACCESS_TEAM_DOMAIN: string;
   ACCESS_AUD: string;

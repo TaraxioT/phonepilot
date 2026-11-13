@@ -1,7 +1,7 @@
 // Lane R. Replays a recipe without LLM calls; starts a repair run when a checkpoint fails.
 import {
   type ActionError, APPROVAL_TTL_MS, type ApprovalState, type Frame, type FrameMeta, type HubClient, type PointerMode, type Recipe,
-  type RigStatus, type RunEvent, type RunStatus,
+  type RigStatus, type RunEvent, type RunStatus, hubErrorCode,
 } from "@esp-auto/contracts";
 import { performAction } from "@esp-auto/core";
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
@@ -41,7 +41,7 @@ export interface RecipeRunDeps {
   waitApproval(approvalId: string, waitMs: number): Promise<ApprovalState>;
   /** Frees the rig if this run still holds it (DeviceHub.releaseRun). */
   releaseRun(): Promise<void>;
-  /** Starts the repair agent run; returns its runId, or null when it could not start. */
+  /** Starts the repair agent run; returns its runId, or null when the rig is busy. Throws when the agent could not start. */
   startRepair(req: RepairRequest): Promise<string | null>;
   sleep(ms: number): Promise<void>;
 }
@@ -72,6 +72,12 @@ const meta = (f: Frame): FrameMeta => {
 /** performAction only reads w/h of lastFrame; step results can't carry the JPEG. */
 const asFrame = (m: FrameMeta): Frame => ({ ...m, jpeg: new Uint8Array() });
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Why a repair run did not start, for the recipe run summary. */
+function repairStartProblem(e: unknown): string {
+  if (hubErrorCode(e) === "runner_offline") return "the local agent runner is offline; start it on your Mac";
+  return errText(e).slice(0, 200);
+}
 
 /**
  * Terminal bookkeeping: D1 status first (source of truth), then the done event (best-effort, so a dead event path can't
@@ -164,17 +170,18 @@ export async function runRecipe(p: RecipeRunParams, deps: RecipeRunDeps, step: S
 
     if (failure && REPAIRABLE.includes(failure.error)) {
       const f = failure;
-      const repairRunId = await step.do("repair", NO_RETRY, async () => {
+      const repair = await step.do("repair", NO_RETRY, async (): Promise<{ runId: string | null; why?: string }> => {
         try {
-          return await deps.startRepair({ recipe: rec, failedIndex: f.index, error: f.error, detail: f.detail, params: p.params });
+          return { runId: await deps.startRepair({ recipe: rec, failedIndex: f.index, error: f.error, detail: f.detail, params: p.params }) };
         } catch (e) {
           console.error("repair start failed", e);
-          return null;
+          return { runId: null, why: repairStartProblem(e) };
         }
       });
+      const repairRunId = repair?.runId ?? null;
       return repairRunId
         ? { outcome, summary: `${summary}; repair run ${repairRunId} started`, repairRunId }
-        : { outcome, summary: `${summary}; repair run could not start` };
+        : { outcome, summary: `${summary}; repair run could not start${repair?.why ? ` (${repair.why})` : ""}` };
     }
     return { outcome, summary };
   } catch (e) {

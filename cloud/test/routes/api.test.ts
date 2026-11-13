@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { CmdEnvelope, DeviceAck, RigListResponse, RigStatus, RunDetail, SnapshotResponse, StartRunResponse } from "@esp-auto/contracts";
+import { ApiError, CmdEnvelope, DeviceAck, RigListResponse, RigStatus, RUNNER_DO_NAME, RunDetail, SnapshotResponse, StartRunResponse } from "@esp-auto/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { insertRun, newRunId } from "../../src/db.js";
 import { hubFor } from "../../src/hub/client.js";
@@ -51,13 +51,28 @@ describe("public API: runs", () => {
 
   it("POST /api/runs: startAgentRun failing marks the run failed and frees the rig", async () => {
     const rig = await createRig();
-    startAgentRun.mockRejectedValueOnce(new Error("container down"));
+    startAgentRun.mockRejectedValueOnce(new Error("runner exploded"));
     const res = await startRun(rig.rigId);
     expect(res.status).toBe(500);
     expect((await hubFor(env, rig.rigId).status()).activeRunId).toBeNull();
     const { runs } = await (await api(`/api/runs?rigId=${rig.rigId}`)).json<{ runs: { status: string; summary: string }[] }>();
     expect(runs[0]).toMatchObject({ status: "failed" });
-    expect(runs[0]!.summary).toContain("container down");
+    expect(runs[0]!.summary).toContain("runner exploded");
+  });
+
+  it("POST /api/runs with no local runner → 503 runner_offline, run failed with the reason, rig freed", async () => {
+    const rig = await createRig();
+    // What arrives over RPC from AgentRunner.startRun: only the message, "<code>: <detail>".
+    startAgentRun.mockRejectedValueOnce(new Error("runner_offline: no local agent runner is connected; start it on your Mac"));
+    const res = await startRun(rig.rigId);
+    expect(res.status).toBe(503);
+    const err = ApiError.parse(await res.json());
+    expect(err.error).toBe("runner_offline");
+    expect(err.detail).toContain("start it on your Mac");
+    expect((await hubFor(env, rig.rigId).status()).activeRunId).toBeNull();
+    const { runs } = await (await api(`/api/runs?rigId=${rig.rigId}`)).json<{ runs: { status: string; summary: string }[] }>();
+    expect(runs[0]).toMatchObject({ status: "failed" });
+    expect(runs[0]!.summary).toContain("no local agent runner is connected");
   });
 
   it("POST /api/runs: unknown rig → 404, bad body → 400", async () => {
@@ -110,7 +125,7 @@ describe("public API: rig control", () => {
   it("POST /api/rigs/:id/stop frees the rig even when cancelling the execution fails", async () => {
     const rig = await createRig();
     const { runId } = StartRunResponse.parse(await (await startRun(rig.rigId)).json());
-    cancelRunExecution.mockRejectedValueOnce(new Error("container unreachable"));
+    cancelRunExecution.mockRejectedValueOnce(new Error("runner unreachable"));
     const res = await post(`/api/rigs/${rig.rigId}/stop`);
     expect(res.status).toBe(200);
     expect(RigStatus.parse(await res.json()).activeRunId).toBeNull();
@@ -174,10 +189,10 @@ describe("public API: rig control", () => {
 });
 
 describe("cancelRunExecution", () => {
-  it("swallows failures from the container or workflow", async () => {
+  it("swallows failures from the runner or workflow", async () => {
     const real = realCancel;
     const fakeEnv = {
-      AGENT: { getByName: () => ({ fetch: async () => { throw new Error("no container"); } }) },
+      AGENT_RUNNER: { getByName: () => ({ cancelRun: async () => { throw new Error("runner_offline: no runner"); } }) },
       RECIPE_RUN: { get: async () => { throw new Error("instance.not_found"); } },
     } as unknown as typeof env;
     const run = { id: "r", rigId: "g", kind: "agent", status: "running", prompt: null, recipeId: null, recipeVersion: null, summary: null,
@@ -186,17 +201,17 @@ describe("cancelRunExecution", () => {
     await expect(real(fakeEnv, { ...run, kind: "recipe" })).resolves.toBeUndefined();
   });
 
-  it("cancels agent runs in the rig's container and recipe runs in the workflow", async () => {
+  it("cancels agent runs on the local runner and recipe runs in the workflow", async () => {
     const real = realCancel;
     const calls: string[] = [];
     const fakeEnv = {
-      AGENT: { getByName: (n: string) => ({ cancelRun: async (runId: string) => { calls.push(`${n} cancelRun ${runId}`); } }) },
+      AGENT_RUNNER: { getByName: (n: string) => ({ cancelRun: async (runId: string) => { calls.push(`${n} cancelRun ${runId}`); } }) },
       RECIPE_RUN: { get: async (id: string) => ({ terminate: async () => { calls.push(`terminate ${id}`); } }) },
     } as unknown as typeof env;
     const run = { id: "run1", rigId: "rig1", kind: "agent", status: "running", prompt: null, recipeId: null, recipeVersion: null, summary: null,
       startedAt: 0, endedAt: null } as const;
     await real(fakeEnv, run);
     await real(fakeEnv, { ...run, id: "run2", kind: "recipe" });
-    expect(calls).toEqual(["rig1 cancelRun run1", "terminate run2"]);
+    expect(calls).toEqual([`${RUNNER_DO_NAME} cancelRun run1`, "terminate run2"]);
   });
 });

@@ -1,6 +1,6 @@
-// Lane A. The Worker-side guarantee that an agent run never stays "running" forever: the rig's AgentContainer DO tracks
-// the run it started and checks it every minute (a scheduled task, so it survives DO restarts and deploys).
-import { APPROVAL_TTL_MS, type Run } from "@esp-auto/contracts";
+// Lane A. The Worker-side guarantee that an agent run never stays "running" forever: the AgentRunner DO tracks every
+// run the local runner accepted and checks them every minute (a DO alarm, so it survives DO restarts and deploys).
+import { APPROVAL_TTL_MS, RUNNER_STALE_MS, type Run } from "@esp-auto/contracts";
 import { isTerminal, setRunStatus } from "../db.js";
 import type { Env } from "../env.js";
 import { hubFor } from "../hub/client.js";
@@ -13,18 +13,23 @@ export const STALL_MS = 10 * 60_000;
 /** An approval wait posts no events; allow the approval TTL plus slack. */
 export const APPROVAL_STALL_MS = APPROVAL_TTL_MS + 5 * 60_000;
 
-/** What the DO can see of its container. `runIds` is null when healthz could not be read. */
-export interface ContainerView { running: boolean; runIds: string[] | null }
+/**
+ * What the DO can see of the local runner. `lastSeenAt` is the last time it heard from the runner (any message or
+ * ping), null when it never has. `runIds` is what the runner last reported running, null when it never reported.
+ * A missing socket alone is not "gone": the runner reconnects after a Wi-Fi blip and its runs keep reporting over HTTP.
+ */
+export interface RunnerView { lastSeenAt: number | null; runIds: string[] | null }
 
 export type Verdict = { kind: "done" } | { kind: "ok" } | { kind: "fail"; summary: string };
 
-export function runVerdict(run: Run | null, view: ContainerView, lastEventAt: number | null, now: number): Verdict {
+export function runVerdict(run: Run | null, view: RunnerView, lastEventAt: number | null, now: number, staleMs = RUNNER_STALE_MS): Verdict {
   if (!run || isTerminal(run.status)) return { kind: "done" };
-  if (!view.running) {
-    return { kind: "fail", summary: "The agent container stopped while the run was going (a redeploy, restart or crash), so the run did not finish." };
+  if (view.lastSeenAt === null || now - view.lastSeenAt > staleMs) {
+    const silent = view.lastSeenAt === null ? "" : ` (no word from it for ${Math.max(1, Math.round((now - view.lastSeenAt) / 60_000))} min)`;
+    return { kind: "fail", summary: `The local agent runner went offline${silent} while the run was going, so the run did not finish.` };
   }
   if (view.runIds && !view.runIds.includes(run.id)) {
-    return { kind: "fail", summary: "The agent container restarted and no longer has this run, so the run did not finish." };
+    return { kind: "fail", summary: "The local runner restarted and no longer has this run, so the run did not finish." };
   }
   const idle = now - (lastEventAt ?? run.startedAt);
   const limit = run.status === "waiting_approval" ? APPROVAL_STALL_MS : STALL_MS;

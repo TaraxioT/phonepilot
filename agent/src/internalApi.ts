@@ -1,4 +1,4 @@
-// The Worker's /internal/* API as seen from the container (Bearer INTERNAL_TOKEN).
+// The Worker's /internal/* API as seen from the local runner (Bearer INTERNAL_TOKEN).
 // Failures throw Error("<code>: <detail>") so callers read them with hubErrorCode(e), as over DO RPC.
 import {
   ApiError, ApprovalStatusResponse, type CreateApprovalRequest, CreateApprovalResponse, type RunEvent, type SaveRecipeRequest, SaveRecipeResponse,

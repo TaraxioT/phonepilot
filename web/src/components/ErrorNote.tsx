@@ -3,6 +3,7 @@ import { errorCode } from "../api";
 const HINTS: Record<string, string> = {
   phone_offline: "The phone app isn't connected. Open it on the phone and start screen sharing.",
   bridge_offline: "The bridge isn't connected. Check that it's powered and on Wi-Fi.",
+  runner_offline: "The agent runner isn't connected. Start it on your Mac to run the agent. Recipe replays still work.",
   paused: "This rig is paused. Resume it first.",
   busy: "Another run is using this rig. Wait for it to finish or stop it.",
   timeout: "The bridge didn't answer in time.",

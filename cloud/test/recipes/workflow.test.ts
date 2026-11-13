@@ -154,6 +154,22 @@ describe("runRecipe", () => {
     expect(h.released).toEqual(["finish"]);
   });
 
+  it("a repair that can't start because the local runner is offline says so in the recipe run summary", async () => {
+    const h = harness(recipe({ steps: [{ op: "expect", text: "Nope", timeoutMs: 0, absent: false }] }), { hub: new FakeHub([{ ocr: [box("Inbox")] }]) });
+    h.deps.startRepair = async () => { throw new HubError("runner_offline", "no local agent runner is connected; start it on your Mac"); };
+    const out = await h.run();
+    expect(out).toMatchObject({ outcome: "failed" });
+    expect(out.repairRunId).toBeUndefined();
+    expect(out.summary).toContain("repair run could not start (the local agent runner is offline; start it on your Mac)");
+  });
+
+  it("a repair skipped because the rig is busy just says it could not start", async () => {
+    const h = harness(recipe({ steps: [{ op: "expect", text: "Nope", timeoutMs: 0, absent: false }] }), { hub: new FakeHub([{ ocr: [box("Inbox")] }]) });
+    h.deps.startRepair = async () => null;
+    const out = await h.run();
+    expect(out.summary).toMatch(/repair run could not start$/);
+  });
+
   it("phone_offline fails the run without a repair", async () => {
     const steps: RecipeDraft["steps"] = [{ op: "tap_text", text: "Send", occurrence: 1, approve: false }];
     const h = harness(recipe({ steps }), { hub: new FakeHub([new HubError("phone_offline", "gone")]) });
