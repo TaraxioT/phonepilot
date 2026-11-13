@@ -9,20 +9,23 @@ const input: StartAgentRun = { runId: "run_01", rigId: "rig_42", kind: "agent", 
 
 function fakeEnv(respond: (req: Request) => Response) {
   const requests: Request[] = [];
+  const tracked: unknown[] = [];
   const getByName = vi.fn((_name: string) => ({
     fetch: async (req: Request) => {
       requests.push(req);
       return respond(req);
     },
+    trackRun: async (run: unknown) => void tracked.push(run),
   }));
   const env = { AGENT: { getByName } } as unknown as Env;
-  return { env, getByName, requests };
+  return { env, getByName, requests, tracked };
 }
 
 describe("startAgentRun", () => {
   it("posts to the container for the rig's DO name", async () => {
-    const { env, getByName, requests } = fakeEnv(() => Response.json({ runId: "run_01" }, { status: 202 }));
+    const { env, getByName, requests, tracked } = fakeEnv(() => Response.json({ runId: "run_01" }, { status: 202 }));
     await startAgentRun(env, input);
+    expect(tracked).toEqual([{ runId: "run_01", rigId: "rig_42" }]); // the DO watchdog takes over
     expect(getByName).toHaveBeenCalledWith("rig_42");
     expect(requests).toHaveLength(1);
     const req = requests[0]!;

@@ -29,14 +29,20 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
-export function createAgentServer(deps: AgentServerDeps): Server {
+export type AgentServer = Server & {
+  /** Aborts every active run with `reason` and waits up to waitMs for them to post their done events. */
+  stopAll(reason: unknown, waitMs: number): Promise<void>;
+};
+
+export function createAgentServer(deps: AgentServerDeps): AgentServer {
   // One rig per container, one run per rig (spec D9). Keyed by runId so a retried POST is idempotent.
   const active = new Map<string, AbortController>();
+  const running = new Map<string, Promise<void>>();
 
-  return createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     const { pathname } = new URL(req.url ?? "/", "http://agent");
     try {
-      if (req.method === "GET" && pathname === "/healthz") return send(res, 200, { ok: true, activeRuns: active.size });
+      if (req.method === "GET" && pathname === "/healthz") return send(res, 200, { ok: true, activeRuns: active.size, runIds: [...active.keys()] });
 
       if (req.method === "POST" && pathname === "/runs") {
         let raw: unknown;
@@ -52,9 +58,12 @@ export function createAgentServer(deps: AgentServerDeps): Server {
         if (active.size > 0) return send(res, 409, { error: "busy", detail: `run ${[...active.keys()][0]} is active` });
         const ctl = new AbortController();
         active.set(input.runId, ctl);
-        deps.startRun(input, ctl.signal)
+        running.set(input.runId, deps.startRun(input, ctl.signal)
           .catch((e) => console.error("run", input.runId, "crashed", e))
-          .finally(() => active.delete(input.runId));
+          .finally(() => {
+            active.delete(input.runId);
+            running.delete(input.runId);
+          }));
         return send(res, 202, { runId: input.runId });
       }
 
@@ -69,5 +78,12 @@ export function createAgentServer(deps: AgentServerDeps): Server {
       console.error("agent server", e);
       if (!res.headersSent) send(res, 500, { error: "internal" });
     }
+  });
+
+  return Object.assign(server, {
+    async stopAll(reason: unknown, waitMs: number): Promise<void> {
+      for (const ctl of active.values()) ctl.abort(reason);
+      await Promise.race([Promise.allSettled([...running.values()]), new Promise((r) => setTimeout(r, waitMs))]);
+    },
   });
 }

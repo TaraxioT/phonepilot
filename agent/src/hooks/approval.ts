@@ -2,6 +2,7 @@
 // A PreToolUse hook denies tap / tap_text / long_press whose target is near an approval keyword in the last frame's
 // OCR, unless request_approval was approved since the last gated action (one approval = one action).
 import { type HookCallback, type SdkMcpToolDefinition, tool } from "@anthropic-ai/claude-agent-sdk";
+import { APPROVAL_TTL_MS } from "@esp-auto/contracts";
 import type { ApprovalStatusResponse, CreateApprovalRequest, CreateApprovalResponse, RunEvent, StartAgentRun } from "@esp-auto/contracts";
 import { approvalGate, findText, pxToNorm } from "@esp-auto/core";
 import { z } from "zod";
@@ -73,9 +74,13 @@ export function makeRequestApprovalTool(ctx: ApprovalToolContext): SdkMcpToolDef
       let approvalId: string | undefined;
       try {
         ({ approvalId } = await ctx.api.createApproval({ runId: input.runId, rigId: input.rigId, summary, frameKey: state.lastFrame?.frameKey ?? null }));
-        while (status === "pending" && !ctx.signal.aborted) {
+        // Bounded even if the Worker never expires it; each poll counts as progress for the run watchdog.
+        const giveUpAt = Date.now() + APPROVAL_TTL_MS + 60_000;
+        while (status === "pending" && !ctx.signal.aborted && Date.now() < giveUpAt) {
           ({ status } = await ctx.api.waitApproval(approvalId, APPROVAL_POLL_MS));
+          state.touch();
         }
+        if (status === "pending") status = "expired";
       } catch (e) {
         await ctx.events({ type: "status", status: "running" });
         return fail(`approval_denied: the approval could not be requested (${e instanceof Error ? e.message : String(e)})`);

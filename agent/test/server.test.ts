@@ -28,7 +28,7 @@ describe("agent server", () => {
     const { base } = await boot();
     const res = await fetch(`${base}/healthz`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, activeRuns: 0 });
+    expect(await res.json()).toEqual({ ok: true, activeRuns: 0, runIds: [] });
   });
 
   it("POST /runs validates StartAgentRun (400 on bad body)", async () => {
@@ -77,5 +77,16 @@ describe("agent server", () => {
   it("unknown route → 404", async () => {
     const { base } = await boot();
     expect((await fetch(`${base}/nope`)).status).toBe(404);
+  });
+
+  it("healthz lists the active run ids, and stopAll aborts them with the given reason", async () => {
+    const { base, started } = await boot();
+    await fetch(`${base}/runs`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(startFixture) });
+    expect(((await (await fetch(`${base}/healthz`)).json()) as { runIds: string[] }).runIds).toEqual([startFixture.runId]);
+    started[0]!.signal.addEventListener("abort", () => started[0]!.finish());
+    const reason = new Error("shutdown");
+    await (server as unknown as { stopAll(r: unknown, ms: number): Promise<void> }).stopAll(reason, 1000);
+    expect(started[0]!.signal.reason).toBe(reason);
+    expect(((await (await fetch(`${base}/healthz`)).json()) as { runIds: string[] }).runIds).toEqual([]);
   });
 });

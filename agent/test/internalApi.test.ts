@@ -47,4 +47,12 @@ describe("InternalApi", () => {
     const { f } = fakeFetch(() => Response.json({ approvalId: "ap_1" }, { status: 201 }));
     expect(await new InternalApi("https://h", "t", f).call("POST", "/internal/approvals", {})).toEqual({ approvalId: "ap_1" });
   });
+
+  it("a Worker call that never answers fails after the timeout instead of hanging the run", async () => {
+    const hang = ((_: unknown, init?: RequestInit) => new Promise<Response>((_r, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+    })) as typeof fetch;
+    const err = await new InternalApi("https://hub.test", "tok", hang, 50).call("POST", "/internal/rigs/r/frame", {}).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("internal: POST /internal/rigs/r/frame got no answer within 0.05 s");
+  });
 });

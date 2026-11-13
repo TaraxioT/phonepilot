@@ -2,7 +2,7 @@ import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { RunEvent, StartAgentRun } from "@esp-auto/contracts";
 import { FakeHub } from "@esp-auto/core/testing";
 import { describe, expect, it } from "vitest";
-import { agentModel, placementNote, type QueryFn, runAgent, sdkEnv } from "../src/runner.js";
+import { agentModel, placementNote, type QueryFn, RunStop, runAgent, sdkEnv } from "../src/runner.js";
 import { RunState } from "../src/tools/state.js";
 
 const input: StartAgentRun = { runId: "run_01", rigId: "rig_01", kind: "agent", prompt: "Open Settings", platform: "ios" };
@@ -128,6 +128,49 @@ describe("runAgent", () => {
     });
     const out = await runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q, state });
     expect(out).toMatchObject({ outcome: "failed", summary: "phone_offline: the phone did not reconnect within 44 s" });
+  });
+
+  it("a container shutdown ends the run as failed with a clear summary, not cancelled", async () => {
+    const { q } = fakeQuery(async function* (opts) {
+      yield assistant("working");
+      await new Promise<void>((_, reject) => opts.abortController!.signal.addEventListener("abort", () => reject(new Error("aborted"))));
+    });
+    const ctl = new AbortController();
+    const { events, sink } = collect();
+    const p = runAgent(input, { hub: new FakeHub(), events: sink, signal: ctl.signal, queryImpl: q });
+    await new Promise((r) => setTimeout(r, 5));
+    ctl.abort(new RunStop("shutdown"));
+    const out = await p;
+    expect(out.outcome).toBe("failed");
+    expect(out.summary).toContain("agent container was stopped");
+    expect(events.at(-1)).toMatchObject({ type: "done", outcome: "failed" });
+  });
+
+  it("the watchdog fails a run that makes no progress", async () => {
+    const { q } = fakeQuery(async function* (opts) {
+      yield assistant("working");
+      await new Promise<void>((_, reject) => opts.abortController!.signal.addEventListener("abort", () => reject(new Error("aborted"))));
+    });
+    const { events, sink } = collect();
+    const out = await runAgent(input, { hub: new FakeHub(), events: sink, signal: new AbortController().signal, queryImpl: q,
+      watchdog: { idleMs: 40, everyMs: 10 } });
+    expect(out.outcome).toBe("failed");
+    expect(out.summary).toMatch(/made no progress/);
+    expect(events.at(-1)).toMatchObject({ type: "done", outcome: "failed" });
+  });
+
+  it("the watchdog stops a run at its overall limit even while it is busy", async () => {
+    const { q } = fakeQuery(async function* (opts) {
+      while (!opts.abortController!.signal.aborted) {
+        yield assistant("still going");
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      throw new Error("aborted");
+    });
+    const out = await runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q,
+      watchdog: { idleMs: 10_000, limitMs: 60, everyMs: 10 } });
+    expect(out).toMatchObject({ outcome: "failed" });
+    expect(out.summary).toMatch(/limit/);
   });
 
   it("registers the phone MCP server with an sdk instance", async () => {

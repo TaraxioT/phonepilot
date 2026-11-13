@@ -8,7 +8,8 @@ import { buildPhoneTools, type ToolContext } from "../src/tools/phoneServer.js";
 
 const agentRun: StartAgentRun = { runId: "run_01", rigId: "rig_01", kind: "agent", prompt: "Open Settings", platform: "ios" };
 
-function setup(frames: ConstructorParameters<typeof FakeHub>[0] = [{ w: 512, h: 1024 }], input: StartAgentRun = agentRun) {
+function setup(frames: ConstructorParameters<typeof FakeHub>[0] = [{ w: 512, h: 1024 }], input: StartAgentRun = agentRun,
+  deadlineMs?: number) {
   const hub = new FakeHub(frames);
   const saved: SaveRecipeRequest[] = [];
   const state = new RunState();
@@ -16,6 +17,7 @@ function setup(frames: ConstructorParameters<typeof FakeHub>[0] = [{ w: 512, h: 
   const notes: string[] = [];
   const ctx: ToolContext = {
     input, hub, state, pointerMode: "abs_mouse", sleep: clock.sleep, notify: async (t) => void notes.push(t),
+    ...(deadlineMs ? { deadlineMs: () => deadlineMs } : {}),
     api: { saveRecipe: async (req) => (saved.push(req), { recipeId: req.recipeId ?? "rcp_1", version: req.recipeId ? 4 : 1 }) },
   };
   const tools = new Map(buildPhoneTools(ctx).map((t) => [t.name, t]));
@@ -245,5 +247,17 @@ describe("reconnecting after phone_offline / bridge_offline", () => {
       expect(notes).toEqual([]);
       expect(hub.commands.filter((c) => c.op === "tap")).toHaveLength(1);
     }
+  });
+});
+
+describe("tool deadline", () => {
+  it("a tool call that hangs returns a timeout error instead of blocking the run", async () => {
+    const { call, hub, state } = setup([{ w: 512, h: 1024 }], agentRun, 50);
+    hub.getFrame = () => new Promise(() => {}); // never answers
+    state.lastProgressAt = 0;
+    const r = await call("screen");
+    expect(r.isError).toBe(true);
+    expect(text(r)).toMatch(/^timeout: screen did not finish within 0\.05 s/);
+    expect(state.lastProgressAt).toBeGreaterThan(0); // start and end count as progress
   });
 });

@@ -2,7 +2,7 @@
 // Pointer tools take PIXEL coordinates of the most recent image Claude was shown and convert with pxToNorm.
 import { createSdkMcpServer, type McpSdkServerConfigWithInstance, type SdkMcpToolDefinition, tool } from "@anthropic-ai/claude-agent-sdk";
 import {
-  Action, type ActionInput, type Frame, type HubClient, hubErrorCode, KeyName, Mod, type PointerMode, RecipeDraft, type SaveRecipeRequest,
+  Action, type ActionInput, APPROVAL_TTL_MS, type Frame, type HubClient, hubErrorCode, KeyName, Mod, type PointerMode, RecipeDraft, type SaveRecipeRequest,
   type SaveRecipeResponse, type StartAgentRun, SystemAction,
 } from "@esp-auto/contracts";
 import { type ActionResult, performAction, pxToNorm } from "@esp-auto/core";
@@ -16,6 +16,10 @@ export const AFTER_ACTION_MAX_SIDE = 768;
 /** Longest side of the screenshot the screen tool returns. */
 export const SCREEN_MAX_SIDE = 1024;
 const MAX_OCR_LINES = 200;
+/** No tool call may hang a run. Longest legitimate ones: about 75 s riding out a reconnect, 60 s wait_for. */
+export const TOOL_DEADLINE_MS = 120_000;
+/** request_approval waits for a person: the approval TTL plus slack. */
+export const APPROVAL_DEADLINE_MS = APPROVAL_TTL_MS + 120_000;
 
 export interface ToolContext {
   input: StartAgentRun;
@@ -28,6 +32,34 @@ export interface ToolContext {
   notify?: (text: string) => Promise<void>;
   /** Tools added by later tasks (request_approval). */
   extraTools?: SdkMcpToolDefinition<any>[];
+  /** Overrides TOOL_DEADLINE_MS / APPROVAL_DEADLINE_MS (tests). */
+  deadlineMs?: (toolName: string) => number;
+}
+
+const deadlineFor = (name: string) => (name === "request_approval" ? APPROVAL_DEADLINE_MS : TOOL_DEADLINE_MS);
+
+/**
+ * Every tool call ends: after its deadline the model gets a timeout error and the run goes on (the stuck call is left to
+ * the HTTP timeouts). Start and end count as progress for the run watchdog.
+ */
+export function withDeadline(t: SdkMcpToolDefinition<any>, state: RunState, ms: number): SdkMcpToolDefinition<any> {
+  return {
+    ...t,
+    handler: async (args, extra) => {
+      state.touch();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<CallToolResult>((resolve) => {
+        timer = setTimeout(() => resolve(fail(`timeout: ${t.name} did not finish within ${ms / 1000} s. Look at the screen and decide again; `
+          + "if this keeps happening, finish failed and say the phone stopped responding.")), ms);
+      });
+      try {
+        return await Promise.race([t.handler(args, extra), timeout]);
+      } finally {
+        clearTimeout(timer);
+        state.touch();
+      }
+    },
+  };
 }
 
 const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -110,7 +142,7 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
 
   const px = z.number().min(0).describe("pixels in the last screenshot");
 
-  return [
+  const tools: SdkMcpToolDefinition<any>[] = [
     tool("screen", "Take a fresh screenshot of the phone. Returns the image and the on-screen text (OCR) with pixel boxes. Call this before any pointer action and whenever you are unsure what is on screen.",
       { ocr: z.boolean().optional().describe("include OCR text boxes (default true)") },
       async ({ ocr }) => {
@@ -202,6 +234,7 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
 
     ...(ctx.extraTools ?? []),
   ];
+  return tools.map((t) => withDeadline(t, state, (ctx.deadlineMs ?? deadlineFor)(t.name)));
 }
 
 export function createPhoneServer(ctx: ToolContext): McpSdkServerConfigWithInstance {

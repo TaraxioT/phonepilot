@@ -13,6 +13,26 @@ export const agentModel = (env: NodeJS.ProcessEnv = process.env): string => env.
 /** Agent SDK cwd: skills live in .claude/skills here. The container image copies agent/workspace to the default. */
 export const workspaceDir = (): string => process.env.AGENT_WORKSPACE ?? "/home/node/workspace";
 export const MAX_TURNS = 60;
+/** The run fails when nothing happens for this long (no SDK message, no tool starting or ending, no approval poll). */
+export const IDLE_LIMIT_MS = 5 * 60_000;
+/** Hard ceiling for one run, approval waits included. */
+export const RUN_LIMIT_MS = 30 * 60_000;
+
+/**
+ * Why the container stopped a run that the user did not cancel. Abort the run's signal with one of these
+ * (`ctl.abort(new RunStop("shutdown"))`) to end it as failed with a clear summary instead of cancelled.
+ */
+export class RunStop extends Error {
+  constructor(readonly kind: "shutdown" | "stalled" | "deadline") {
+    super(kind);
+  }
+}
+
+function stopSummary(stop: RunStop, idleMs: number, limitMs: number): string {
+  if (stop.kind === "shutdown") return "The agent container was stopped (a redeploy or restart) while the run was going; it did not finish.";
+  if (stop.kind === "stalled") return `The run made no progress for ${Math.round(idleMs / 60_000)} min (the model or a tool stopped responding), so it was stopped.`;
+  return `The run hit its ${Math.round(limitMs / 60_000)} min limit and was stopped.`;
+}
 
 export type Outcome = "succeeded" | "failed" | "cancelled";
 export type QueryFn = (params: { prompt: string; options?: Options }) => AsyncIterable<SDKMessage>;
@@ -29,6 +49,8 @@ export interface RunDeps {
   state?: RunState;
   /** Where the container runs and where its traffic leaves; looked up only when the API blocks the network. */
   placement?: () => Promise<string>;
+  /** Watchdog limits (tests shrink them). */
+  watchdog?: { idleMs?: number; limitMs?: number; everyMs?: number };
 }
 
 /** The API's answer when it refuses the network a request came from (region, VPN, proxy or hosting network). */
@@ -79,15 +101,32 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
     }
   };
   const abortController = new AbortController();
-  const onAbort = () => abortController.abort();
+  const onAbort = () => abortController.abort(deps.signal.reason);
   deps.signal.addEventListener("abort", onAbort, { once: true });
+  const idleMs = deps.watchdog?.idleMs ?? IDLE_LIMIT_MS;
+  const limitMs = deps.watchdog?.limitMs ?? RUN_LIMIT_MS;
+  const startedAt = Date.now();
+  const state = deps.state ?? new RunState();
+  state.touch(startedAt);
+  // The watchdog: a run never hangs silently.
+  const watchdog = setInterval(() => {
+    if (abortController.signal.aborted) return;
+    const now = Date.now();
+    if (now - startedAt > limitMs) abortController.abort(new RunStop("deadline"));
+    else if (now - state.lastProgressAt > idleMs) abortController.abort(new RunStop("stalled"));
+  }, deps.watchdog?.everyMs ?? 15_000);
 
   let outcome: Outcome = "failed";
   let summary = "the agent ended without a result";
   let costUsd: number | undefined;
+  /** A stopped run: the user's cancel, or a RunStop (container shutdown, watchdog). */
+  const stopped = (): [Outcome, string] | null => {
+    if (!abortController.signal.aborted) return null;
+    const r: unknown = abortController.signal.reason;
+    return r instanceof RunStop ? ["failed", stopSummary(r, idleMs, limitMs)] : ["cancelled", "cancelled by the user"];
+  };
   try {
     await emit({ type: "status", status: "running" });
-    const state = deps.state ?? new RunState();
     const phone = createPhoneServer({
       input, hub: deps.hub, state, pointerMode: pointerModeFor(input, deps.status),
       notify: (text) => emit({ type: "agent_text", text }),
@@ -113,6 +152,8 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
       hooks: { PreToolUse: [{ hooks: [makeApprovalHook(state)], onFailure: "block" }] },
     };
     for await (const m of (deps.queryImpl ?? query)({ prompt: input.prompt, options })) {
+      state.touch();
+      if (abortController.signal.aborted) break;
       if (m.type === "system" && m.subtype === "init") {
         console.log("run", input.runId, "session", m.session_id, "model", m.model, "auth", m.apiKeySource, "tools", m.tools.length);
       } else if (m.type === "assistant" && m.parent_tool_use_id === null) {
@@ -133,11 +174,12 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
     if (state.finish) ({ outcome, summary } = state.finish);
     // The phone or bridge never came back and the model ended without finish: say so instead of its last words.
     else if (state.offline) [outcome, summary] = ["failed", state.offline.summary];
-    if (deps.signal.aborted) [outcome, summary] = ["cancelled", "cancelled by the user"];
+    const s = stopped();
+    if (s) [outcome, summary] = s;
   } catch (e) {
-    if (deps.signal.aborted) [outcome, summary] = ["cancelled", "cancelled by the user"];
-    else [outcome, summary] = ["failed", e instanceof Error ? e.message : String(e)];
+    [outcome, summary] = stopped() ?? ["failed", e instanceof Error ? e.message : String(e)];
   } finally {
+    clearInterval(watchdog);
     deps.signal.removeEventListener("abort", onAbort);
   }
   if (outcome === "failed" && NETWORK_BLOCKED.test(summary)) {
