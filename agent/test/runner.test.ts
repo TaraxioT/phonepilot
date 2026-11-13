@@ -2,7 +2,7 @@ import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { RunEvent, StartAgentRun } from "@esp-auto/contracts";
 import { FakeHub } from "@esp-auto/core/testing";
 import { describe, expect, it } from "vitest";
-import { type QueryFn, runAgent, sdkEnv } from "../src/runner.js";
+import { placementNote, type QueryFn, runAgent, sdkEnv } from "../src/runner.js";
 import { RunState } from "../src/tools/state.js";
 
 const input: StartAgentRun = { runId: "run_01", rigId: "rig_01", kind: "agent", prompt: "Open Settings", platform: "ios" };
@@ -143,6 +143,37 @@ describe("runAgent", () => {
     const env = sdkEnv({ PATH: "/bin", HOME: "/home/node", ANTHROPIC_API_KEY: "sk-1", INTERNAL_TOKEN: "secret", HUB_BASE_URL: "https://h",
       ANTHROPIC_BASE_URL: "http://proxy", ANTHROPIC_AUTH_TOKEN: "x", CLAUDE_CODE_OAUTH_TOKEN: "y", CLAUDECODE: "1", TMPDIR: "/tmp" });
     expect(env).toEqual({ PATH: "/bin", HOME: "/home/node", TMPDIR: "/tmp", ANTHROPIC_API_KEY: "sk-1", CLAUDE_AGENT_SDK_CLIENT_APP: "esp-auto-agent/0.1.0" });
+  });
+
+  it("a network/region block adds where the container runs and where its traffic leaves", async () => {
+    const blocked = "API Error: Request blocked before it reached Anthropic's API (HTTP 403) · the network this request came from isn't allowed";
+    const { q } = fakeQuery(async function* () {
+      throw new Error(blocked);
+    });
+    const { events, sink } = collect();
+    const out = await runAgent(input, { hub: new FakeHub(), events: sink, signal: new AbortController().signal, queryImpl: q,
+      placement: async () => "container lhr01 WEUR GB, egress colo=LHR loc=GB" });
+    expect(out.summary).toBe(`${blocked} [container lhr01 WEUR GB, egress colo=LHR loc=GB]`);
+    expect(events.at(-1)).toMatchObject({ type: "done", outcome: "failed", summary: out.summary });
+  });
+
+  it("other failures don't look up the placement", async () => {
+    const { q } = fakeQuery(async function* () {
+      throw new Error("boom");
+    });
+    let asked = false;
+    const out = await runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q,
+      placement: async () => ((asked = true), "x") });
+    expect(out.summary).toBe("boom");
+    expect(asked).toBe(false);
+  });
+
+  it("placementNote reads Cloudflare's container variables and the egress trace", async () => {
+    const fetchImpl = (async () => new Response("fl=1\nh=cloudflare.com\nip=203.0.113.9\ncolo=LHR\nloc=GB\nwarp=off\n")) as typeof fetch;
+    expect(await placementNote({ CLOUDFLARE_LOCATION: "lhr01", CLOUDFLARE_REGION: "WEUR", CLOUDFLARE_COUNTRY_A2: "GB" }, fetchImpl))
+      .toBe("container lhr01 WEUR GB, egress colo=LHR loc=GB");
+    const down = (async () => { throw new Error("offline"); }) as typeof fetch;
+    expect(await placementNote({}, down)).toBe("container unknown, egress unknown");
   });
 
   it("sdkEnv turns ANTHROPIC_WORKSPACE_ID into the anthropic-workspace-id header for keys not scoped to a workspace", () => {

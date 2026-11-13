@@ -125,7 +125,8 @@ describe.skipIf(!enabled || !deployedOrigin)("X3: recipe replay and repair again
     const versions = await h!.query<{ version: number; status: string; created_by: string; body_json: string }>(
       `SELECT version, status, created_by, body_json FROM recipe_versions WHERE recipe_id = ${sqlStr(recipes.stale.id)} ORDER BY version`);
     const repairEvents = await events(repair!.id);
-    console.log(JSON.stringify({ step: 3, failedRun: row, repairRun: repaired, ms: Date.now() - t0,
+    const placement = (await containerInstances()).map((i) => ({ location: i.location, state: i.state }));
+    console.log(JSON.stringify({ step: 3, failedRun: row, repairRun: repaired, ms: Date.now() - t0, containerPlacement: placement,
       repairEvents: repairEvents.map((e) => e.type === "agent_text" ? `text: ${e.text.slice(0, 160)}` : e.type === "action" ? `action ${e.action.op} ${e.ok}` : e.type),
       versions: versions.map((v) => ({ version: v.version, status: v.status, created_by: v.created_by, steps: (JSON.parse(v.body_json) as RecipeDraft).steps })) }, null, 1));
 

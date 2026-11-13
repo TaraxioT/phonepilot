@@ -25,6 +25,24 @@ export interface RunDeps {
   /** Rig status at start; fills the pointer mode. */
   status?: RigStatus;
   state?: RunState;
+  /** Where the container runs and where its traffic leaves; looked up only when the API blocks the network. */
+  placement?: () => Promise<string>;
+}
+
+/** The API's answer when it refuses the network a request came from (region, VPN, proxy or hosting network). */
+const NETWORK_BLOCKED = /HTTP 403|network this request came from isn't allowed|unsupported region/i;
+
+/** Cloudflare sets CLOUDFLARE_LOCATION/REGION/COUNTRY_A2 in containers; the trace shows the egress colo and country. */
+export async function placementNote(env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch): Promise<string> {
+  const where = [env.CLOUDFLARE_LOCATION, env.CLOUDFLARE_REGION, env.CLOUDFLARE_COUNTRY_A2].filter(Boolean).join(" ") || "unknown";
+  let egress = "unknown";
+  try {
+    const trace = await (await fetchImpl("https://cloudflare.com/cdn-cgi/trace", { signal: AbortSignal.timeout(3000) })).text();
+    egress = trace.split("\n").filter((l) => /^(colo|loc)=/.test(l)).join(" ") || "unknown";
+  } catch {
+    // keep "unknown"
+  }
+  return `container ${where}, egress ${egress}`;
 }
 
 const notConfigured = async (): Promise<never> => {
@@ -113,6 +131,11 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
     else [outcome, summary] = ["failed", e instanceof Error ? e.message : String(e)];
   } finally {
     deps.signal.removeEventListener("abort", onAbort);
+  }
+  if (outcome === "failed" && NETWORK_BLOCKED.test(summary)) {
+    const note = await (deps.placement ?? placementNote)().catch(() => "placement unknown");
+    console.error("run", input.runId, "API refused this network:", note);
+    summary = `${summary} [${note}]`;
   }
   await emit({ type: "done", outcome, summary });
   return { outcome, summary };
