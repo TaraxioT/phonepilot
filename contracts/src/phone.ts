@@ -9,11 +9,15 @@ export const A11yNode = z.object({ id: z.string(), text: z.string().optional(), 
 export const PhoneHello = z.object({ t: z.literal("hello"), role: z.literal("phone"), platform: Platform, appVer: z.string(), osVer: z.string(),
   screen: z.object({ w: z.number().int(), h: z.number().int() }), caps: z.object({ ocr: z.boolean(), a11y: z.boolean(), findPointer: z.boolean(), clipboard: z.boolean() }) });
 export const FrameOptions = z.object({ maxSide: z.number().int().min(256).max(1600).default(1024), quality: z.number().min(0.3).max(0.95).default(0.7),
-  ocr: z.boolean().default(true), a11y: z.boolean().default(false), settleMs: z.number().int().min(0).max(3000).default(300),
+  ocr: z.boolean().default(true), a11y: z.boolean().default(true), settleMs: z.number().int().min(0).max(3000).default(300),
   findPointer: z.object({ rgb: z.tuple([z.number().int(), z.number().int(), z.number().int()]), tolerance: z.number().int().max(128) }).optional() });
 export const FrameRequest = FrameOptions.extend({ t: z.literal("frame_req"), id: z.string() });
 export const FrameResponse = z.object({ t: z.literal("frame"), id: z.string(), ts: z.number().int(), w: z.number().int(), h: z.number().int(),
-  jpegB64: z.string(), ocr: z.array(OcrBox), a11y: z.array(A11yNode).optional(), pointer: z.object({ x: Norm, y: Norm }).nullable().optional() });
+  jpegB64: z.string(), ocr: z.array(OcrBox), a11y: z.array(A11yNode).optional(), pointer: z.object({ x: Norm, y: Norm }).nullable().optional(),
+  /** Foreground app (Android package / iOS bundle id) when the phone knows it. */
+  fg: z.string().max(200).optional(),
+  /** True when the image is blank because the foreground app hides itself from screen sharing; use `a11y` instead. */
+  hidden: z.boolean().optional() });
 export const FrameError = z.object({ t: z.literal("frame_err"), id: z.string(), err: z.enum(["not_broadcasting", "too_large", "internal"]) });
 /** Android only. */
 export const ClipboardSet = z.object({ t: z.literal("clipboard_set"), id: z.string(), text: z.string().max(4000) });

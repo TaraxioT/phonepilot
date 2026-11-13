@@ -63,7 +63,7 @@ describe("frames", () => {
     const { phone, hub } = await rigWithPhone();
     autoFrame(phone);
     await hub.getFrame({ maxSide: 800, ocr: false });
-    expect(FrameRequest.parse(await phone.next(isFrameReq))).toMatchObject({ maxSide: 800, ocr: false, quality: 0.7, a11y: false, settleMs: 300 });
+    expect(FrameRequest.parse(await phone.next(isFrameReq))).toMatchObject({ maxSide: 800, ocr: false, quality: 0.7, a11y: true, settleMs: 300 });
   });
 
   it("frame request is sent only after previous ack", async () => {

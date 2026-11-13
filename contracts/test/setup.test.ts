@@ -64,3 +64,16 @@ describe("phone app API (/app/*, setup only; contract change 2026-11-14, Lead)",
     });
   });
 });
+
+describe("frames carry the layout and say when an app hides itself (contract change 2026-11-14, Lead)", () => {
+  test("frame requests ask for the accessibility tree by default", () =>
+    expect(C.FrameOptions.parse({}).a11y).toBe(true));
+
+  test("a frame can name the foreground app and flag a hidden (blacked-out) screen", () => {
+    const base = { t: "frame", id: "f1", ts: 1, w: 461, h: 1024, jpegB64: "", ocr: [] };
+    const f = C.FrameResponse.parse({ ...base, fg: "com.whatsapp", hidden: true });
+    expect(f).toMatchObject({ fg: "com.whatsapp", hidden: true });
+    expect(C.FrameResponse.parse(base).hidden).toBeUndefined();
+    expect(C.FrameMeta.parse({ ts: 1, w: 461, h: 1024, ocr: [], frameKey: "k", fg: "com.whatsapp", hidden: true }).hidden).toBe(true);
+  });
+});
