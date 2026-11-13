@@ -10,7 +10,7 @@ export const SYSTEM_KEYS: Record<"ios" | "android", Partial<Record<SystemAction,
   },
   android: {
     home: [{ op: "consumer", usage: "HOME" }], back: [{ op: "consumer", usage: "BACK" }],
-    app_switcher: [{ op: "key", key: "TAB", mods: ["ALT"] }], search: [{ op: "consumer", usage: "SEARCH" }],
+    app_switcher: [{ op: "key", key: "TAB", mods: ["GUI"] }], search: [{ op: "consumer", usage: "SEARCH" }],
     volume_up: [{ op: "consumer", usage: "VOL_UP" }], volume_down: [{ op: "consumer", usage: "VOL_DOWN" }],
   },
 };

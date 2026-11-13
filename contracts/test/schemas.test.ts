@@ -59,6 +59,8 @@ test("SYSTEM_KEYS entries are valid device commands", () => {
     }
   }
 });
+test("android app_switcher is GUI+TAB (spike S5: ALT+TAB only switches to the previous app)", () =>
+  expect(C.SYSTEM_KEYS.android.app_switcher).toEqual([{ op: "key", key: "TAB", mods: ["GUI"] }]));
 test("android has no keyboard_toggle and ios has no back", () => {
   expect(C.SYSTEM_KEYS.ios.back).toBeUndefined();
   expect(C.SYSTEM_KEYS.android.keyboard_toggle).toBeUndefined();
