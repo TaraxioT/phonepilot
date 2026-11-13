@@ -27,11 +27,14 @@ def write(name, src, body, dp=108, vp=108, extra="", group=None):
     open(f"{R}/drawable/{name}.xml", "w").write(out + "</vector>\n")
 
 W, CY, VI, NAVY = "#FFFFFF", "#22D3EE", "#A78BFA", "#1E1B4B"
+# Launchers mask to a circle: the guaranteed-visible area is a 66-unit circle, not the 66x66 square the brand art fills.
+# The phone's far corners sit 41.6 units from the centre, so scale by 33/41.6 (OriginOS 6 clipped them on the iQOO).
+FIT = 'android:pivotX="54" android:pivotY="54" android:scaleX="0.78" android:scaleY="0.78"'
 write("ic_launcher_foreground", "icon-foreground.svg", [
     fill(rect(25, 61, 14, 14, 3), VI), fill(rect(29, 65, 6, 6, 1.2), NAVY), stroke(PINS, VI, 1.8),
     stroke(WAVE1, W, 2.4, 0.9), stroke(WAVE2, W, 2.4, 0.55),
     stroke(rect(50, 22, 32, 64, 7), W, 4, None, W, 0.08), fill(rect(61, 27.5, 10, 2.6, 1.3), W),
-    stroke(circle(66, 54, 12.5), CY, 2.2, 0.45), stroke(circle(66, 54, 8), CY, 2.4, 0.85), fill(circle(66, 54, 4), CY)])
+    stroke(circle(66, 54, 12.5), CY, 2.2, 0.45), stroke(circle(66, 54, 8), CY, 2.4, 0.85), fill(circle(66, 54, 4), CY)], group=FIT)
 def mono(scale=1.0, pins=True):
     b = [stroke(rect(26.5, 62.5, 11, 11, 2.2), W, 3 * scale), fill(rect(30, 66, 4, 4, 0.8), W)]
     if pins: b.append(stroke(PINS, W, 1.8 * scale))
@@ -39,7 +42,7 @@ def mono(scale=1.0, pins=True):
           fill(rect(61, 27.5, 10, 2.6, 1.3), W), stroke(circle(66, 54, 12.5), W, 2.2 * scale),
           stroke(circle(66, 54, 8), W, 2.4 * scale), fill(circle(66, 54, 4), W)]
     return b
-write("ic_launcher_monochrome", "icon-monochrome.svg", mono())
+write("ic_launcher_monochrome", "icon-monochrome.svg", mono(), group=FIT)
 # Status-bar icon: the monochrome art cropped to its 21..88 box, heavier strokes so it survives 24 dp.
 write("ic_stat_phonebridge", "icon-monochrome.svg", mono(1.25), dp=24, vp=68, group='android:translateX="-20" android:translateY="-20"')
 open(f"{R}/drawable/ic_launcher_background.xml", "w").write('''<?xml version="1.0" encoding="utf-8"?>
