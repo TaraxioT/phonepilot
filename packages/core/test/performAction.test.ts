@@ -1,7 +1,7 @@
 import { HubError, type ActionInput, type Platform, type PointerMode, Action, TYPE_CHUNK_MAX } from "@esp-auto/contracts";
 import { describe, expect, test } from "vitest";
 import { performAction, type ActionEnv } from "../src/index.js";
-import { box, FakeHub, makeFrame, virtualSleep } from "../src/testing.js";
+import { box, FakeHub, makeFrame, node, virtualSleep } from "../src/testing.js";
 
 function setup(opts: { platform?: Platform; pointerMode?: PointerMode; hub?: FakeHub; params?: Record<string, string>; lastFrame?: ActionEnv["lastFrame"] } = {}) {
   const hub = opts.hub ?? new FakeHub();
@@ -349,5 +349,70 @@ describe("hub errors", () => {
     hub.clipboardError = new HubError("phone_offline");
     expect(await performAction(act({ op: "type", text: "ü" }), env)).toMatchObject({ ok: false, error: "phone_offline" });
     expect(hub.commands).toEqual([]);
+  });
+});
+
+// Android screen-share protection blanks WhatsApp's pixels but not its accessibility tree
+// (docs/incidents/2026-11-14-whatsapp-black-screen.md): text actions fall back to a11y nodes.
+describe("hidden frames (accessibility nodes only)", () => {
+  const chat = { hidden: true, fg: "com.whatsapp", ocr: [], a11y: [
+    node("Alice", 0.2, 0.4, 0.3, 0.03),
+    node(undefined, 0.85, 0.9, 0.1, 0.05, { desc: "Send", cls: "android.widget.ImageButton", clickable: true }),
+  ] };
+
+  test("frames are requested with the accessibility tree", async () => {
+    const hub = new FakeHub([chat]);
+    const { env } = setup({ platform: "android", pointerMode: "touch", hub });
+    await performAction(act({ op: "tap_text", text: "Alice" }), env);
+    expect(hub.calls[0]).toMatchObject({ kind: "frame", opts: { ocr: true, a11y: true } });
+  });
+
+  test("tap_text taps the centre of a matching node (content description too)", async () => {
+    const hub = new FakeHub([chat]);
+    const { env } = setup({ platform: "android", pointerMode: "touch", hub });
+    expect(await performAction(act({ op: "tap_text", text: "send" }), env)).toMatchObject({ ok: true });
+    expect(await performAction(act({ op: "tap_text", text: "Alice" }), env)).toMatchObject({ ok: true });
+    const [send, alice] = hub.commands;
+    if (send?.op !== "tap" || alice?.op !== "tap") throw new Error();
+    expect([send.x, send.y]).toEqual([expect.closeTo(0.9), expect.closeTo(0.925)]);
+    expect([alice.x, alice.y]).toEqual([expect.closeTo(0.35), expect.closeTo(0.415)]);
+  });
+
+  test("tap_text with no node match → text_not_found with the hidden frame", async () => {
+    const hub = new FakeHub([chat]);
+    const { env } = setup({ platform: "android", pointerMode: "touch", hub });
+    const r = await performAction(act({ op: "tap_text", text: "Bob" }), env);
+    expect(r).toMatchObject({ ok: false, error: "text_not_found" });
+    expect(r.frame?.hidden).toBe(true);
+    expect(hub.commands).toEqual([]);
+  });
+
+  test("expect: a node match counts as present; absent waits until no source has it", async () => {
+    const hub = new FakeHub([chat]);
+    const { env } = setup({ platform: "android", pointerMode: "touch", hub });
+    expect(await performAction(act({ op: "expect", text: "Alice", timeoutMs: 0 }), env)).toMatchObject({ ok: true });
+    expect(await performAction(act({ op: "expect", text: "Alice", timeoutMs: 0, absent: true }), env)).toMatchObject({ ok: false, error: "expect_timeout" });
+    expect(await performAction(act({ op: "expect", text: "Bob", timeoutMs: 0, absent: true }), env)).toMatchObject({ ok: true });
+  });
+
+  test("expect: either source counts (OCR on one, node on the other)", async () => {
+    const hub = new FakeHub([{ ocr: [box("Typing…")], a11y: [node("Alice", 0.2, 0.4)] }]);
+    const { env } = setup({ platform: "android", pointerMode: "touch", hub });
+    expect(await performAction(act({ op: "expect", text: "Alice", timeoutMs: 0 }), env)).toMatchObject({ ok: true });
+    expect(await performAction(act({ op: "expect", text: "Typing", timeoutMs: 0 }), env)).toMatchObject({ ok: true });
+  });
+
+  test("open_app on android works from accessibility nodes alone", async () => {
+    const drawerA11y = { hidden: true, ocr: [], a11y: [node("Search apps", 0.08, 0.1, 0.84, 0.04, { editable: true })] };
+    // The query is echoed in the search field (same bounds); the result is below it.
+    const resultsA11y = { hidden: true, ocr: [], a11y: [node("WhatsApp", 0.08, 0.1, 0.84, 0.04, { editable: true }), node("WhatsApp", 0.4, 0.25, 0.2, 0.03)] };
+    const hub = new FakeHub([drawerA11y, resultsA11y]);
+    const { env } = setup({ platform: "android", pointerMode: "touch", hub });
+    expect(await performAction(act({ op: "open_app", name: "WhatsApp" }), env)).toEqual({ ok: true });
+    const taps = hub.commands.filter((c) => c.op === "tap");
+    expect(taps.map((t) => (t.op === "tap" ? [t.x, t.y] : []))).toEqual([
+      [expect.closeTo(0.5), expect.closeTo(0.12)],
+      [expect.closeTo(0.5), expect.closeTo(0.265)],
+    ]);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { approvalGate, findText, normToPx, pxToNorm, renderParams } from "../src/index.js";
-import { box } from "../src/testing.js";
+import { approvalGate, findOnFrame, findText, normToPx, pxToNorm, renderParams } from "../src/index.js";
+import { box, makeFrame, node } from "../src/testing.js";
 
 describe("findText", () => {
   test("findText prefers exact over substring", () => expect(findText([box("Send later"), box("Send")], "send")!.text).toBe("Send"));
@@ -31,6 +31,72 @@ describe("findText", () => {
   test("no match and blank query → null", () => {
     expect(findText([box("Mail")], "Settings")).toBeNull();
     expect(findText([box("Mail")], "   ")).toBeNull();
+  });
+});
+
+// WhatsApp under Android's screen-share protection: the image is black and OCR is empty, but the accessibility tree
+// still lists the nodes (docs/incidents/2026-11-14-whatsapp-black-screen.md).
+describe("findOnFrame", () => {
+  const whatsapp = (extra: Parameters<typeof makeFrame>[0] = {}) => makeFrame({
+    hidden: true, fg: "com.whatsapp", ocr: [],
+    a11y: [
+      node(undefined, 0.85, 0.05, 0.08, 0.04, { desc: "Search", cls: "android.widget.ImageButton", clickable: true }),
+      node("Alice Cooper", 0.2, 0.3, 0.5, 0.03),
+      node("Alice", 0.2, 0.4, 0.3, 0.03),
+      node("Alice", 0.2, 0.5, 0.3, 0.03),
+      node("Send", 0.8, 0.9, 0, 0), // zero-size: not on screen
+    ],
+    ...extra,
+  });
+
+  test("hidden frame: matches accessibility node text, tapping the node's centre", () => {
+    const m = findOnFrame(whatsapp(), "alice");
+    expect(m).toMatchObject({ source: "a11y", text: "Alice", y: 0.4 });
+    expect(m!.cx).toBeCloseTo(0.35);
+    expect(m!.cy).toBeCloseTo(0.415);
+  });
+
+  test("matches a node's content description", () => {
+    expect(findOnFrame(whatsapp(), "Search")).toMatchObject({ source: "a11y", text: "Search", x: 0.85 });
+  });
+
+  test("same rules as OCR: exact before substring, reading order, occurrence", () => {
+    expect(findOnFrame(whatsapp(), "Alice", { occurrence: 2 })).toMatchObject({ y: 0.5 });
+    expect(findOnFrame(whatsapp(), "Alice", { occurrence: 3 })).toMatchObject({ text: "Alice Cooper" });
+    expect(findOnFrame(whatsapp(), "Alice", { occurrence: 4 })).toBeNull();
+  });
+
+  test("zero-size nodes are ignored", () => expect(findOnFrame(whatsapp(), "Send")).toBeNull());
+
+  test("visible frame: OCR wins when both sources match", () => {
+    const f = makeFrame({ ocr: [box("Alice", 0.6, 0.6)], a11y: [node("Alice", 0.2, 0.4)] });
+    expect(findOnFrame(f, "Alice")).toMatchObject({ source: "ocr", x: 0.6 });
+  });
+
+  test("hidden frame: accessibility wins even if OCR read something", () => {
+    const f = makeFrame({ hidden: true, ocr: [box("Alice", 0.6, 0.6)], a11y: [node("Alice", 0.2, 0.4)] });
+    expect(findOnFrame(f, "Alice")).toMatchObject({ source: "a11y", x: 0.2 });
+  });
+
+  test("empty OCR on a visible frame: accessibility is used", () => {
+    expect(findOnFrame(makeFrame({ a11y: [node("Alice", 0.2, 0.4)] }), "Alice")).toMatchObject({ source: "a11y" });
+  });
+
+  test("falls back to the other source when the preferred one has no match", () => {
+    const f = makeFrame({ ocr: [box("Chats")], a11y: [node("Alice", 0.2, 0.4)] });
+    expect(findOnFrame(f, "Alice")).toMatchObject({ source: "a11y" });
+    const g = makeFrame({ hidden: true, ocr: [box("Alice", 0.6, 0.6)], a11y: [node("Chats")] });
+    expect(findOnFrame(g, "Alice")).toMatchObject({ source: "ocr" });
+  });
+
+  test("no a11y list behaves like findText on OCR", () => {
+    expect(findOnFrame(makeFrame({ ocr: [box("Send later"), box("Send")] }), "send")).toMatchObject({ source: "ocr", text: "Send" });
+    expect(findOnFrame(makeFrame({}), "Send")).toBeNull();
+  });
+
+  test("where filters candidates in both sources", () => {
+    const f = whatsapp();
+    expect(findOnFrame(f, "Alice", { where: (b) => b.y > 0.45 })).toMatchObject({ y: 0.5 });
   });
 });
 

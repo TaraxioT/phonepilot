@@ -1,9 +1,9 @@
 import {
-  Action, type ActionError, type DeviceCommandInput, type Frame, type HubClient, type OcrBox, type Platform, type PointerMode, SYSTEM_KEYS,
+  Action, type ActionError, type DeviceCommandInput, type Frame, type HubClient, type Platform, type PointerMode, SYSTEM_KEYS,
   TYPE_CHUNK_MAX,
   hubErrorCode,
 } from "@esp-auto/contracts";
-import { boxCenter, findText } from "./findText.js";
+import { findOnFrame, type TextMatch } from "./findText.js";
 import { renderParams } from "./renderParams.js";
 
 export interface ActionEnv {
@@ -65,7 +65,7 @@ async function send(env: ActionEnv, cmd: DeviceCommandInput): Promise<void> {
 }
 
 async function frame(env: ActionEnv): Promise<Frame> {
-  return env.hub.getFrame({ ocr: true, ...(env.runId !== undefined ? { runId: env.runId } : {}) });
+  return env.hub.getFrame({ ocr: true, a11y: true, ...(env.runId !== undefined ? { runId: env.runId } : {}) });
 }
 
 function assertPortrait(f: Frame | undefined): void {
@@ -107,15 +107,15 @@ async function pollFrames(env: ActionEnv, timeoutMs: number, done: (f: Frame) =>
   }
 }
 
-/** Polls until `pick` finds a box, then taps its center. Portrait only. */
-async function waitAndTap(env: ActionEnv, timeoutMs: number, pick: (ocr: OcrBox[]) => OcrBox | null, missing: string): Promise<OcrBox> {
-  let b: OcrBox | null = null;
-  const { f, hit } = await pollFrames(env, timeoutMs, (fr) => (b = pick(fr.ocr)) !== null);
-  if (!hit || !b) throw new Fail("text_not_found", `${missing} after ${timeoutMs} ms`, f);
+/** Polls until `pick` finds a match (OCR or accessibility node), then taps its centre. Portrait only. */
+async function waitAndTap(env: ActionEnv, timeoutMs: number, pick: (f: Frame) => TextMatch | null, missing: string): Promise<TextMatch> {
+  let m: TextMatch | null = null;
+  const { f, hit } = await pollFrames(env, timeoutMs, (fr) => (m = pick(fr)) !== null);
+  const found = m as TextMatch | null;
+  if (!hit || !found) throw new Fail("text_not_found", `${missing} after ${timeoutMs} ms`, f);
   assertPortrait(f);
-  const c = boxCenter(b);
-  await send(env, { op: "tap", x: c.x, y: c.y });
-  return b;
+  await send(env, { op: "tap", x: found.cx, y: found.cy });
+  return found;
 }
 
 /** iOS: Spotlight (GUI+SPACE), type the name, ENTER. */
@@ -134,18 +134,18 @@ async function launchFromDrawer(env: ActionEnv, name: string): Promise<void> {
   await env.sleep(HOME_SETTLE_MS);
   await send(env, DRAWER_SWIPE);
   await env.sleep(DRAWER_OPEN_MS);
-  const searchBox = await waitAndTap(env, DRAWER_TIMEOUT_MS, (ocr) => findText(ocr, DRAWER_SEARCH_LABEL),
+  const searchBox = await waitAndTap(env, DRAWER_TIMEOUT_MS, (f) => findOnFrame(f, DRAWER_SEARCH_LABEL),
     `"${DRAWER_SEARCH_LABEL}" not on screen after opening the app drawer`);
   await env.sleep(KEYBOARD_OPEN_MS);
   await typeText(env, name);
   // The query is echoed inside the search box; only boxes below it are results.
   const below = searchBox.y + searchBox.h;
-  await waitAndTap(env, RESULTS_TIMEOUT_MS, (ocr) => findText(ocr.filter((b) => b.y >= below), name),
+  await waitAndTap(env, RESULTS_TIMEOUT_MS, (f) => findOnFrame(f, name, { where: (b) => b.y >= below }),
     `app "${name}" not in the app drawer search results`);
 }
 
 async function expectText(env: ActionEnv, text: string, timeoutMs: number, absent: boolean): Promise<Frame> {
-  const { f, hit } = await pollFrames(env, timeoutMs, (fr) => (findText(fr.ocr, text) !== null) !== absent);
+  const { f, hit } = await pollFrames(env, timeoutMs, (fr) => (findOnFrame(fr, text) !== null) !== absent);
   if (!hit) throw new Fail("expect_timeout", `"${text}" still ${absent ? "present" : "absent"} after ${timeoutMs} ms`, f);
   return f;
 }
@@ -171,10 +171,9 @@ async function run(a: Action, env: ActionEnv): Promise<Frame | undefined> {
       const text = a.text;
       const f = await frame(env);
       assertPortrait(f);
-      const b = findText(f.ocr, text, a.occurrence);
-      if (!b) throw new Fail("text_not_found", `"${text}" (occurrence ${a.occurrence}) not on screen`, f);
-      const c = boxCenter(b);
-      await send(env, { op: "tap", x: c.x, y: c.y });
+      const m = findOnFrame(f, text, { occurrence: a.occurrence });
+      if (!m) throw new Fail("text_not_found", `"${text}" (occurrence ${a.occurrence}) not on screen${f.hidden ? " or in the accessibility tree" : ""}`, f);
+      await send(env, { op: "tap", x: m.cx, y: m.cy });
       return f;
     }
     case "type": {
