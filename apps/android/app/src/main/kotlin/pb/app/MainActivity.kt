@@ -14,7 +14,9 @@ import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.Gravity
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -38,6 +40,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(20)) }
+        actionBar?.hide()
+        root.addView(header())
         status = TextView(this).apply { textSize = 15f; setPadding(0, dp(8), 0, dp(12)) }
         root.addView(status)
         controls(root)
@@ -71,6 +75,21 @@ class MainActivity : Activity() {
     }
 
     /** Buttons. Kept in one place so later tasks can add rows. */
+    /** The app icon and name, in place of the system action bar. */
+    private fun header() = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, 0, 0, dp(8))
+        addView(ImageView(context).apply { setImageResource(R.mipmap.ic_launcher); contentDescription = null },
+            LinearLayout.LayoutParams(dp(52), dp(52)))
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), 0, 0, 0)
+            addView(TextView(context).apply { text = getString(R.string.app_name); textSize = 24f; typeface = Typeface.DEFAULT_BOLD })
+            addView(TextView(context).apply { text = getString(R.string.tagline); textSize = 13f; setTextColor(Color.GRAY) })
+        })
+    }
+
     private fun controls(parent: LinearLayout) {
         share = button("Start screen sharing") {
             if (RigState.flow.value.capturing) CaptureService.stop(this) else requestCapture()
