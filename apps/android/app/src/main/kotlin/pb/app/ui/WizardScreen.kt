@@ -425,8 +425,9 @@ private fun JoinCard(net: WifiNetwork?, onCancel: () -> Unit, onJoin: (String, S
     val other = net == null
     val needsPw = net?.secure ?: true
     val ok = WifiList.canJoin(ssid, pw, secure = needsPw, other = other)
+    // No autofocus: a programmatic keyboard request while the card animates in left Gboard stuck invisible on the
+    // iQOO (ImeTracker: shown, then every request cancelled at PHASE_CLIENT_APPLY_ANIMATION). The user taps the field.
     val focus = remember { FocusRequester() }
-    LaunchedEffect(net?.ssid) { runCatching { focus.requestFocus() } }
     SectionCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(net?.ssid ?: "Other network", style = MaterialTheme.typography.titleMedium)

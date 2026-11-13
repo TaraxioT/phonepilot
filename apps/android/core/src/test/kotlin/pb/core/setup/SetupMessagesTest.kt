@@ -97,5 +97,7 @@ class SetupMessagesTest {
     @Test fun `firmware error codes read as words`() {
         assertEquals("Wrong password", WifiList.explain("wrong_password"))
         assertEquals("Some new thing", WifiList.explain("some_new_thing"))
+        assertTrue(WifiList.explain("timeout").contains("2.4 GHz"))
+        assertTrue(WifiList.explain("wifi_204").startsWith("Wi-Fi error 204"))
     }
 }

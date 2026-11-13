@@ -145,10 +145,14 @@ object WifiList {
     fun explain(err: String?): String = when (err) {
         null -> "Something went wrong"
         "wrong_password" -> "Wrong password"
-        "no_ap" -> "Network not found. Is the board in range?"
+        "no_ap" -> "Network not found. Is the board in range, and is it a 2.4 GHz network?"
+        "timeout" -> "The board couldn't get online in 30 seconds. Check the password, and that the network is 2.4 GHz (the board can't use 5 GHz)."
+        "assoc_failed" -> "The network refused the board. Check the password, and that the network is 2.4 GHz with WPA2."
+        "auth_failed" -> "The server rejected the board's key"
         "dns" -> "The board couldn't look up the server (DNS)"
         "tls" -> "The board couldn't make a secure connection to the server"
         "auth" -> "The server rejected the board's token"
-        else -> err.replace('_', ' ').replaceFirstChar { it.uppercase() }
+        else -> if (err.startsWith("wifi_")) "Wi-Fi error ${err.removePrefix("wifi_")}. Check the password and try again."
+            else err.replace('_', ' ').replaceFirstChar { it.uppercase() }
     }
 }
