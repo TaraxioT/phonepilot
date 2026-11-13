@@ -14,6 +14,8 @@ export interface Env {
   HUB_BASE_URL: string;
   // Secrets
   ANTHROPIC_API_KEY: string;
+  /** Optional: needed when ANTHROPIC_API_KEY is not scoped to a workspace (sent as anthropic-workspace-id). */
+  ANTHROPIC_WORKSPACE_ID?: string;
   INTERNAL_TOKEN: string;
   ACCESS_TEAM_DOMAIN: string;
   ACCESS_AUD: string;
