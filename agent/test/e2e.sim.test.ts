@@ -117,7 +117,9 @@ describe.skipIf(process.env.E2E !== "1")("agent end-to-end against simulators", 
     });
     console.log(JSON.stringify({ out, frames: frameCalls.length, commands: bridge!.executed.map((e) => e.cmd), agentText: events.filter((e) => e.type === "agent_text") }, null, 1));
 
-    expect(frameCalls.some((o) => o.maxSide === 1024)).toBe(true); // at least one `screen` call
+    // It looked before acting: a `screen` call (maxSide 1024) or an action's after-screenshot (768). Pointer tools refuse
+    // to run without one, and the model sometimes starts with open_app instead of screen.
+    expect(frameCalls.length).toBeGreaterThan(0);
     const ops = bridge!.executed.map((e) => e.cmd.op);
     expect(ops.some((op) => op === "tap" || op === "key")).toBe(true); // tap_text or open_app reached the bridge
     expect(bridgeLog.length).toBeGreaterThan(0);
