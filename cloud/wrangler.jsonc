@@ -37,7 +37,7 @@
     "directory": "../web/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/internal/*", "/ws/*", "/hooks/*"]
+    "run_worker_first": ["/api/*", "/app/*", "/internal/*", "/ws/*", "/hooks/*"]
   },
   "triggers": { "crons": ["* * * * *"] }
   // Secrets (wrangler secret put): ANTHROPIC_API_KEY, INTERNAL_TOKEN, ACCESS_TEAM_DOMAIN, ACCESS_AUD
