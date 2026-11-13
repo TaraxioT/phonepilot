@@ -17,6 +17,8 @@ export const ROLE_HEADER = "X-Hub-Role";
 export const RIG_HEADER = "X-Rig-Id";
 /** Close code sent to a bridge or phone socket that a newer connection replaced. */
 export const CLOSE_REPLACED = 4000;
+/** Close code for a bridge socket whose token was rotated (POST /app/bridge-token); it must reconnect with the new token. */
+export const CLOSE_TOKEN_ROTATED = 4001;
 /** Commands per second per rig. */
 export const RATE_LIMIT = 10;
 
@@ -250,6 +252,15 @@ export class DeviceHub extends DurableObject<Env> {
       if (runId) await this.appendRunEvent(runId, { type: "command", cmd: env.cmd, ack });
       return ack;
     });
+  }
+
+  /** Closes the bridge socket after its token was rotated; its in-flight commands reject bridge_offline. */
+  async dropBridge(): Promise<void> {
+    for (const ws of this.ctx.getWebSockets("bridge")) {
+      this.socketGone(ws, "bridge");
+      try { ws.close(CLOSE_TOKEN_ROTATED, "bridge token rotated"); } catch { /* already closed */ }
+    }
+    this.broadcastStatus();
   }
 
   /** Kill switch: pauses the rig and sends release_all immediately (not queued behind other commands). */

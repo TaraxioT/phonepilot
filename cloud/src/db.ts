@@ -27,6 +27,11 @@ export async function getRig(db: D1Database, id: string): Promise<Rig | null> {
   const r = await db.prepare("SELECT id, name, platform, created_at FROM rigs WHERE id = ?").bind(id).first<RigRow>();
   return r ? rig(r) : null;
 }
+/** Replaces the rig's bridge token hash; false when the rig doesn't exist. */
+export async function setBridgeTokenHash(db: D1Database, id: string, hash: string): Promise<boolean> {
+  const r = await db.prepare("UPDATE rigs SET bridge_token_hash = ? WHERE id = ?").bind(hash, id).run();
+  return r.meta.changes > 0;
+}
 export async function listRigs(db: D1Database): Promise<Rig[]> {
   const { results } = await db.prepare("SELECT id, name, platform, created_at FROM rigs ORDER BY created_at").all<RigRow>();
   return results.map(rig);
