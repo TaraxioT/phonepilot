@@ -69,6 +69,25 @@ class SetupMessagesTest {
         SetupMessages.encode(SetupCommand.SetWifi("Open cafe", "")) // open network: empty password is fine
     }
 
+    @Test fun `passwords with symbols are accepted and survive JSON`() {
+        val pw = "p@\$\$w0rd#1 \"q\" \\ é"
+        assertTrue(WifiList.canJoin("HomeNetwork", pw, secure = true, other = false))
+        val back = SetupMessages.json.decodeFromString(SetupCommand.serializer(), SetupMessages.encode(SetupCommand.SetWifi("HomeNetwork", pw)).toString(Charsets.UTF_8))
+        assertEquals(SetupCommand.SetWifi("HomeNetwork", pw), back)
+    }
+
+    @Test fun `join rules`() {
+        assertFalse(WifiList.canJoin("Net", "", secure = true, other = false))
+        assertFalse(WifiList.canJoin("Net", "1234567", secure = true, other = false))
+        assertTrue(WifiList.canJoin("Net", "12345678", secure = true, other = false))
+        assertTrue(WifiList.canJoin("Cafe", "", secure = false, other = false))
+        assertTrue(WifiList.canJoin("Typed", "", secure = true, other = true))     // open network typed by hand
+        assertFalse(WifiList.canJoin("Typed", "short", secure = true, other = true))
+        assertFalse(WifiList.canJoin("  ", "12345678", secure = true, other = true))
+        assertFalse(WifiList.canJoin("x".repeat(33), "12345678", secure = true, other = true))
+        assertFalse(WifiList.canJoin("Net", "p".repeat(64), secure = true, other = false))
+    }
+
     @Test fun `secrets never appear in toString`() {
         assertFalse(SetupCommand.SetWifi("Net", "hunter2hunter2").toString().contains("hunter2"))
         assertFalse(SetupCommand.SetServer("https://x.dev", "r", "bt_secret").toString().contains("bt_secret"))

@@ -125,6 +125,22 @@ object WifiList {
         else -> 0
     }
 
+    /**
+     * Whether Join is enabled. Any characters are allowed (the password goes as JSON, so `$`, `#`, quotes and
+     * backslashes are fine); only the lengths are checked. `other` = a typed network name, where an empty password
+     * means an open network.
+     */
+    fun canJoin(ssid: String, password: String, secure: Boolean, other: Boolean): Boolean {
+        val n = ssid.trim().toByteArray(Charsets.UTF_8).size
+        if (n == 0 || n > SetupContract.SSID_MAX) return false
+        if (password.length > SetupContract.PASSWORD_MAX) return false
+        return when {
+            other -> password.isEmpty() || password.length >= 8
+            secure -> password.length >= 8
+            else -> true
+        }
+    }
+
     /** Human words for the firmware's `err` codes. */
     fun explain(err: String?): String = when (err) {
         null -> "Something went wrong"

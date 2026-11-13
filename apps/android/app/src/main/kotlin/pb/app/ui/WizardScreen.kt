@@ -25,13 +25,18 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -130,7 +135,7 @@ private fun StepLayout(
                 verticalArrangement = Arrangement.spacedBy(8.dp), content = bottom)
         },
     ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
+        Column(Modifier.fillMaxSize().padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
             VSpace(8.dp)
             if (title != null) Text(title, style = MaterialTheme.typography.headlineMedium)
             if (subtitle != null) { VSpace(8.dp); Text(subtitle, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -376,7 +381,13 @@ private fun WifiStep(c: SetupController, single: Boolean) {
                 else -> StatusLine(Health.NEUTRAL, "Not on Wi-Fi yet", "Choose a network below")
             }
         }
-        if (s?.wifi != WifiState.CONNECTED || showList) {
+        if (joining != null || other) {
+            VSpace(16.dp)
+            JoinCard(joining, onCancel = { joining = null; other = false }) { ssid, pw ->
+                joining = null; other = false; showList = false
+                c.joinWifi(ssid, pw)
+            }
+        } else if (s?.wifi != WifiState.CONNECTED || showList) {
             VSpace(16.dp)
             SectionCard {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -400,36 +411,44 @@ private fun WifiStep(c: SetupController, single: Boolean) {
             }
         }
     }
-    if (joining != null || other) {
-        JoinDialog(joining, onDismiss = { joining = null; other = false }) { ssid, pw ->
-            joining = null; other = false; showList = false
-            c.joinWifi(ssid, pw)
-        }
-    }
 }
 
+/**
+ * Network name (for "Other network") and password, inline in the step rather than in a dialog: on the iQOO, Gboard
+ * attached to a dead fallback connection inside a Compose dialog window and typed characters never arrived.
+ */
 @Composable
-private fun JoinDialog(net: WifiNetwork?, onDismiss: () -> Unit, onJoin: (String, String) -> Unit) {
-    var ssid by remember { mutableStateOf(net?.ssid ?: "") }
-    var pw by remember { mutableStateOf("") }
+private fun JoinCard(net: WifiNetwork?, onCancel: () -> Unit, onJoin: (String, String) -> Unit) {
+    var ssid by rememberSaveable(net?.ssid) { mutableStateOf(net?.ssid ?: "") }
+    var pw by remember(net?.ssid) { mutableStateOf("") }
     var show by remember { mutableStateOf(false) }
+    val other = net == null
     val needsPw = net?.secure ?: true
-    val ok = ssid.isNotBlank() && ssid.toByteArray().size <= 32 && (!needsPw || pw.length in 8..63 || (net == null && pw.isEmpty()))
-    AlertDialog(onDismissRequest = onDismiss,
-        title = { Text(net?.ssid ?: "Other network") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (net == null) OutlinedTextField(ssid, { ssid = it }, label = { Text("Network name") }, singleLine = true)
-                if (needsPw) OutlinedTextField(pw, { pw = it }, label = { Text(if (net == null) "Password (empty for an open network)" else "Password") }, singleLine = true,
-                    visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    trailingIcon = { TextButton(onClick = { show = !show }) { Text(if (show) "Hide" else "Show") } })
-                Text("The password goes to the board over the encrypted Bluetooth link. PhoneBridge doesn't keep it.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val ok = WifiList.canJoin(ssid, pw, secure = needsPw, other = other)
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(net?.ssid) { runCatching { focus.requestFocus() } }
+    SectionCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(net?.ssid ?: "Other network", style = MaterialTheme.typography.titleMedium)
+            if (other) OutlinedTextField(ssid, { ssid = it }, label = { Text("Network name") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus))
+            if (needsPw) OutlinedTextField(pw, { pw = it },
+                label = { Text(if (other) "Password (empty for an open network)" else "Password") }, singleLine = true,
+                visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = if (show) KeyboardType.Text else KeyboardType.Password,
+                    autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (ok) onJoin(ssid.trim(), pw) }),
+                trailingIcon = { TextButton(onClick = { show = !show }) { Text(if (show) "Hide" else "Show") } },
+                modifier = Modifier.fillMaxWidth().then(if (other) Modifier else Modifier.focusRequester(focus)))
+            Text("The password goes to the board over the encrypted Bluetooth link. PhoneBridge doesn't keep it.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
+                TextButton(onClick = onCancel) { Text("Cancel") }
+                Button(onClick = { onJoin(ssid.trim(), pw) }, enabled = ok) { Text("Join") }
             }
-        },
-        confirmButton = { Button(onClick = { onJoin(ssid.trim(), pw) }, enabled = ok) { Text("Join") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+        }
+    }
 }
 
 // ---- 7. Cloud ----
