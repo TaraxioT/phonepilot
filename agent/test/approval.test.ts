@@ -46,6 +46,26 @@ async function request(state: RunState, decisions: ApprovalState[], signal = new
 }
 
 describe("approval gate on a screen hidden from screen sharing", () => {
+  const n = (id: string, label: { text?: string; desc?: string }, x: number, y: number) =>
+    ({ id, ...label, cls: "android.widget.TextView", clickable: true, editable: false, x, y, w: 0.1, h: 0.04 });
+
+  it("tap_text finds its target in the layout, so a label next to Send is gated", async () => {
+    const state = new RunState();
+    state.shown({ ...makeFrame({ w: 461, h: 1024, ocr: [] }), hidden: true,
+      a11y: [n("1", { text: "Hi Mom" }, 0.7, 0.9), n("2", { desc: "Send" }, 0.76, 0.9)] });
+    expect(denied(await gate(state, "tap_text", { text: "Hi Mom" }))).toBe(true);
+  });
+
+  it("tap_text's occurrence counts the way performAction does: a layout duplicate of an OCR match is not a second match", async () => {
+    const state = new RunState();
+    state.shown({ ...makeFrame({ w: 1000, h: 2000, ocr: [box("Reply", 0.1, 0.1, 0.1, 0.04), box("Reply", 0.38, 0.88, 0.1, 0.04),
+      box("Send", 0.45, 0.88, 0.1, 0.04)] }), a11y: [n("1", { text: "Reply" }, 0.1, 0.1)] });
+    // The second on-screen "Reply" is next to Send; the layout's copy of the first must not take its place.
+    expect(denied(await gate(state, "tap_text", { text: "Reply", occurrence: 2 }))).toBe(true);
+    state.approvedToken = null;
+    expect(denied(await gate(state, "tap_text", { text: "Reply", occurrence: 1 }))).toBe(false);
+  });
+
   it("a tap on the layout's Send button needs approval even though the black image has no OCR", async () => {
     const state = new RunState();
     state.shown({ ...makeFrame({ w: 461, h: 1024, ocr: [] }), hidden: true, fg: "com.whatsapp",

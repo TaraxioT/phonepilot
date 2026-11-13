@@ -4,7 +4,7 @@
 import { type HookCallback, type SdkMcpToolDefinition, tool } from "@anthropic-ai/claude-agent-sdk";
 import { APPROVAL_TTL_MS } from "@esp-auto/contracts";
 import type { ApprovalStatusResponse, CreateApprovalRequest, CreateApprovalResponse, RunEvent, StartAgentRun } from "@esp-auto/contracts";
-import { approvalGate, findText, pxToNorm } from "@esp-auto/core";
+import { approvalGate, findOnFrame, pxToNorm } from "@esp-auto/core";
 import { nodeBoxes } from "../tools/layout.js";
 import { z } from "zod";
 import { fail, ok, textBlock } from "../tools/result.js";
@@ -18,12 +18,12 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : n
 
 /** What the gate needs to know about a pointer tool call: where it lands and, for tap_text, the label. */
 function targetOf(state: RunState, toolName: string, toolInput: Record<string, unknown>): { target: { x: number; y: number } | null; text?: string } {
-  const ocr = gateBoxes(state);
   if (toolName === "mcp__phone__tap_text") {
     const text = typeof toolInput.text === "string" ? toolInput.text : "";
     const occurrence = num(toolInput.occurrence) ?? 1;
-    const b = findText(ocr, text, occurrence);
-    return { target: b ? { x: b.x + b.w / 2, y: b.y + b.h / 2 } : null, text };
+    // The same lookup performAction's tap_text uses, so the gate checks the spot that will actually be tapped.
+    const m = state.lastFrame ? findOnFrame(state.lastFrame, text, { occurrence }) : null;
+    return { target: m ? { x: m.cx, y: m.cy } : null, text };
   }
   const x = num(toolInput.x);
   const y = num(toolInput.y);
