@@ -87,10 +87,19 @@ export async function startRepairRun(env: Env, rigId: string, req: RepairRequest
   return runId;
 }
 
+/**
+ * Approvals are off unless the Worker has REQUIRE_APPROVALS=1 (the user removed them from the UI; same switch as the
+ * agent's approval hook). Read untyped because cloud/src/env.ts is frozen and the var is optional.
+ */
+export function approvalsRequired(env: { REQUIRE_APPROVALS?: string | undefined }): boolean {
+  return env.REQUIRE_APPROVALS?.trim() === "1";
+}
+
 export function workflowDeps(env: Env, p: RecipeRunParams): RecipeRunDeps {
   const port = hubRigPort(env, p.rigId, p.runId);
   return {
     ...port,
+    requireApprovals: approvalsRequired(env as Env & { REQUIRE_APPROVALS?: string }),
     loadRecipe: async (recipeId, version) => {
       const r = await getRecipe(env.DB, recipeId, version);
       if (!r) throw new HubError("not_found", `recipe ${recipeId} v${version}`);

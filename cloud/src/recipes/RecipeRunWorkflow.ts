@@ -27,6 +27,11 @@ export interface RepairRequest {
 /** Everything the replay needs from the outside world; the Workflow wires the real ones (runs.ts), tests pass fakes. */
 export interface RecipeRunDeps {
   hub: HubClient;
+  /**
+   * When false (the default, REQUIRE_APPROVALS unset), steps marked `approve: true` run without asking; the flag stays
+   * in the recipe so approvals can be turned back on.
+   */
+  requireApprovals: boolean;
   status(): Promise<RigStatus>;
   emit(ev: RunEvent): Promise<void>;
   loadRecipe(recipeId: string, version: number): Promise<Recipe>;
@@ -104,7 +109,7 @@ export async function runRecipe(p: RecipeRunParams, deps: RecipeRunDeps, step: S
     for (let i = 0; i < rec.steps.length && !failure; i++) {
       const action = rec.steps[i]!;
 
-      if (action.op === "tap_text" && action.approve) {
+      if (deps.requireApprovals && action.op === "tap_text" && action.approve) {
         const { approvalId } = await step.do(`a${i}-request`, NO_RETRY, async () => {
           let frameKey: string | null = null;
           try {

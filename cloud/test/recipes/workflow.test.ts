@@ -2,6 +2,7 @@ import { type ApprovalState, HubError, type Recipe, type RecipeDraft, type RigSt
 import { box, FakeHub } from "@esp-auto/core/testing";
 import { describe, expect, it } from "vitest";
 import { type RecipeRunDeps, type RepairRequest, runRecipe, type StepLike } from "../../src/recipes/RecipeRunWorkflow.js";
+import { approvalsRequired } from "../../src/recipes/runs.js";
 
 function recipe(draft: Partial<RecipeDraft> & Pick<RecipeDraft, "steps">): Recipe {
   return RecipeSchema.parse({ id: "rcp1", version: 2, name: "SMS myself", platform: "android", params: {}, ...draft });
@@ -10,7 +11,8 @@ function recipe(draft: Partial<RecipeDraft> & Pick<RecipeDraft, "steps">): Recip
 const status = (mode: "touch" | "abs_mouse" | "rel_mouse" = "touch"): RigStatus => ({ rigId: "rig1", paused: false, activeRunId: "run1",
   bridge: { online: true, mode, bleConnected: true, lastSeen: 1 }, phone: { online: true, platform: "android", lastSeen: 1 } });
 
-function harness(r: Recipe, opts: { hub?: FakeHub; approvals?: ApprovalState[]; statusError?: Error } = {}) {
+/** `requireApprovals` mirrors REQUIRE_APPROVALS; production default is off. */
+function harness(r: Recipe, opts: { hub?: FakeHub; approvals?: ApprovalState[]; statusError?: Error; requireApprovals?: boolean } = {}) {
   const hub = opts.hub ?? new FakeHub();
   const events: RunEvent[] = [];
   const runStatus: { status: RunStatus; summary?: string }[] = [];
@@ -21,6 +23,7 @@ function harness(r: Recipe, opts: { hub?: FakeHub; approvals?: ApprovalState[]; 
   const answers = [...(opts.approvals ?? [])];
   const deps: RecipeRunDeps = {
     hub,
+    requireApprovals: opts.requireApprovals ?? false,
     status: async () => { if (opts.statusError) throw opts.statusError; return status(); },
     emit: async (ev) => { events.push(ev); },
     loadRecipe: async (id, v) => { expect([id, v]).toEqual([r.id, r.version]); return r; },
@@ -76,9 +79,27 @@ describe("runRecipe", () => {
     expect(h.released).toEqual(["finish"]);
   });
 
-  it("step with approve:true creates an approval and waits; denied → run failed with approval_denied", async () => {
+  it("approvals off (default): an approve:true step just runs, with no approval and no waiting", async () => {
     const steps: RecipeDraft["steps"] = [{ op: "tap_text", text: "Send", occurrence: 1, approve: true }];
-    const h = harness(recipe({ steps }), { hub: new FakeHub([{ ocr: [box("Send")] }]), approvals: ["pending", "pending", "denied"] });
+    const h = harness(recipe({ steps }), { hub: new FakeHub([{ ocr: [box("Send")] }]), approvals: ["denied"] });
+    expect(await h.run()).toMatchObject({ outcome: "succeeded" });
+    expect(h.approvals).toEqual([]);
+    expect(h.hub.commands.map((c) => c.op)).toEqual(["tap"]);
+    expect(h.steps.map((s) => s.name)).toEqual(["start", "s0", "finish"]);
+    expect(h.events.flatMap((e) => (e.type === "status" ? [e.status] : []))).toEqual(["running"]);
+    expect(h.runStatus.map((s) => s.status)).toEqual(["running", "succeeded"]);
+  });
+
+  it("REQUIRE_APPROVALS=1 turns approvals on; anything else leaves them off", () => {
+    expect(approvalsRequired({ REQUIRE_APPROVALS: "1" })).toBe(true);
+    expect(approvalsRequired({ REQUIRE_APPROVALS: " 1 " })).toBe(true);
+    for (const v of [undefined, "", "0", "false", "yes"]) expect(approvalsRequired({ REQUIRE_APPROVALS: v }), String(v)).toBe(false);
+    expect(approvalsRequired({})).toBe(false);
+  });
+
+  it("approvals on: step with approve:true creates an approval and waits; denied → run failed with approval_denied", async () => {
+    const steps: RecipeDraft["steps"] = [{ op: "tap_text", text: "Send", occurrence: 1, approve: true }];
+    const h = harness(recipe({ steps }), { hub: new FakeHub([{ ocr: [box("Send")] }]), approvals: ["pending", "pending", "denied"], requireApprovals: true });
     expect(await h.run()).toMatchObject({ outcome: "failed" });
 
     expect(h.approvals).toHaveLength(1);
@@ -93,9 +114,9 @@ describe("runRecipe", () => {
     expect(h.repairs).toEqual([]);
   });
 
-  it("approved approval lets the step run, then status returns to running", async () => {
+  it("approvals on: an approved approval lets the step run, then status returns to running", async () => {
     const steps: RecipeDraft["steps"] = [{ op: "tap_text", text: "Send", occurrence: 1, approve: true }];
-    const h = harness(recipe({ steps }), { hub: new FakeHub([{ ocr: [box("Send")] }]), approvals: ["approved"] });
+    const h = harness(recipe({ steps }), { hub: new FakeHub([{ ocr: [box("Send")] }]), approvals: ["approved"], requireApprovals: true });
     expect(await h.run()).toMatchObject({ outcome: "succeeded" });
     expect(h.hub.commands.map((c) => c.op)).toEqual(["tap"]);
     const statuses = h.events.flatMap((e) => (e.type === "status" ? [e.status] : []));
@@ -103,9 +124,9 @@ describe("runRecipe", () => {
     expect(h.runStatus.map((s) => s.status)).toEqual(["running", "waiting_approval", "running", "succeeded"]);
   });
 
-  it("an approval still pending after the TTL counts as denied", async () => {
+  it("approvals on: an approval still pending after the TTL counts as denied", async () => {
     const steps: RecipeDraft["steps"] = [{ op: "tap_text", text: "Send", occurrence: 1, approve: true }];
-    const h = harness(recipe({ steps }), { hub: new FakeHub([{ ocr: [box("Send")] }]) }); // always pending
+    const h = harness(recipe({ steps }), { hub: new FakeHub([{ ocr: [box("Send")] }]), requireApprovals: true }); // always pending
     expect(await h.run()).toMatchObject({ outcome: "failed" });
     expect(h.events).toContainEqual({ type: "recipe_step", index: 0, ok: false, error: "approval_denied" });
     expect(h.steps.filter((s) => s.name.startsWith("a0-wait")).length).toBeLessThan(40);
