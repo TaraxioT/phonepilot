@@ -30,6 +30,15 @@ export default {
       const body = (await r.json()) as Record<string, unknown>;
       return Response.json({ status: r.status, workerTotalMs: Date.now() - t0, ...body });
     }
+    if (req.method === "POST" && url.pathname === "/spike/diag") {
+      const r = await stub.fetch(new Request("http://container/diag", { method: "POST" }));
+      return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
+    }
+    if (req.method === "GET" && url.pathname === "/spike/keyinfo") {
+      // Fingerprints only (first 12 hex of SHA-256), to compare with a local key without revealing either.
+      const fp = async (v?: string) => v ? Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v))), (x) => x.toString(16).padStart(2, "0")).join("").slice(0, 12) : null;
+      return Response.json({ key: await fp(env.ANTHROPIC_API_KEY), keyLen: env.ANTHROPIC_API_KEY?.length, workspace: await fp(env.ANTHROPIC_WORKSPACE_ID) });
+    }
     if (req.method === "POST" && url.pathname === "/spike/destroy") {
       await stub.destroy();
       return Response.json({ destroyed: true });

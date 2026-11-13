@@ -72,6 +72,21 @@ http.createServer(async (req, res) => {
       const out = await runSpike(prompt);
       return send(200, { ...out, arrivedUptimeMs, handled, node: process.version, arch: process.arch });
     }
+    if (req.method === "POST" && req.url === "/diag") {
+      // Env var NAMES only, plus two one-token calls straight to the API (with and without the workspace header).
+      const ws = (process.env.ANTHROPIC_CUSTOM_HEADERS ?? "").split(":")[1]?.trim();
+      const call = async (h) => {
+        try {
+          const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "x-api-key": process.env.ANTHROPIC_API_KEY ?? "", "anthropic-version": "2023-06-01", "content-type": "application/json", ...h },
+            body: JSON.stringify({ model: "claude-opus-5-5", max_tokens: 1, messages: [{ role: "user", content: "hi" }] }) });
+          return { status: r.status, body: (await r.text()).slice(0, 300) };
+        } catch (e) { return { error: String(e) }; }
+      };
+      const ip = await fetch("https://cloudflare.com/cdn-cgi/trace").then((r) => r.text()).catch((e) => String(e));
+      return send(200, { envNames: Object.keys(process.env).sort(), keyLen: process.env.ANTHROPIC_API_KEY?.length, wsSet: Boolean(ws),
+        noHeader: await call({}), withHeader: ws ? await call({ "anthropic-workspace-id": ws }) : null,
+        trace: ip.split("\n").filter((l) => /^(loc|colo|warp|gateway)=/.test(l)) });
+    }
     send(404, { error: "not_found" });
   } catch (e) {
     send(500, { error: String(e?.stack ?? e) });

@@ -1,5 +1,45 @@
 # Spike results
 
+## S2 — Agent SDK in a Cloudflare Container (lane A) — PASS
+
+**Setup.** Worker `esp-auto-s2-spike` (`spikes/s2-agent-container/`) → `SpikeContainer` (`@cloudflare/containers`
+0.3.7, `standard-1`, node:22-slim, linux/amd64) → `@anthropic-ai/claude-agent-sdk` 0.3.321 with `claude-opus-5-5`,
+`effort: "low"`, `tools: []` and one in-process MCP tool `ping_image` that returns a 16×16 red PNG `image` block plus
+the text `pong`. `POST /spike` times the round trip inside the Worker; `POST /spike/destroy` forces a cold start. The
+container ran in SIN (Singapore). 2026-11-14, 8 runs, $0.02 in total.
+
+| Run | Worker total | Container handler | SDK init | API time | Result |
+|---|---|---|---|---|---|
+| cold1 | 7.50 s | 6.49 s | 2.41 s | 3.69 s | ✅ red, pong, 1 tool call |
+| warm1 | 5.13 s | 5.09 s | 0.84 s | 3.91 s | ✅ |
+| warm2 | 3.73 s | — | — | — | ❌ Claude Code exited 143 (SIGTERM) |
+| warm3 | 4.94 s | 4.90 s | 1.08 s | 3.79 s | ✅ |
+| cold2 | 7.28 s | 6.09 s | 2.29 s | 3.22 s | ✅ |
+| warm4–6 | 4.46–5.24 s | 4.42–5.20 s | 0.89–1.03 s | 3.23–4.26 s | ✅ ×3 |
+
+| Measure | Value | Target |
+|---|---|---|
+| Final result text through `POST /spike` | 7 of 8 runs | received ✅ |
+| Cold start (whole request, fresh container) | 7.3–7.5 s; container boot ≈ 1.0–1.2 s, SDK init 2.3–2.4 s | < 15 s ✅ |
+| Warm overhead (Worker total − API time) | 0.98–1.28 s | < 3 s ✅ |
+
+**Findings.**
+- The model sees the image: every successful run named the colour and the text.
+- Claude Code adds a line naming a file it saved the image to, next to an MCP tool's image block. The model sometimes
+  mentions it. Harmless.
+- One run in eight failed: the Claude Code subprocess got SIGTERM 3.7 s in, while the container stayed up (the next
+  run was its fourth request). The cause is unknown and didn't recur in 5 more runs. The agent runner already turns
+  this into `done failed` with the error. A retry is not built; revisit if it shows up in real runs.
+- The first two attempts failed with the API error "This API key is not scoped to a workspace" (no tokens billed).
+  The agent now passes an optional `ANTHROPIC_WORKSPACE_ID` secret as Claude Code's `ANTHROPIC_CUSTOM_HEADERS`
+  (`anthropic-workspace-id`). Once that was set, the same key worked with and without the header, from the Mac, from
+  local Docker and from inside the container (`POST /spike/diag`), so the cause of the rejection is unknown. The
+  optional header stays.
+- Running the amd64 image on Apple Silicon Docker (qemu) crashes Claude Code's Bun runtime with `MemoryExhaustion`. For
+  local runs, build the image for `linux/arm64`.
+
+**Decision:** the Agent SDK runs in a Cloudflare Container (`agent/Dockerfile`, `AgentContainer`). No fallback needed.
+
 ## S3 — iOS broadcast extension (lane I) — PARTIAL, 30-minute run pending 👤
 
 **Setup.** iPhone 16 Pro, iOS 27.0.1, Debug build of `PhoneBridge` + `PhoneBridgeBroadcast`. The stand-in hub
