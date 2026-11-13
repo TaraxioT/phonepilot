@@ -42,7 +42,7 @@ class MessagesTest {
 
     @Test fun frameRequestAppliesContractDefaults() {
         val req = Messages.decodeInbound("""{"t":"frame_req","id":"x"}""") as FrameRequest
-        assertEquals(FrameRequest(id = "x", maxSide = 1024, quality = 0.7, ocr = true, a11y = false, settleMs = 300), req)
+        assertEquals(FrameRequest(id = "x", maxSide = 1024, quality = 0.7, ocr = true, a11y = true, settleMs = 300), req)
     }
 
     @Test fun rejectsInvalidFixtures() {

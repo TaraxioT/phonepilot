@@ -4,6 +4,9 @@ import android.accessibilityservice.AccessibilityService
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import pb.core.Foreground
+import pb.core.WindowFacts
 import pb.core.A11yNode
 import pb.core.Normalize
 import pb.core.TreeNode
@@ -18,11 +21,26 @@ class TreeService : AccessibilityService() {
     override fun onInterrupt() {}
     override fun onDestroy() { if (instance === this) instance = null; super.onDestroy() }
 
-    fun snapshot(screenW: Int, screenH: Int): List<A11yNode> {
-        val roots = runCatching { windows.sortedByDescending { it.layer }.mapNotNull { it.root } }.getOrDefault(emptyList())
-            .ifEmpty { listOfNotNull(rootInActiveWindow) }
-        return Normalize.flatten(roots.map(::Node), screenW, screenH)
+    data class Snapshot(val nodes: List<A11yNode>, val fg: String?)
+
+    /** The active app's nodes first (then other apps, system bars, keyboard last), capped at 400; and the foreground package. */
+    fun snapshot(screenW: Int, screenH: Int): Snapshot {
+        val wins = runCatching { windows.toList() }.getOrDefault(emptyList())
+        val facts = wins.associateWith(::facts)
+        val ordered = Foreground.order(wins) { facts.getValue(it) }
+        val roots = ordered.mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
+        val fg = Foreground.pick(facts.values.toList()) ?: rootInActiveWindow?.packageName?.toString()
+        return Snapshot(Normalize.flatten(roots.map(::Node), screenW, screenH), fg)
     }
+
+    /** Just the foreground package (cheap: no tree walk). */
+    fun foreground(): String? = runCatching { Foreground.pick(windows.map(::facts)) }.getOrNull()
+        ?: rootInActiveWindow?.packageName?.toString()
+
+    private fun facts(w: AccessibilityWindowInfo) = WindowFacts(
+        type = w.type, active = w.isActive, focused = w.isFocused, layer = w.layer,
+        pkg = runCatching { w.root?.packageName?.toString() }.getOrNull(),
+    )
 
     private class Node(private val n: AccessibilityNodeInfo) : TreeNode {
         private val r = Rect().also { n.getBoundsInScreen(it) }

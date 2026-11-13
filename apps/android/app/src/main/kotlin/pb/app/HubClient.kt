@@ -137,7 +137,11 @@ class HubClient(
                 webSocket.close(1000, null)
             }
 
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = done("closed $code $reason")
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                // The hub closes 4002 "frame timeout" / 4003 "phone idle" to make us start over: no backoff.
+                if (code == 4002 || code == 4003) reconnectNow = true
+                done("closed $code $reason")
+            }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 val code = response?.code

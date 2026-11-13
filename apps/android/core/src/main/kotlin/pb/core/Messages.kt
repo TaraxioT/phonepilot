@@ -51,7 +51,8 @@ data class FrameRequest(
     val maxSide: Int = 1024,
     val quality: Double = 0.7,
     val ocr: Boolean = true,
-    val a11y: Boolean = false,
+    /** Default true since 34d7229: screen-share protection can blank an app's pixels but not its accessibility tree. */
+    val a11y: Boolean = true,
     val settleMs: Int = 300,
     val findPointer: FindPointer? = null,
 )
@@ -69,6 +70,10 @@ data class FrameResponse(
     val ocr: List<OcrBox>,
     val a11y: List<A11yNode>? = null,
     val pointer: Pointer? = null,
+    /** Foreground app package, when known. */
+    val fg: String? = null,
+    /** True when the image is blank because the foreground app hides itself from screen sharing. */
+    val hidden: Boolean? = null,
 )
 
 @Serializable enum class FrameErrorCode { not_broadcasting, too_large, internal }

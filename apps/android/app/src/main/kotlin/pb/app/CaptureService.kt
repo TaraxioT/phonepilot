@@ -34,6 +34,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
 import pb.core.Caps
 import pb.core.FrameErrorCode
+import pb.core.Blank
 import pb.core.FrameRequest
 import pb.core.FrameResponse
 import pb.core.FrameResult
@@ -191,11 +192,16 @@ class CaptureService : Service(), PhoneProtocol.Port {
             ?: return FrameResult.Err(FrameErrorCode.not_broadcasting)
         val (bitmap, _) = copied
         // The tree is read right after the image so both describe the same screen.
-        val a11y = if (req.a11y) TreeService.instance?.let { tree ->
+        val tree = TreeService.instance
+        val snap = if (req.a11y && tree != null) {
             runCatching { tree.snapshot(bitmap.width, bitmap.height) }.onFailure { Log.w(TAG, "a11y", it) }.getOrNull()
         } else null
+        val a11y = snap?.nodes
+        val fg = snap?.fg ?: tree?.let { runCatching { it.foreground() }.getOrNull() }
         val jpeg = FrameEncoder.encode(bitmap, req.maxSide, req.quality)
         if (jpeg == null) { bitmap.recycle(); return FrameResult.Err(FrameErrorCode.too_large) }
+        // Screen-share protection blacks out some apps (WhatsApp chats): say so when the tree shows what's really there.
+        val hidden = Blank.hidden(FrameEncoder.lumaStats(jpeg.scaled), a11y?.size ?: 0, fg, packageName)
         val tEnc = SystemClock.elapsedRealtime()
         // OCR at ≥ 1280 px longest side even for small JPEGs: small UI text needs the pixels.
         val ocr = if (req.ocr) ocr(bitmap, jpeg) else emptyList()
@@ -203,11 +209,12 @@ class CaptureService : Service(), PhoneProtocol.Port {
             id = req.id, ts = System.currentTimeMillis(), w = jpeg.w, h = jpeg.h,
             jpegB64 = Base64.encodeToString(jpeg.bytes, Base64.NO_WRAP),
             ocr = ocr, a11y = a11y, pointer = null,
+            fg = fg, hidden = if (hidden) true else null,
         )
         if (jpeg.scaled !== bitmap) jpeg.scaled.recycle()
         bitmap.recycle()
         val ms = SystemClock.elapsedRealtime() - t0
-        Log.i(TAG, "frame ${req.id} ${jpeg.w}x${jpeg.h} ${jpeg.bytes.size}B ocr=${ocr.size} a11y=${a11y?.size} " +
+        Log.i(TAG, "frame ${req.id} ${jpeg.w}x${jpeg.h} ${jpeg.bytes.size}B ocr=${ocr.size} a11y=${a11y?.size} fg=$fg hidden=$hidden " +
             "settle+enc=${tEnc - t0}ms ocr=${SystemClock.elapsedRealtime() - tEnc}ms total=${ms}ms")
         RigState.update { it.copy(frames = it.frames + 1, lastFrameMs = ms) }
         return FrameResult.Ok(res)
