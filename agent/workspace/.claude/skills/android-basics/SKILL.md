@@ -29,4 +29,5 @@ description: How to drive an Android phone through the phone tools - Home, Back 
   and tap a node at its px centre.
 - Apps such as WhatsApp hide their screen from screen sharing on Android 15+: the image is black, but the layout list
   and taps still work. Find the field, contact or button in the layout list, tap its centre, then check the layout
-  again. Sending still needs request_approval first: the gate reads the layout's labels too.
+  again. Before tapping Send, check the recipient and the message text in the layout list (and if this run offers
+  `request_approval`, call it first).

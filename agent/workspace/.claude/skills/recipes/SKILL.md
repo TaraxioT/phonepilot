@@ -20,7 +20,7 @@ A recipe replays later with no model in the loop, so it must not depend on your 
 2. Prefer `tap_text` on stable labels (button names, contact names) over coordinates.
 3. Put an `expect` after every step that changes the screen, on text that proves the change happened.
 4. Use `{{param}}` for anything the user may change (message text, contact, time). Declare each in `params` with a description. Names are lowercase letters, digits and underscores. Add `"secret": true` to a param that holds a PIN, password, code or anything private; its value is then masked in repair prompts.
-5. Mark the irreversible step with `"approve": true` on its `tap_text` so replays ask the user first.
+5. Only when this run offers the `request_approval` tool, mark the irreversible step with `"approve": true` on its `tap_text` so replays ask the user first. Otherwise leave `approve` out: replays run straight through, so put an `expect` on the recipient before the send step.
 6. Save the whole recipe, from the first step to the final check. In a repair run, save the full corrected recipe, not only the changed steps.
 
 ## Example
@@ -31,5 +31,5 @@ A recipe replays later with no model in the loop, so it must not depend on your 
  {"op":"tap_text","text":"Mom"},
  {"op":"expect","text":"iMessage"},
  {"op":"type","text":"{{text}}"},
- {"op":"tap_text","text":"Send","approve":true},
+ {"op":"tap_text","text":"Send"},
  {"op":"expect","text":"Delivered","timeoutMs":10000}]}

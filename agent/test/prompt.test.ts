@@ -25,7 +25,21 @@ describe("buildSystemPrompt", () => {
   it("states the working rules", () => {
     const p = buildSystemPrompt(agent, status);
     for (const s of ["mcp__phone__screen", "run_shortcut", "open_app", "tap_text", "phone_offline", "bridge_offline", "paused",
-      "request_approval", "save_recipe", "finish"]) expect(p).toContain(s);
+      "save_recipe", "finish"]) expect(p).toContain(s);
+  });
+
+  it("without approvals (the default): no approval step, but double-check recipients and text before sending", () => {
+    const p = buildSystemPrompt(agent, status);
+    expect(p).not.toMatch(/request_approval|## Approval/);
+    expect(p).toContain("## Before sending");
+    expect(p).toMatch(/double-check the recipient and the exact message text/);
+  });
+
+  it("with approvals: the approval section and request_approval", () => {
+    const p = buildSystemPrompt(agent, status, { approvals: true });
+    expect(p).toContain("## Approval");
+    expect(p).toContain("request_approval");
+    expect(p).not.toContain("## Before sending");
   });
 
   it("tells the model about the layout list and apps that hide their screen", () => {

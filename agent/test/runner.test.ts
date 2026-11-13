@@ -2,7 +2,7 @@ import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { RunEvent, StartAgentRun } from "@esp-auto/contracts";
 import { FakeHub } from "@esp-auto/core/testing";
 import { describe, expect, it } from "vitest";
-import { agentModel, placementNote, type QueryFn, RunStop, runAgent, sdkEnv } from "../src/runner.js";
+import { agentModel, approvalsEnabled, placementNote, type QueryFn, RunStop, runAgent, sdkEnv } from "../src/runner.js";
 import { RunState } from "../src/tools/state.js";
 
 const input: StartAgentRun = { runId: "run_01", rigId: "rig_01", kind: "agent", prompt: "Open Settings", platform: "ios" };
@@ -181,15 +181,54 @@ describe("runAgent", () => {
     expect(seen[0]!.options.mcpServers!.phone).toMatchObject({ type: "sdk", name: "phone" });
   });
 
-  it("registers the approval gate as a blocking PreToolUse hook", async () => {
+  /** Tool names on the in-process phone MCP server (the SDK keeps them on the McpServer instance). */
+  const phoneTools = (o: Options) => Object.keys((o.mcpServers!.phone as unknown as { instance: { _registeredTools: object } }).instance._registeredTools);
+
+  async function withApprovalsEnv<T>(value: string | undefined, fn: () => Promise<T>): Promise<T> {
+    const before = process.env.REQUIRE_APPROVALS;
+    if (value === undefined) delete process.env.REQUIRE_APPROVALS;
+    else process.env.REQUIRE_APPROVALS = value;
+    try {
+      return await fn();
+    } finally {
+      if (before === undefined) delete process.env.REQUIRE_APPROVALS;
+      else process.env.REQUIRE_APPROVALS = before;
+    }
+  }
+
+  it("approvals are off unless REQUIRE_APPROVALS=1", () => {
+    expect(approvalsEnabled({})).toBe(false);
+    expect(approvalsEnabled({ REQUIRE_APPROVALS: "0" })).toBe(false);
+    expect(approvalsEnabled({ REQUIRE_APPROVALS: "true" })).toBe(false);
+    expect(approvalsEnabled({ REQUIRE_APPROVALS: "1" })).toBe(true);
+  });
+
+  it("by default: no approval hook, no request_approval tool, no approval wording in the prompt", async () => {
     const { q, seen } = fakeQuery(async function* () {
       yield result("success");
     });
-    await runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q });
-    const pre = seen[0]!.options.hooks?.PreToolUse;
+    await withApprovalsEnv(undefined, () =>
+      runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q }));
+    const o = seen[0]!.options;
+    expect(o.hooks?.PreToolUse ?? []).toEqual([]);
+    expect(phoneTools(o)).not.toContain("request_approval");
+    expect(phoneTools(o)).toContain("tap");
+    expect(o.systemPrompt).not.toContain("request_approval");
+  });
+
+  it("with REQUIRE_APPROVALS=1: the approval gate is a blocking PreToolUse hook and request_approval is offered", async () => {
+    const { q, seen } = fakeQuery(async function* () {
+      yield result("success");
+    });
+    await withApprovalsEnv("1", () =>
+      runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q }));
+    const o = seen[0]!.options;
+    const pre = o.hooks?.PreToolUse;
     expect(pre).toHaveLength(1);
     expect(pre![0]!.hooks).toHaveLength(1);
     expect(pre![0]!.onFailure).toBe("block");
+    expect(phoneTools(o)).toContain("request_approval");
+    expect(o.systemPrompt).toContain("request_approval");
   });
 
   it("sdkEnv passes only what the Claude Code subprocess needs, never host auth or the internal token", () => {

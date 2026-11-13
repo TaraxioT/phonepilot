@@ -27,4 +27,4 @@ description: How to drive an iPhone through the phone tools - Spotlight and Shor
 
 ## Things that look like progress but are not
 - A Spotlight result list does not mean the app opened. Check the next screenshot.
-- Alerts ("Allow …", "Trust …", "Sign in") need the user. Approve-type buttons are gated; anything about passwords or accounts, finish failed and say what the phone is asking.
+- Alerts ("Allow …", "Trust …", "Sign in") need the user. Buttons that send, pay or confirm act at once (if this run offers `request_approval`, call it first), so check the recipient and text before tapping; anything about passwords or accounts, finish failed and say what the phone is asking.

@@ -10,6 +10,11 @@ import { RunState } from "./tools/state.js";
 /** A model suited to everyday phone tasks; AGENT_MODEL (container env) overrides it. */
 export const DEFAULT_MODEL = "claude-sonnet-5-5";
 export const agentModel = (env: NodeJS.ProcessEnv = process.env): string => env.AGENT_MODEL?.trim() || DEFAULT_MODEL;
+/**
+ * User decision (2026-11-14): runs go straight through without an Approve/Deny step. REQUIRE_APPROVALS=1 in the container
+ * env turns the approval gate (PreToolUse hook), the request_approval tool and the prompt's approval section back on.
+ */
+export const approvalsEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => env.REQUIRE_APPROVALS?.trim() === "1";
 /** Agent SDK cwd: skills live in .claude/skills here. The container image copies agent/workspace to the default. */
 export const workspaceDir = (): string => process.env.AGENT_WORKSPACE ?? "/home/node/workspace";
 export const MAX_TURNS = 60;
@@ -127,18 +132,21 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
   };
   try {
     await emit({ type: "status", status: "running" });
+    const approvals = approvalsEnabled();
     const phone = createPhoneServer({
       input, hub: deps.hub, state, pointerMode: pointerModeFor(input, deps.status),
       notify: (text) => emit({ type: "agent_text", text }),
       api: { saveRecipe: deps.api ? (r) => deps.api!.saveRecipe(r) : notConfigured },
-      extraTools: [makeRequestApprovalTool({
-        input, state, events: emit, signal: deps.signal,
-        api: deps.api ?? { createApproval: notConfigured, waitApproval: notConfigured },
-      })],
+      extraTools: approvals
+        ? [makeRequestApprovalTool({
+          input, state, events: emit, signal: deps.signal,
+          api: deps.api ?? { createApproval: notConfigured, waitApproval: notConfigured },
+        })]
+        : [],
     });
     const options: Options = {
       model: agentModel(),
-      systemPrompt: buildSystemPrompt(input, deps.status),
+      systemPrompt: buildSystemPrompt(input, deps.status, { approvals }),
       tools: [],
       mcpServers: { phone },
       allowedTools: ["mcp__phone__*"],
@@ -149,7 +157,7 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
       settingSources: ["project"],
       maxTurns: MAX_TURNS,
       abortController,
-      hooks: { PreToolUse: [{ hooks: [makeApprovalHook(state)], onFailure: "block" }] },
+      ...(approvals ? { hooks: { PreToolUse: [{ hooks: [makeApprovalHook(state)], onFailure: "block" as const }] } } : {}),
     };
     for await (const m of (deps.queryImpl ?? query)({ prompt: input.prompt, options })) {
       state.touch();

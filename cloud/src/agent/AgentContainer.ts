@@ -4,14 +4,15 @@ import { getRun, isTerminal } from "../db.js";
 import type { Env } from "../env.js";
 import { failAgentRun, lastEventAt, runVerdict, type TrackedRun, WATCHDOG_EVERY_S } from "./watchdog.js";
 
-/** Optional: AGENT_MODEL overrides the agent's default model (Sonnet 5.5). */
-type AgentEnv = Env & { AGENT_MODEL?: string };
+/** Optional: AGENT_MODEL overrides the agent's default model (Sonnet 5.5); REQUIRE_APPROVALS=1 turns approvals back on. */
+type AgentEnv = Env & { AGENT_MODEL?: string; REQUIRE_APPROVALS?: string };
 
 /** The only Worker values the container sees. */
 export function agentEnvVars(env: AgentEnv): Record<string, string> {
   const vars: Record<string, string> = { ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY, INTERNAL_TOKEN: env.INTERNAL_TOKEN, HUB_BASE_URL: env.HUB_BASE_URL };
   if (env.ANTHROPIC_WORKSPACE_ID) vars.ANTHROPIC_WORKSPACE_ID = env.ANTHROPIC_WORKSPACE_ID;
   if (env.AGENT_MODEL) vars.AGENT_MODEL = env.AGENT_MODEL;
+  if (env.REQUIRE_APPROVALS) vars.REQUIRE_APPROVALS = env.REQUIRE_APPROVALS;
   return vars;
 }
 

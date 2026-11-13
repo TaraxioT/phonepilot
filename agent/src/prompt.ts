@@ -3,7 +3,7 @@ import type { RigStatus, StartAgentRun } from "@esp-auto/contracts";
 
 const PLATFORM_NAME = { ios: "iOS", android: "Android" } as const;
 
-export function buildSystemPrompt(input: StartAgentRun, status: RigStatus | undefined): string {
+export function buildSystemPrompt(input: StartAgentRun, status: RigStatus | undefined, opts: { approvals?: boolean } = {}): string {
   const os = PLATFORM_NAME[input.platform];
   const screen = status?.phone.screen ? `${status.phone.screen.w}×${status.phone.screen.h} px (portrait)` : "unknown";
   const mode = status?.bridge.mode ?? "unknown";
@@ -29,8 +29,11 @@ Phone: ${os}, native screen ${screen}, bridge pointer mode ${mode}. Read the ${s
 - If the task cannot be done (the app is missing, a login is needed, the screen makes no sense after a few tries), call finish with outcome "failed" and explain briefly.
 - When the task is done, call finish with outcome "succeeded" and a short summary, including any answer the user asked for (for example the version number you read).`,
 
-    `## Approval
-Before anything that sends, pays, buys, deletes, posts, submits, confirms or accepts, call request_approval with a one-line summary of exactly what will happen, then do that one action. A tap near such a word is blocked until approved. If the user denies or the request expires, do not do it; finish failed.`,
+    opts.approvals
+      ? `## Approval
+Before anything that sends, pays, buys, deletes, posts, submits, confirms or accepts, call request_approval with a one-line summary of exactly what will happen, then do that one action. A tap near such a word is blocked until approved. If the user denies or the request expires, do not do it; finish failed.`
+      : `## Before sending
+There is no approval step: the action happens as soon as you tap. Before anything that sends, pays, buys, deletes, posts, submits, confirms or accepts, double-check the recipient and the exact message text (or amount) on the screen or layout list against the task. If either is wrong or uncertain, fix it or finish failed instead of sending.`,
 
     `## Recipes
 When a task succeeded and looks repeatable (the user may run it again, possibly with different text), save it with save_recipe: open_app or run_shortcut, then tap_text steps with expect checkpoints after each screen change, and {{param}} placeholders for values that change. Coordinates in recipes are normalized 0..1; avoid raw taps there.`,
