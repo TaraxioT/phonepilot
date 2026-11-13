@@ -138,13 +138,13 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
       { key: KeyName, mods: z.array(Mod).max(4).optional() },
       async ({ key, mods }) => act({ op: "key", key, ...(mods ? { mods } : {}) })),
 
-    tool("system", "System navigation: home, back (Android), app_switcher, search, keyboard_toggle, volume_up, volume_down.",
+    tool("system", "System navigation: home, back (Android only), app_switcher, search (iOS only, opens Spotlight), keyboard_toggle (iOS only), volume_up, volume_down. An action the platform lacks fails with unsupported_on_platform.",
       { action: SystemAction }, async ({ action }) => act({ op: "system", action })),
 
     tool("run_shortcut", "iOS only: run a Shortcut by name through Spotlight. Fastest way to do anything a Shortcut covers.",
       { name: z.string().min(1) }, async ({ name }) => act({ op: "run_shortcut", name })),
 
-    tool("open_app", "Open an app by name through search (Spotlight on iOS, the search key on Android).",
+    tool("open_app", "Open an app by name: Spotlight on iOS; on Android, home, then the app drawer's search (swipe up, tap \"Search apps\", type, tap the result).",
       { name: z.string().min(1) }, async ({ name }) => act({ op: "open_app", name })),
 
     tool("wait_for", "Wait until text appears on screen (or disappears with absent: true).",

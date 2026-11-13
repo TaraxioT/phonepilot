@@ -7,7 +7,10 @@ description: How to drive an Android phone through the phone tools - Home, Back 
 
 ## Navigation keys
 - `system` `home` goes to the home screen, `back` goes back one screen, `app_switcher` shows recent apps. Back is the reliable way out of dialogs and menus.
-- `open_app` presses the search key, types the app name and presses Enter. On some launchers the search key opens a web search instead; if the next screenshot shows a browser or a web results page, go `home` and open the app from the app drawer (swipe up from the bottom of the home screen, then `tap_text` the app name).
+- There is no search key on Android: `system` `search` and `keyboard_toggle` fail with `unsupported_on_platform`.
+
+## Opening apps
+- `open_app` goes home, swipes up to the app drawer, taps its "Search apps" box, types the name and taps the result. Check the next screenshot: if it fails with `text_not_found` (this launcher labels its drawer search differently, or the drawer did not open), look at the screen and open the app yourself: swipe up from the lower half of the home screen, then `tap_text` the app name, scrolling the drawer if needed.
 
 ## Touch
 - The bridge is a touch screen on Android: taps, long presses and swipes behave like a finger.
