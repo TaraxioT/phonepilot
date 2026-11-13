@@ -107,6 +107,18 @@ describe("public API: rig control", () => {
     expect((await startRun(rig.rigId)).status).toBe(201); // rig is free again
   });
 
+  it("POST /api/rigs/:id/stop frees the rig even when cancelling the execution fails", async () => {
+    const rig = await createRig();
+    const { runId } = StartRunResponse.parse(await (await startRun(rig.rigId)).json());
+    cancelRunExecution.mockRejectedValueOnce(new Error("container unreachable"));
+    const res = await post(`/api/rigs/${rig.rigId}/stop`);
+    expect(res.status).toBe(200);
+    expect(RigStatus.parse(await res.json()).activeRunId).toBeNull();
+    expect(RunDetail.parse(await (await api(`/api/runs/${runId}`)).json()).run.status).toBe("cancelled");
+    await post(`/api/rigs/${rig.rigId}/resume`);
+    expect((await startRun(rig.rigId)).status).toBe(201);
+  });
+
   it("POST /api/rigs/:id/stop with no active run just pauses; resume unpauses", async () => {
     const rig = await createRig();
     expect(RigStatus.parse(await (await post(`/api/rigs/${rig.rigId}/stop`)).json()).paused).toBe(true);
@@ -178,13 +190,13 @@ describe("cancelRunExecution", () => {
     const real = realCancel;
     const calls: string[] = [];
     const fakeEnv = {
-      AGENT: { getByName: (n: string) => ({ fetch: async (r: Request) => { calls.push(`${n} ${r.method} ${new URL(r.url).pathname}`); return new Response(null); } }) },
+      AGENT: { getByName: (n: string) => ({ cancelRun: async (runId: string) => { calls.push(`${n} cancelRun ${runId}`); } }) },
       RECIPE_RUN: { get: async (id: string) => ({ terminate: async () => { calls.push(`terminate ${id}`); } }) },
     } as unknown as typeof env;
     const run = { id: "run1", rigId: "rig1", kind: "agent", status: "running", prompt: null, recipeId: null, recipeVersion: null, summary: null,
       startedAt: 0, endedAt: null } as const;
     await real(fakeEnv, run);
     await real(fakeEnv, { ...run, id: "run2", kind: "recipe" });
-    expect(calls).toEqual(["rig1 POST /runs/run1/cancel", "terminate run2"]);
+    expect(calls).toEqual(["rig1 cancelRun run1", "terminate run2"]);
   });
 });

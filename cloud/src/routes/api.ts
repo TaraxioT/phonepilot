@@ -77,12 +77,18 @@ async function stopRig(env: Env, rigId: string): Promise<Response> {
   const hub = hubFor(env, rigId);
   const status = await hub.stop();
   if (status.activeRunId) {
-    const run = await getRun(env.DB, status.activeRunId);
-    if (run && (await setRunStatus(env.DB, run.id, "cancelled", "Stopped by user"))) {
-      await hub.appendRunEvent(run.id, { type: "done", outcome: "cancelled", summary: "Stopped by user" });
+    const runId = status.activeRunId;
+    // Whatever fails below, the rig is freed: a dead run must never keep it.
+    try {
+      const run = await getRun(env.DB, runId);
+      if (run && (await setRunStatus(env.DB, run.id, "cancelled", "Stopped by user"))) {
+        await hub.appendRunEvent(run.id, { type: "done", outcome: "cancelled", summary: "Stopped by user" })
+          .catch((e: unknown) => console.error("stop: done event for", run.id, "not stored", e));
+      }
+      if (run) await runDeps.cancelRunExecution(env, run).catch((e: unknown) => console.error("stop: cancel", run.id, "failed", e));
+    } finally {
+      await hub.releaseRun(runId);
     }
-    if (run) await runDeps.cancelRunExecution(env, run);
-    await hub.releaseRun(status.activeRunId);
   }
   return json(await hub.status());
 }

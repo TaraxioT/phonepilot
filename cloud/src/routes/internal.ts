@@ -61,13 +61,22 @@ export const handleInternal: Handler = async (req, env) => {
     const run = await getRun(env.DB, p.runId!);
     if (!run) throw new HubError("not_found", `run ${p.runId}`);
     const hub = hubFor(env, run.rigId);
+    if (event.type === "done") {
+      // The run's end sticks and the rig is freed even if storing the event fails.
+      try {
+        await hub.appendRunEvent(run.id, event);
+      } finally {
+        try {
+          await setRunStatus(env.DB, run.id, event.outcome, event.summary);
+        } finally {
+          await hub.releaseRun(run.id);
+        }
+      }
+      return noContent();
+    }
     await hub.appendRunEvent(run.id, event);
     // The run owner reports progress through events; mirror them onto the run row.
     if (event.type === "status") await setRunStatus(env.DB, run.id, event.status);
-    if (event.type === "done") {
-      await setRunStatus(env.DB, run.id, event.outcome, event.summary);
-      await hub.releaseRun(run.id);
-    }
     return noContent();
   }
   throw new HubError("not_found", `${m} ${pathname}`);

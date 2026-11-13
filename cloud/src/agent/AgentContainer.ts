@@ -47,6 +47,16 @@ export class AgentContainer extends Container<Env> {
     await this.schedule(WATCHDOG_EVERY_S, "checkRun");
   }
 
+  /** Cancels `runId` if the container is running it; a stopped container is not started for this. Stops watching it. */
+  async cancelRun(runId: string): Promise<void> {
+    if (this.ctx.container?.running) {
+      const res = await this.containerFetch(`http://agent/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" });
+      await res.body?.cancel();
+    }
+    const tracked = await this.ctx.storage.get<TrackedRun>("run");
+    if (tracked?.runId === runId) await this.ctx.storage.delete("run");
+  }
+
   /** Watchdog: fails the tracked run if the container died, lost it, or it stopped making progress. */
   async checkRun(): Promise<void> {
     const tracked = await this.ctx.storage.get<TrackedRun>("run");

@@ -8,9 +8,8 @@ export async function cancelRunExecution(env: Env, run: Run): Promise<void> {
     if (run.kind === "recipe") {
       await (await env.RECIPE_RUN.get(run.id)).terminate();
     } else {
-      const res = await env.AGENT.getByName(run.rigId).fetch(
-        new Request(`http://agent/runs/${encodeURIComponent(run.id)}/cancel`, { method: "POST" }));
-      await res.body?.cancel();
+      // Through the DO, which only reaches a running container (a fetch would start a stopped one just to cancel).
+      await env.AGENT.getByName(run.rigId).cancelRun(run.id);
     }
   } catch (e) {
     console.warn("cancelRunExecution", run.id, e instanceof Error ? e.message : e);

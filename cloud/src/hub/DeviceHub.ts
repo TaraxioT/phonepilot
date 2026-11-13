@@ -6,7 +6,7 @@ import {
 } from "@esp-auto/contracts";
 import { DurableObject } from "cloudflare:workers";
 import { ulid } from "ulid";
-import { decideApprovalRow, getRig, insertApproval, insertRunEvent, setRunStatusIf } from "../db.js";
+import { decideApprovalRow, getRig, getRun, insertApproval, insertRunEvent, isTerminal, setRunStatusIf } from "../db.js";
 import { ApprovalBook, DEFAULT_WAIT_MS, MAX_WAIT_MS } from "./approvals.js";
 import type { Env } from "../env.js";
 import { FRAME_BASE_MS, storeFrame } from "./frames.js";
@@ -328,10 +328,19 @@ export class DeviceHub extends DurableObject<Env> {
     this.update((s) => { s.activeRunId = runId; });
   }
 
-  /** Atomically makes `runId` the active run. False when another run is active. */
+  /**
+   * Makes `runId` the active run. False when another run is active. A held run that has already ended in D1 (its
+   * container died, or a release was lost) does not block the rig; one with no row yet is still starting and does.
+   */
   async claimRun(runId: string): Promise<boolean> {
-    const s = this.state();
-    if (s.activeRunId && s.activeRunId !== runId) return false;
+    const held = this.state().activeRunId;
+    if (held && held !== runId) {
+      const run = await getRun(this.env.DB, held);
+      if (!run || !isTerminal(run.status)) return false;
+      // The D1 read let other calls in: only take over if nobody changed the active run meanwhile.
+      if (this.state().activeRunId !== held) return false;
+      console.warn(`rig ${this.rigId()}: run ${held} ended (${run.status}) without freeing the rig; ${runId} takes over`);
+    }
     this.update((st) => { st.activeRunId = runId; });
     return true;
   }

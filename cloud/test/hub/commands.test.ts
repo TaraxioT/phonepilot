@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { CmdEnvelope, DeviceAck, hubErrorCode, RigStatus, StoredRunEvent, UiMessage } from "@esp-auto/contracts";
 import { describe, expect, it } from "vitest";
+import { insertRun } from "../../src/db.js";
 import { hubFor } from "../../src/hub/client.js";
 import type { DeviceHub } from "../../src/hub/DeviceHub.js";
 import { ackTimeoutMs } from "../../src/hub/pending.js";
@@ -202,6 +203,23 @@ describe("DeviceHub commands", () => {
     expect((await hub.status()).activeRunId).toBe("a");
     await hub.releaseRun("a");
     expect(await hub.claimRun("b")).toBe(true);
+  });
+
+  it("claimRun takes over from a run that already ended, never from a live or not-yet-stored one", async () => {
+    const { rig, hub } = await rigWithBridge();
+    const row = (id: string, status: "running" | "failed") => insertRun(env.DB, { id, rigId: rig.rigId, kind: "agent", status, prompt: "p",
+      recipeId: null, recipeVersion: null, summary: null, startedAt: Date.now(), endedAt: status === "failed" ? Date.now() : null });
+    await row("dead", "failed");
+    await row("live", "running");
+    expect(await hub.claimRun("dead")).toBe(true);
+    expect(await hub.claimRun("next")).toBe(true); // "dead" ended without releasing the rig
+    expect((await hub.status()).activeRunId).toBe("next");
+    await hub.releaseRun("next");
+    expect(await hub.claimRun("live")).toBe(true);
+    expect(await hub.claimRun("other")).toBe(false); // a running run keeps the rig
+    await hub.releaseRun("live");
+    expect(await hub.claimRun("unstored")).toBe(true);
+    expect(await hub.claimRun("other")).toBe(false); // no row yet: the run is still starting
   });
 
   it("bridge socket with a wrong token is refused", async () => {
