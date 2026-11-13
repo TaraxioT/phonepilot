@@ -1,5 +1,5 @@
 // Lane C. How the rest of the Worker (lanes R and A) reaches a rig's DeviceHub.
-import type { CommandInput, DeviceAck, Frame, FrameOptions, HubClient } from "@esp-auto/contracts";
+import type { CommandInput, DeviceAck, Frame, FrameOptions, HubClient, TreeOptions, TreeSnapshot, WaitTextInput, WaitTextResult } from "@esp-auto/contracts";
 import type { Env } from "../env.js";
 import type { DeviceHub } from "./DeviceHub.js";
 
@@ -25,5 +25,17 @@ export class DoHubClient implements HubClient {
 
   async setClipboard(text: string): Promise<void> {
     await this.hub.setClipboard(text);
+  }
+
+  async getTree(opts: Partial<TreeOptions> & { runId?: string } = {}): Promise<TreeSnapshot> {
+    return (await this.hub.getTree({ runId: this.runId, ...opts })) as TreeSnapshot;
+  }
+
+  async waitText(req: WaitTextInput): Promise<WaitTextResult> {
+    return (await this.hub.waitText({ runId: this.runId, ...req })) as WaitTextResult;
+  }
+
+  async saveScreenshot(opts: { runId?: string } = {}): Promise<{ name: string }> {
+    return this.hub.saveScreenshot({ runId: this.runId, ...opts });
   }
 }

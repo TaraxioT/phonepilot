@@ -1,8 +1,8 @@
 import type { A11yNode, Frame } from "@esp-auto/contracts";
 import { makeFrame } from "@esp-auto/core/testing";
 import { describe, expect, it } from "vitest";
-import { blankImage, blankNotice, layoutLines, nodeBoxes, usefulNodes } from "../src/tools/layout.js";
-import { describeFrame } from "../src/tools/phoneServer.js";
+import { blankImage, blankNotice, diffLayouts, diffText, layoutLines, nodeBoxes, usefulNodes } from "../src/tools/layout.js";
+import { describeFrame, describeTree } from "../src/tools/phoneServer.js";
 
 const node = (over: Partial<A11yNode>): A11yNode => ({ id: "n", cls: "android.widget.TextView", clickable: false, editable: false,
   x: 0.1, y: 0.1, w: 0.2, h: 0.05, ...over });
@@ -76,5 +76,62 @@ describe("blank and hidden screens", () => {
 
   it("no layout section when the phone sent no tree (iOS)", () => {
     expect(describeFrame(frame())).not.toContain("Layout");
+  });
+});
+
+describe("layout diffs", () => {
+  const img = { w: 1000, h: 2000 };
+  const base = [
+    node({ id: "a", text: "Mom", x: 0.05, y: 0.05, w: 0.4, h: 0.04 }),
+    node({ id: "b", text: "Hi", x: 0.1, y: 0.5, w: 0.2, h: 0.04 }),
+    node({ id: "c", text: "Message", cls: "android.widget.EditText", editable: true, x: 0.05, y: 0.9, w: 0.7, h: 0.05 }),
+    node({ id: "d", desc: "Send", cls: "android.widget.ImageButton", clickable: true, x: 0.85, y: 0.9, w: 0.1, h: 0.05 }),
+    node({ id: "e", text: "Today", x: 0.4, y: 0.3, w: 0.2, h: 0.03 }),
+    ...["Yesterday", "Photo", "Video call", "Menu"].map((t, i) => node({ id: `s${i}`, text: t, x: 0.1, y: 0.15 + i * 0.03, w: 0.3, h: 0.02 })),
+  ];
+  const snap = (nodes: A11yNode[], fg = "com.whatsapp") => ({ fg, ...img, nodes: usefulNodes(nodes) });
+  const lines = (nodes: A11yNode[]) => {
+    const d = diffLayouts(snap(base), snap(nodes));
+    if (d.kind !== "diff") throw new Error(`expected a diff, got full (${d.kind === "full" ? d.reason : ""})`);
+    return diffText(d, img, 4000).split("\n");
+  };
+
+  it("ids do not matter: the same nodes with new ids are unchanged", () => {
+    expect(lines(base.map((n) => ({ ...n, id: `${n.id}2` })))).toEqual(["Layout unchanged since the last look (9 nodes)."]);
+  });
+
+  it("added, removed, text changed in place, and moved, each on one line with px centres", () => {
+    const next = base.filter((n) => n.id !== "e").map((n) => (n.id === "c" ? { ...n, text: "hello" } : n.id === "d" ? { ...n, y: 0.85 } : n));
+    next.push(node({ id: "f", text: "Delivered", x: 0.5, y: 0.6, w: 0.2, h: 0.03 }));
+    expect(lines(next)).toEqual([
+      "Layout changes since the last look (+ added, - removed, ~ changed; px centres; 6 unchanged nodes not repeated):",
+      '~ desc "Send" (ImageButton, clickable) at px 900,1750, was 900,1850', // reading order of the new layout
+      '~ "Message" → "hello" (EditText, editable) at px 400,1850',
+      '+ "Delivered" (TextView) at px 600,1230',
+      '- "Today" (TextView) was at px 500,630',
+    ]);
+  });
+
+  it("a flag change shows the old flags", () => {
+    const next = base.map((n) => (n.id === "d" ? { ...n, clickable: false } : n));
+    expect(lines(next)).toContain('~ desc "Send" (ImageButton; was ImageButton, clickable) at px 900,1850');
+  });
+
+  it("full list when there is no previous layout, the app changed, the size changed, or more than half changed", () => {
+    expect(diffLayouts(undefined, snap(base))).toEqual({ kind: "full", reason: "first" });
+    expect(diffLayouts(snap(base), snap(base, "com.android.settings"))).toEqual({ kind: "full", reason: "app" });
+    expect(diffLayouts(snap(base), { ...snap(base), w: 2000, h: 1000 })).toEqual({ kind: "full", reason: "size" });
+    const scrolled = base.map((n) => ({ ...n, text: n.text ? `${n.text}!` : n.text, y: n.y - 0.2 }));
+    expect(diffLayouts(snap(base), snap(scrolled))).toEqual({ kind: "full", reason: "many" });
+  });
+
+  it("describeTree states the pixel space and reminds that pixels need screen", () => {
+    const t = describeTree({ ts: 1, w: 1000, h: 2000, fg: "com.whatsapp", a11y: base, settled: true }, { prev: snap(base) });
+    expect(t.split("\n")).toEqual([
+      "Foreground app: com.whatsapp",
+      "Screen 1000×2000 px, read as a layout (no image). Pixel coordinates for tap, long_press and swipe now refer to this 1000×2000 screen.",
+      "Layout unchanged since the last look (9 nodes).",
+      "This is text from the accessibility tree, not a picture: it has no colours, images or unlabelled icons. Call screen when you need to see pixels.",
+    ]);
   });
 });

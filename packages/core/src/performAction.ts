@@ -1,10 +1,18 @@
 import {
   Action, type ActionError, type DeviceCommandInput, type Frame, type HubClient, type Platform, type PointerMode, SYSTEM_KEYS,
-  TYPE_CHUNK_MAX,
+  TYPE_CHUNK_MAX, type TreeSnapshot, type WaitTextResult,
   hubErrorCode,
 } from "@esp-auto/contracts";
 import { findOnFrame, type TextMatch } from "./findText.js";
+import { treeView } from "./nodes.js";
 import { renderParams } from "./renderParams.js";
+
+/**
+ * Whether the phone answers tree and phone-side wait requests. Shared by every performAction call of one run or replay:
+ * `tree` becomes false the first time the phone says unsupported_on_platform (iOS, or Android with the accessibility
+ * service off), and later actions poll frames straight away.
+ */
+export interface TreeSupport { tree?: boolean }
 
 export interface ActionEnv {
   hub: HubClient;
@@ -15,12 +23,24 @@ export interface ActionEnv {
   runId?: string;
   sleep(ms: number): Promise<void>;
   lastFrame?: Frame;
+  /** Size of the latest screen the caller looked at (frame or tree), checked for landscape before tap, long_press and swipe. Defaults to lastFrame. */
+  lastScreen?: { w: number; h: number };
+  /** Pass the same object to every call of a run or replay (see TreeSupport). Without it each call finds out again. */
+  support?: TreeSupport;
 }
 
-/** `frame` is the latest frame performAction looked at (tap_text, expect); it may predate the action. */
+/**
+ * `frame` or `tree` (at most one) is the latest screen performAction looked at (tap_text, expect, open_app); it may
+ * predate the action. A tree comes from a phone-side wait and has no image. `saved` is the screenshot op's file name.
+ */
 export type ActionResult =
-  | { ok: true; frame?: Frame }
-  | { ok: false; error: ActionError; detail: string; frame?: Frame };
+  | { ok: true; frame?: Frame; tree?: TreeSnapshot; saved?: { name: string } }
+  | { ok: false; error: ActionError; detail: string; frame?: Frame; tree?: TreeSnapshot };
+
+/** A screen performAction looked at: a frame, or a tree from a phone-side wait. */
+type Seen = Frame | TreeSnapshot;
+const isFrame = (s: Seen): s is Frame => "frameKey" in s;
+type Lookable = Pick<Frame, "ocr" | "a11y" | "hidden">;
 
 /** Interval between expect polls. */
 export const EXPECT_POLL_MS = 700;
@@ -38,12 +58,18 @@ const DRAWER_OPEN_MS = 700;
 const KEYBOARD_OPEN_MS = 500;
 const DRAWER_TIMEOUT_MS = 3000;
 const RESULTS_TIMEOUT_MS = 3000;
+/** Phones with UI events settle a frame or tree once no event arrived for this long (others ignore it). */
+export const QUIET_MS = 150;
+/** tap_text's phone-side wait for its label (without one, tap_text looks at a single frame, as before). */
+export const TAP_TEXT_WAIT_MS = 2000;
+/** WaitRequest.text limit; longer texts are polled on frames. */
+const WAIT_TEXT_MAX = 200;
 
 /** Characters the bridge can type over HID: US-ASCII 0x20–0x7E plus \n. */
 const HID_TYPABLE = /^[\x20-\x7E\n]*$/;
 
 class Fail extends Error {
-  constructor(readonly error: ActionError, readonly detail: string, readonly frame?: Frame) {
+  constructor(readonly error: ActionError, readonly detail: string, readonly seen?: Seen) {
     super(`${error}: ${detail}`);
   }
 }
@@ -52,7 +78,7 @@ function mapHubError(e: unknown): Fail {
   if (e instanceof Fail) return e;
   const code = hubErrorCode(e);
   const detail = e instanceof Error ? e.message : String(e);
-  if (code === "bridge_offline" || code === "phone_offline" || code === "paused") return new Fail(code, detail);
+  if (code === "bridge_offline" || code === "phone_offline" || code === "paused" || code === "unsupported_on_platform") return new Fail(code, detail);
   return new Fail("bridge_error", detail);
 }
 
@@ -65,11 +91,11 @@ async function send(env: ActionEnv, cmd: DeviceCommandInput): Promise<void> {
 }
 
 async function frame(env: ActionEnv): Promise<Frame> {
-  return env.hub.getFrame({ ocr: true, a11y: true, ...(env.runId !== undefined ? { runId: env.runId } : {}) });
+  return env.hub.getFrame({ ocr: true, a11y: true, quietMs: QUIET_MS, ...(env.runId !== undefined ? { runId: env.runId } : {}) });
 }
 
-function assertPortrait(f: Frame | undefined): void {
-  if (f && f.w > f.h) throw new Fail("landscape_unsupported", `frame is ${f.w}x${f.h}`, f);
+function assertPortrait(f: Seen | { w: number; h: number } | undefined): void {
+  if (f && f.w > f.h) throw new Fail("landscape_unsupported", `frame is ${f.w}x${f.h}`, "ts" in f ? f : undefined);
 }
 
 function assertTypable(env: ActionEnv, text: string): void {
@@ -107,15 +133,55 @@ async function pollFrames(env: ActionEnv, timeoutMs: number, done: (f: Frame) =>
   }
 }
 
-/** Polls until `pick` finds a match (OCR or accessibility node), then taps its centre. Portrait only. */
-async function waitAndTap(env: ActionEnv, timeoutMs: number, pick: (f: Frame) => TextMatch | null, missing: string): Promise<TextMatch> {
+/**
+ * One phone-side wait for `text` (see WaitRequest), or null when the phone has none: no waitText, unsupported_on_platform
+ * (remembered in env.support), or a text too long for a WaitRequest. Other errors propagate.
+ */
+async function phoneWait(env: ActionEnv, text: string, absent: boolean, timeoutMs: number): Promise<WaitTextResult | null> {
+  if (!env.hub.waitText || env.support?.tree === false || text.length > WAIT_TEXT_MAX || !text.trim()) return null;
+  try {
+    const r = await env.hub.waitText({ text, absent, timeoutMs, quietMs: QUIET_MS, ...(env.runId !== undefined ? { runId: env.runId } : {}) });
+    if (env.support) env.support.tree = true;
+    return r;
+  } catch (e) {
+    if (hubErrorCode(e) !== "unsupported_on_platform") throw e;
+    if (env.support) env.support.tree = false;
+    return null;
+  }
+}
+
+async function pollPick(env: ActionEnv, timeoutMs: number, pick: (f: Lookable) => TextMatch | null): Promise<{ m: TextMatch | null; seen: Seen }> {
   let m: TextMatch | null = null;
-  const { f, hit } = await pollFrames(env, timeoutMs, (fr) => (m = pick(fr)) !== null);
-  const found = m as TextMatch | null;
-  if (!hit || !found) throw new Fail("text_not_found", `${missing} after ${timeoutMs} ms`, f);
-  assertPortrait(f);
-  await send(env, { op: "tap", x: found.cx, y: found.cy });
-  return found;
+  const { f } = await pollFrames(env, timeoutMs, (fr) => (m = pick(fr)) !== null);
+  return { m: m as TextMatch | null, seen: f };
+}
+
+/**
+ * Looks for a match of `pick`, whose label contains `text`. With a phone-side wait: wait up to waitMs for `text` in the
+ * tree and pick on it; a timeout is checked once more on an OCR frame (the text may only be in pixels), and a tree hit
+ * that `pick` rejects (another occurrence, filtered out) polls frames for what is left of pollMs. Without one: polls
+ * frames for pollMs (0 = a single frame).
+ */
+async function waitFind(env: ActionEnv, text: string, waitMs: number, pollMs: number, pick: (f: Lookable) => TextMatch | null): Promise<{ m: TextMatch | null; seen: Seen }> {
+  const start = Date.now();
+  const r = await phoneWait(env, text, false, waitMs);
+  if (!r) return pollPick(env, pollMs, pick);
+  if (r.hit) {
+    const m = pick(treeView(r.tree));
+    if (m) return { m, seen: r.tree };
+    return pollPick(env, Math.max(0, pollMs - (Date.now() - start)), pick);
+  }
+  const f = await frame(env);
+  return { m: pick(f), seen: f };
+}
+
+/** Waits until `pick` finds a match (tree, OCR or accessibility node), then taps its centre. Portrait only. */
+async function waitAndTap(env: ActionEnv, timeoutMs: number, text: string, pick: (f: Lookable) => TextMatch | null, missing: string): Promise<TextMatch> {
+  const { m, seen } = await waitFind(env, text, timeoutMs, timeoutMs, pick);
+  if (!m) throw new Fail("text_not_found", `${missing} after ${timeoutMs} ms`, seen);
+  assertPortrait(seen);
+  await send(env, { op: "tap", x: m.cx, y: m.cy });
+  return m;
 }
 
 /** iOS: Spotlight (GUI+SPACE), type the name, ENTER. */
@@ -134,34 +200,66 @@ async function launchFromDrawer(env: ActionEnv, name: string): Promise<void> {
   await env.sleep(HOME_SETTLE_MS);
   await send(env, DRAWER_SWIPE);
   await env.sleep(DRAWER_OPEN_MS);
-  const searchBox = await waitAndTap(env, DRAWER_TIMEOUT_MS, (f) => findOnFrame(f, DRAWER_SEARCH_LABEL),
+  const searchBox = await waitAndTap(env, DRAWER_TIMEOUT_MS, DRAWER_SEARCH_LABEL, (f) => findOnFrame(f, DRAWER_SEARCH_LABEL),
     `"${DRAWER_SEARCH_LABEL}" not on screen after opening the app drawer`);
   await env.sleep(KEYBOARD_OPEN_MS);
   await typeText(env, name);
   // The query is echoed inside the search box; only boxes below it are results.
   const below = searchBox.y + searchBox.h;
-  await waitAndTap(env, RESULTS_TIMEOUT_MS, (f) => findOnFrame(f, name, { where: (b) => b.y >= below }),
+  await waitAndTap(env, RESULTS_TIMEOUT_MS, name, (f) => findOnFrame(f, name, { where: (b) => b.y >= below }),
     `app "${name}" not in the app drawer search results`);
 }
 
-async function expectText(env: ActionEnv, text: string, timeoutMs: number, absent: boolean): Promise<Frame> {
-  const { f, hit } = await pollFrames(env, timeoutMs, (fr) => (findOnFrame(fr, text) !== null) !== absent);
-  if (!hit) throw new Fail("expect_timeout", `"${text}" still ${absent ? "present" : "absent"} after ${timeoutMs} ms`, f);
+/**
+ * Phone-side wait when the phone has one: a present-hit is final; an absent-hit is confirmed on one OCR frame (text can
+ * be in pixels only) and polled for the time left if the frame disagrees; a timeout gets one OCR frame check before
+ * expect_timeout. Otherwise frames are polled every EXPECT_POLL_MS.
+ */
+async function expectText(env: ActionEnv, text: string, timeoutMs: number, absent: boolean): Promise<Seen> {
+  const done = (fr: Lookable) => (findOnFrame(fr, text) !== null) !== absent;
+  const timedOut = (seen: Seen) => new Fail("expect_timeout", `"${text}" still ${absent ? "present" : "absent"} after ${timeoutMs} ms`, seen);
+  const start = Date.now();
+  const r = await phoneWait(env, text, absent, timeoutMs);
+  if (r) {
+    if (r.hit && !absent) return r.tree;
+    const f = await frame(env);
+    if (done(f)) return f;
+    if (!r.hit) throw timedOut(f);
+    const rest = await pollFrames(env, Math.max(0, timeoutMs - (Date.now() - start)), done);
+    if (!rest.hit) throw timedOut(rest.f);
+    return rest.f;
+  }
+  const { f, hit } = await pollFrames(env, timeoutMs, done);
+  if (!hit) throw timedOut(f);
   return f;
 }
 
-async function run(a: Action, env: ActionEnv): Promise<Frame | undefined> {
+async function saveScreenshot(env: ActionEnv): Promise<{ name: string }> {
+  const unsupported = (why: string) => new Fail("unsupported_on_platform", `this phone cannot save a screenshot to its gallery (${why})`);
+  if (!env.hub.saveScreenshot) throw unsupported(env.platform === "ios" ? "not available on iOS" : "the hub has no screenshot route");
+  try {
+    return await env.hub.saveScreenshot(env.runId !== undefined ? { runId: env.runId } : {});
+  } catch (e) {
+    if (hubErrorCode(e) === "unsupported_on_platform") throw unsupported(e instanceof Error ? e.message : String(e));
+    throw e;
+  }
+}
+
+type RunOut = { seen?: Seen; saved?: { name: string } } | undefined;
+
+async function run(a: Action, env: ActionEnv): Promise<RunOut> {
+  const last = env.lastScreen ?? env.lastFrame;
   switch (a.op) {
     case "tap":
-      assertPortrait(env.lastFrame);
+      assertPortrait(last);
       await send(env, { op: "tap", x: a.x, y: a.y });
       return;
     case "long_press":
-      assertPortrait(env.lastFrame);
+      assertPortrait(last);
       await send(env, { op: "long_press", x: a.x, y: a.y, holdMs: a.holdMs });
       return;
     case "swipe":
-      assertPortrait(env.lastFrame);
+      assertPortrait(last);
       if (env.platform === "ios" && env.pointerMode === "rel_mouse") {
         throw new Fail("unsupported_on_platform", "iOS turns relative-mouse drags into taps; swipe needs abs_mouse");
       }
@@ -169,12 +267,13 @@ async function run(a: Action, env: ActionEnv): Promise<Frame | undefined> {
       return;
     case "tap_text": {
       const text = a.text;
-      const f = await frame(env);
-      assertPortrait(f);
-      const m = findOnFrame(f, text, { occurrence: a.occurrence });
-      if (!m) throw new Fail("text_not_found", `"${text}" (occurrence ${a.occurrence}) not on screen${f.hidden ? " or in the accessibility tree" : ""}`, f);
+      const { m, seen } = await waitFind(env, text, TAP_TEXT_WAIT_MS, 0, (f) => findOnFrame(f, text, { occurrence: a.occurrence }));
+      assertPortrait(seen);
+      // A miss always ends on a frame (waitFind checks pixels last).
+      const hidden = isFrame(seen) && seen.hidden;
+      if (!m) throw new Fail("text_not_found", `"${text}" (occurrence ${a.occurrence}) not on screen${hidden ? " or in the accessibility tree" : ""}`, seen);
       await send(env, { op: "tap", x: m.cx, y: m.cy });
-      return f;
+      return { seen };
     }
     case "type": {
       await typeText(env, a.text);
@@ -198,10 +297,12 @@ async function run(a: Action, env: ActionEnv): Promise<Frame | undefined> {
       else await launchFromDrawer(env, a.name);
       return;
     case "expect":
-      return expectText(env, a.text, a.timeoutMs, a.absent);
+      return { seen: await expectText(env, a.text, a.timeoutMs, a.absent) };
     case "wait":
       await env.sleep(a.ms);
       return;
+    case "screenshot":
+      return { saved: await saveScreenshot(env) };
   }
 }
 
@@ -224,10 +325,12 @@ export async function performAction(action: Action, env: ActionEnv): Promise<Act
   // Render up front so an unknown param throws before anything reaches the phone.
   const a = renderAction(Action.parse(action), env.params ?? {});
   try {
-    const frame = await run(a, env);
-    return frame ? { ok: true, frame } : { ok: true };
+    const out = await run(a, env);
+    return { ok: true, ...seenField(out?.seen), ...(out?.saved ? { saved: out.saved } : {}) };
   } catch (e) {
     const f = mapHubError(e);
-    return { ok: false, error: f.error, detail: f.detail, ...(f.frame ? { frame: f.frame } : {}) };
+    return { ok: false, error: f.error, detail: f.detail, ...seenField(f.seen) };
   }
 }
+
+const seenField = (s: Seen | undefined): { frame?: Frame; tree?: TreeSnapshot } => (!s ? {} : isFrame(s) ? { frame: s } : { tree: s });

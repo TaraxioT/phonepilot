@@ -1,6 +1,6 @@
 ---
 name: ios-basics
-description: How to drive an iPhone through the phone tools - Spotlight and Shortcuts, the AssistiveTouch pointer, the on-screen keyboard, and going back without a back button.
+description: How to drive an iPhone through the phone tools - looking with screen, Spotlight and Shortcuts, the AssistiveTouch pointer, the on-screen keyboard, going back without a back button, and screenshots.
 ---
 
 # Driving iOS
@@ -24,6 +24,21 @@ description: How to drive an iPhone through the phone tools - Spotlight and Shor
 ## Going back
 - iOS has no system back key. Use the app's back button (usually top-left, often labelled with the previous screen's name or "<"), a Cancel / Done / Close button, or swipe from the left edge to the right (start x near 0).
 - To leave an app, use `system` `home`.
+
+## Looking
+- `screen` is how you look on iOS: a screenshot with OCR boxes. Each action also returns a small screenshot. `layout`
+  (the accessibility tree) is Android only and fails with `unsupported_on_platform` here.
+- Pixel coordinates always refer to the latest image; each one states its size.
+
+## Screenshots
+- `save_screenshot` is not available on iOS yet. If the user has a Shortcut that uses the "Take Screenshot" action, run
+  it with `run_shortcut`; otherwise finish failed and ask the user to create one.
+- Never try button or key combinations or other workarounds, and do not change settings (AssistiveTouch, Back Tap,
+  Control Center) to get a screenshot.
+
+## Do not change the phone's setup
+- Do not change Settings, Control Center, the home screen or any other persistent configuration to work around a
+  missing capability. Finish failed and say what is missing.
 
 ## Things that look like progress but are not
 - A Spotlight result list does not mean the app opened. Check the next screenshot.

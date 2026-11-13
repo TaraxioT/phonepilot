@@ -42,12 +42,31 @@ describe("buildSystemPrompt", () => {
     expect(p).not.toContain("## Before sending");
   });
 
-  it("tells the model about the layout list and apps that hide their screen", () => {
-    const p = buildSystemPrompt(agent, status);
-    expect(p).toContain("layout list");
+  it("Android: layout first, diffs, screen only when pixels matter; apps that hide their screen", () => {
+    const p = buildSystemPrompt({ ...agent, platform: "android" }, status);
+    expect(p).toContain("Call mcp__phone__layout to look");
     expect(p).toContain("Prefer it for reading text");
+    expect(p).toMatch(/"\+" were added, "-" removed, "~" changed/);
+    expect(p).toContain("Nodes you saw before and that are not in the diff are still there");
+    expect(p).toContain("Call mcp__phone__screen when you need to see pixels");
     expect(p).toContain("hide their screen from screen sharing");
     expect(p).toContain("After every step");
+  });
+
+  it("iOS: screen is the way to look; the pixel space is always the latest observation", () => {
+    const p = buildSystemPrompt(agent, status);
+    expect(p).toContain("Call mcp__phone__screen to look");
+    expect(p).not.toContain("mcp__phone__layout");
+    expect(p).toContain("refer to the most recent observation: the last image, or the screen size the last layout stated");
+  });
+
+  it("screenshots go through save_screenshot, and persistent settings are never changed as a workaround", () => {
+    for (const platform of ["ios", "android"] as const) {
+      const p = buildSystemPrompt({ ...agent, platform }, status);
+      expect(p).toContain("call save_screenshot");
+      expect(p).toContain("Never try key combinations, Quick Settings tiles or other workarounds");
+      expect(p).toContain("Do not change system settings, the Quick Settings layout or any other persistent phone configuration");
+    }
   });
 
   it("says tools ride out a phone or bridge reconnect, and to finish failed only after that", () => {

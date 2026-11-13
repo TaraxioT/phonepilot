@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Read-only: no gestures, no key filtering. Content is read only when a frame asks for it.
+<!-- Read-only: no gestures, no key filtering. Content is read only when a frame, tree or wait asks for it; events
+     only timestamp UI changes (settling and waking waits), they never read the tree.
      isAccessibilityTool: apps that mark views accessibilityDataSensitive (and are blanked by screen-share
      protection) still expose them to accessibility tools, so the agent can read and tap them. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewScrolled|typeWindowsChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagRetrieveInteractiveWindows|flagReportViewIds|flagIncludeNotImportantViews"
     android:canPerformGestures="false"
     android:canRetrieveWindowContent="true"
     android:description="@string/a11y_description"
     android:isAccessibilityTool="true"
-    android:notificationTimeout="1000" />
+    android:notificationTimeout="50" />

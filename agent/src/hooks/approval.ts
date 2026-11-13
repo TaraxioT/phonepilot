@@ -1,6 +1,6 @@
 // Spec D8: human approval before irreversible taps.
 // A PreToolUse hook denies tap / tap_text / long_press whose target is near an approval keyword in the last frame's
-// OCR, unless request_approval was approved since the last gated action (one approval = one action).
+// OCR or layout, unless request_approval was approved since the last gated action (one approval = one action).
 import { type HookCallback, type SdkMcpToolDefinition, tool } from "@anthropic-ai/claude-agent-sdk";
 import { APPROVAL_TTL_MS } from "@esp-auto/contracts";
 import type { ApprovalStatusResponse, CreateApprovalRequest, CreateApprovalResponse, RunEvent, StartAgentRun } from "@esp-auto/contracts";
@@ -22,24 +22,25 @@ function targetOf(state: RunState, toolName: string, toolInput: Record<string, u
     const text = typeof toolInput.text === "string" ? toolInput.text : "";
     const occurrence = num(toolInput.occurrence) ?? 1;
     // The same lookup performAction's tap_text uses, so the gate checks the spot that will actually be tapped.
-    const m = state.lastFrame ? findOnFrame(state.lastFrame, text, { occurrence }) : null;
+    const m = state.observation ? findOnFrame(state.observation, text, { occurrence }) : null;
     return { target: m ? { x: m.cx, y: m.cy } : null, text };
   }
   const x = num(toolInput.x);
   const y = num(toolInput.y);
-  return { target: x !== null && y !== null && state.image ? pxToNorm({ x, y }, state.image) : null };
+  const space = state.space;
+  return { target: x !== null && y !== null && space ? pxToNorm({ x, y }, space) : null };
 }
 
-/** What the gate reads near a target: OCR plus the layout's labels (an app hidden from screen sharing has no OCR at all). */
+/** What the gate reads near a target: OCR plus the layout's labels (a layout or an app hidden from screen sharing has no OCR at all). */
 function gateBoxes(state: RunState) {
-  return [...(state.lastFrame?.ocr ?? []), ...nodeBoxes(state.lastFrame?.a11y)];
+  return [...(state.observation?.ocr ?? []), ...nodeBoxes(state.observation?.a11y)];
 }
 
 export function makeApprovalHook(state: RunState): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse" || !GATED_TOOLS.has(input.tool_name)) return {};
-    // No screen yet: the tool itself refuses ("call screen first").
-    if (!state.lastFrame) return {};
+    // No look at the screen yet: the tool itself refuses ("call screen first").
+    if (!state.observation) return {};
     const toolInput = (input.tool_input ?? {}) as Record<string, unknown>;
     const { target, text } = targetOf(state, input.tool_name, toolInput);
     const gate = approvalGate({ target, ocr: gateBoxes(state), ...(text !== undefined ? { text } : {}) });

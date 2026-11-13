@@ -3,6 +3,8 @@ import {
   BridgeEvent, BridgeHello, ClipboardRequest, ClipboardSet, CmdEnvelope, CommandInput, type DeviceAck, DeviceAck as DeviceAckSchema,
   type Frame, FrameError, FrameOptions, FrameRequest, FrameResponse, HubError, PhoneAck, PhoneHello, type Platform, PointerMode, RigStatus,
   RunEvent, type StoredRunEvent, type UiMessage, type ApprovalState, type CreateApprovalRequest,
+  SaveImageRequest, SaveImageResponse, TreeError, TreeOptions, TreeRequest, TreeResponse, type TreeSnapshot, WaitRequest, WaitResponse,
+  type WaitTextResult,
 } from "@esp-auto/contracts";
 import { DurableObject } from "cloudflare:workers";
 import { ulid } from "ulid";
@@ -27,6 +29,14 @@ export const CLOSE_IDLE = 4003;
 export const IDLE_MS = 30_000;
 /** Commands per second per rig. */
 export const RATE_LIMIT = 10;
+/** How long the phone gets to save a screenshot to its gallery. */
+export const SAVE_IMAGE_MS = 15_000;
+
+/** WaitRequest without the envelope: what waitText accepts (plus runId), with the contract defaults. */
+export const WaitOptions = WaitRequest.omit({ t: true, id: true });
+
+/** Phone capabilities from its hello that change what the hub may ask of it (absent = false, e.g. iOS). */
+interface PhoneCaps { events: boolean; saveImage: boolean }
 
 interface HubState {
   rigId: string | null;
@@ -34,7 +44,7 @@ interface HubState {
   paused: boolean;
   activeRunId: string | null;
   bridge: { fw?: string; mode?: PointerMode; bleConnected: boolean; lastSeen: number | null };
-  phone: { platform?: Platform; screen?: { w: number; h: number }; appVer?: string; lastSeen: number | null };
+  phone: { platform?: Platform; screen?: { w: number; h: number }; appVer?: string; caps?: PhoneCaps; lastSeen: number | null };
 }
 
 const initialState = (): HubState => ({ rigId: null, platform: null, paused: false, activeRunId: null,
@@ -43,8 +53,10 @@ const initialState = (): HubState => ({ rigId: null, platform: null, paused: fal
 export class DeviceHub extends DurableObject<Env> {
   /** Ack timeout base; tests lower it. */
   ackBaseMs = ACK_BASE_MS;
-  /** Frame wait beyond settleMs (also the clipboard ack wait); tests lower it. */
+  /** Frame wait beyond settleMs (also the clipboard ack wait, and the tree / wait reply margin beyond maxSettleMs); tests lower it. */
   frameBaseMs = FRAME_BASE_MS;
+  /** Wait for a save_image reply; tests lower it. */
+  saveImageMs = SAVE_IMAGE_MS;
   /** Silence after which the phone / bridge socket is closed; tests lower them. */
   phoneIdleMs = IDLE_MS;
   bridgeIdleMs = IDLE_MS;
@@ -198,8 +210,9 @@ export class DeviceHub extends DurableObject<Env> {
   protected onPhoneMessage(msg: object): void {
     const t = (msg as { t?: unknown }).t;
     const id = (msg as { id?: unknown }).id;
-    if (t === "frame" || t === "frame_err" || t === "ack") {
-      const schema = t === "frame" ? FrameResponse : t === "frame_err" ? FrameError : PhoneAck;
+    const schema = t === "frame" ? FrameResponse : t === "frame_err" ? FrameError : t === "ack" ? PhoneAck : t === "tree" ? TreeResponse
+      : t === "tree_err" ? TreeError : t === "wait" ? WaitResponse : t === "save_image" ? SaveImageResponse : null;
+    if (schema) {
       const parsed = schema.safeParse(msg);
       if (parsed.success) this.pending.resolve(parsed.data.id, parsed.data);
       else if (typeof id === "string") this.pending.reject(id, new HubError("internal", `invalid ${t} from phone`));
@@ -209,7 +222,10 @@ export class DeviceHub extends DurableObject<Env> {
     const hello = PhoneHello.safeParse(msg);
     if (hello.success) {
       const h = hello.data;
-      this.update((s) => { s.phone = { platform: h.platform, screen: h.screen, appVer: h.appVer, lastSeen: Date.now() }; });
+      this.update((s) => {
+        s.phone = { platform: h.platform, screen: h.screen, appVer: h.appVer, caps: { events: h.caps.events, saveImage: h.caps.saveImage },
+          lastSeen: Date.now() };
+      });
     }
   }
 
@@ -390,6 +406,91 @@ export class DeviceHub extends DurableObject<Env> {
       ws.send(JSON.stringify(msg));
       const ack = await reply;
       if (!ack.ok) throw new HubError("internal", "phone refused clipboard_set");
+    });
+  }
+
+  // ── tree, phone-side waits and gallery screenshots (no image reaches the hub) ──
+  /** The open phone socket, or phone_offline; unsupported_on_platform when the phone lacks `cap` (iOS, older apps). */
+  private phoneWith(cap: keyof PhoneCaps, why: string): WebSocket {
+    const ws = this.socket("phone");
+    if (!ws) throw new HubError("phone_offline", "no phone connected");
+    if (!this.state().phone.caps?.[cap]) throw new HubError("unsupported_on_platform", why);
+    return ws;
+  }
+
+  private static treeFailure(err: TreeError["err"]): HubError {
+    return err === "no_tree" ? new HubError("unsupported_on_platform", "the Android accessibility service (PhoneBridge layout) is off")
+      : new HubError("internal", `tree_err ${err}`);
+  }
+
+  private static snapshot(msg: TreeSnapshot): TreeSnapshot {
+    const out: TreeSnapshot = { ts: msg.ts, w: msg.w, h: msg.h, a11y: msg.a11y, settled: msg.settled };
+    if (msg.fg !== undefined) out.fg = msg.fg;
+    return out;
+  }
+
+  /**
+   * The accessibility tree only (phones with caps.events), once everything queued before it has been acked, so it
+   * reflects the last action. Nothing is stored and no run event is appended (the agent reports its own actions).
+   * Rejects phone_offline (no phone), unsupported_on_platform (no event source, or the accessibility service is off),
+   * timeout (no reply within maxSettleMs + frameBaseMs).
+   */
+  async getTree(input: (Partial<TreeOptions> & { runId?: string }) | undefined = {}): Promise<TreeSnapshot> {
+    const { runId: _runId, ...rest } = input ?? {};
+    const parsed = TreeOptions.safeParse(rest);
+    if (!parsed.success) throw new HubError("bad_request", parsed.error.issues.map((i) => i.message).join("; "));
+    const opts = parsed.data;
+    return this.enqueue(async () => {
+      const ws = this.phoneWith("events", "this phone app can't send its layout without a screenshot");
+      const req = TreeRequest.parse({ ...opts, t: "tree_req", id: ulid() });
+      const ms = opts.maxSettleMs + this.frameBaseMs;
+      const reply = this.pending.wait<TreeResponse | TreeError>(req.id, ws, ms, "timeout", `no tree within ${ms} ms`);
+      ws.send(JSON.stringify(req));
+      const msg = await reply;
+      if (msg.t === "tree_err") throw DeviceHub.treeFailure(msg.err);
+      return DeviceHub.snapshot(msg);
+    });
+  }
+
+  /**
+   * Waits on the phone until `text` appears (or, with absent, disappears) in the tree; hit:false when timeoutMs ran out.
+   * Queued like getTree, so it starts after the previous command's ack and holds later commands until it answers.
+   * Same errors as getTree; a phone that disconnects mid-wait rejects phone_offline.
+   */
+  async waitText(input: unknown): Promise<WaitTextResult> {
+    const { runId: _runId, ...rest } = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
+    const parsed = WaitOptions.safeParse(rest);
+    if (!parsed.success) throw new HubError("bad_request", parsed.error.issues.map((i) => `${i.path.map(String).join(".")}: ${i.message}`).join("; "));
+    const opts = parsed.data;
+    return this.enqueue(async () => {
+      const ws = this.phoneWith("events", "this phone app can't wait for text on the phone");
+      const req = WaitRequest.parse({ ...opts, t: "wait_req", id: ulid() });
+      const ms = opts.timeoutMs + opts.maxSettleMs + this.frameBaseMs;
+      const reply = this.pending.wait<WaitResponse | TreeError>(req.id, ws, ms, "timeout", `no wait reply within ${ms} ms`);
+      ws.send(JSON.stringify(req));
+      const msg = await reply;
+      if (msg.t === "tree_err") throw DeviceHub.treeFailure(msg.err);
+      return { hit: msg.hit, tree: DeviceHub.snapshot(msg.tree) };
+    });
+  }
+
+  /**
+   * Saves the current screen to the phone's gallery (in command order); resolves with the file name. Rejects
+   * unsupported_on_platform without caps.saveImage, phone_offline when there is no phone or screen capture is off,
+   * timeout after saveImageMs.
+   */
+  async saveScreenshot(_input: { runId?: string } | undefined = {}): Promise<{ name: string }> {
+    return this.enqueue(async () => {
+      const ws = this.phoneWith("saveImage", "this phone app can't save screenshots to its gallery");
+      const req = SaveImageRequest.parse({ t: "save_image_req", id: ulid() });
+      const reply = this.pending.wait<SaveImageResponse>(req.id, ws, this.saveImageMs, "timeout", `no save_image reply within ${this.saveImageMs} ms`);
+      ws.send(JSON.stringify(req));
+      const msg = await reply;
+      if (!msg.ok) {
+        throw msg.err === "not_broadcasting" ? new HubError("phone_offline", "screen capture is off on the phone")
+          : new HubError("internal", `save_image failed${msg.err ? `: ${msg.err}` : ""}`);
+      }
+      return { name: msg.name ?? "screenshot" };
     });
   }
 

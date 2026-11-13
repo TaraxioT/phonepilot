@@ -29,7 +29,17 @@ data class A11yNode(
 )
 
 @Serializable data class Screen(val w: Int, val h: Int)
-@Serializable data class Caps(val ocr: Boolean, val a11y: Boolean, val findPointer: Boolean, val clipboard: Boolean)
+@Serializable
+data class Caps(
+    val ocr: Boolean,
+    val a11y: Boolean,
+    val findPointer: Boolean,
+    val clipboard: Boolean,
+    /** Answers tree_req / wait_req and settles frames on accessibility events (quietMs). */
+    val events: Boolean = false,
+    /** Answers save_image_req. */
+    val saveImage: Boolean = false,
+)
 
 @Serializable
 data class PhoneHello(
@@ -54,6 +64,10 @@ data class FrameRequest(
     /** Default true since 34d7229: screen-share protection can blank an app's pixels but not its accessibility tree. */
     val a11y: Boolean = true,
     val settleMs: Int = 300,
+    /** Event-driven settle: capture once no accessibility event arrived for quietMs (0 = the fixed settleMs). */
+    val quietMs: Int = 0,
+    /** Upper bound for the quietMs settle, from the request's arrival. */
+    val maxSettleMs: Int = 1500,
     val findPointer: FindPointer? = null,
 )
 
@@ -85,10 +99,88 @@ data class FrameResponse(
 
 @Serializable data class PhoneAck(val t: String = "ack", val id: String, val ok: Boolean)
 
+// ── Tree-first observation and phone-side waits (caps.events): no image is captured. ──
+
+/** The accessibility tree only. [w]/[h] = screen px; node boxes are normalised as in frames. */
+@Serializable
+data class TreeSnapshot(
+    val ts: Long,
+    val w: Int,
+    val h: Int,
+    val a11y: List<A11yNode>,
+    val fg: String? = null,
+    /** False when maxSettleMs ran out while the UI was still changing. */
+    val settled: Boolean,
+)
+
+@Serializable
+data class TreeRequest(
+    val t: String = "tree_req",
+    val id: String,
+    val quietMs: Int = 150,
+    val maxSettleMs: Int = 1500,
+)
+
+/** zod: TreeSnapshot.extend({ t: "tree", id }) — flat on the wire. */
+@Serializable
+data class TreeResponse(
+    val t: String = "tree",
+    val id: String,
+    val ts: Long,
+    val w: Int,
+    val h: Int,
+    val a11y: List<A11yNode>,
+    val fg: String? = null,
+    val settled: Boolean,
+) {
+    val snapshot get() = TreeSnapshot(ts = ts, w = w, h = h, a11y = a11y, fg = fg, settled = settled)
+
+    companion object {
+        fun of(id: String, s: TreeSnapshot) = TreeResponse(id = id, ts = s.ts, w = s.w, h = s.h, a11y = s.a11y, fg = s.fg, settled = s.settled)
+    }
+}
+
+/** Wait until a node's text or description contains [text] (or, with [absent], until none does). */
+@Serializable
+data class WaitRequest(
+    val t: String = "wait_req",
+    val id: String,
+    val quietMs: Int = 150,
+    val maxSettleMs: Int = 1500,
+    val text: String,
+    val absent: Boolean = false,
+    val timeoutMs: Int = 10_000,
+)
+
+/** hit = false: timeoutMs ran out and [tree] is the last tree read. */
+@Serializable data class WaitResponse(val t: String = "wait", val id: String, val hit: Boolean, val tree: TreeSnapshot)
+
+@Serializable enum class TreeErrorCode { no_tree, internal }
+
+/** no_tree = the accessibility service is off. */
+@Serializable data class TreeError(val t: String = "tree_err", val id: String, val err: TreeErrorCode)
+
+@Serializable data class SaveImageRequest(val t: String = "save_image_req", val id: String)
+
+@Serializable enum class SaveImageErrorCode { not_broadcasting, internal }
+
+@Serializable
+data class SaveImageResponse(
+    val t: String = "save_image",
+    val id: String,
+    val ok: Boolean,
+    /** File name as the gallery shows it, when ok. */
+    val name: String? = null,
+    val err: SaveImageErrorCode? = null,
+)
+
 object Messages {
     /** Max JPEG payload in bytes (MAX_JPEG_BYTES). */
     const val MAX_JPEG_BYTES = 512 * 1024
     const val CLIPBOARD_MAX = 4000
+    const val WAIT_TEXT_MAX = 200
+    const val WAIT_TIMEOUT_MAX = 60_000
+    const val FG_MAX = 200
     /** Keep-alive text the phone sends every 20 s; the DeviceHub auto-replies "pong". */
     const val PING = "ping"
     const val PONG = "pong"
@@ -108,6 +200,9 @@ object Messages {
         when (obj["t"]?.jsonPrimitive?.content) {
             "frame_req" -> json.decodeFromJsonElement(FrameRequest.serializer(), obj)
             "clipboard_set" -> json.decodeFromJsonElement(ClipboardSet.serializer(), obj)
+            "tree_req" -> json.decodeFromJsonElement(TreeRequest.serializer(), obj)
+            "wait_req" -> json.decodeFromJsonElement(WaitRequest.serializer(), obj)
+            "save_image_req" -> json.decodeFromJsonElement(SaveImageRequest.serializer(), obj)
             else -> null
         }?.also(::validate)
     }.getOrNull()
@@ -116,6 +211,10 @@ object Messages {
     fun encode(msg: FrameResponse) = enc(FrameResponse.serializer(), validate(msg))
     fun encode(msg: FrameError) = enc(FrameError.serializer(), msg)
     fun encode(msg: PhoneAck) = enc(PhoneAck.serializer(), msg)
+    fun encode(msg: TreeResponse) = enc(TreeResponse.serializer(), validate(msg))
+    fun encode(msg: WaitResponse) = enc(WaitResponse.serializer(), validate(msg))
+    fun encode(msg: TreeError) = enc(TreeError.serializer(), msg)
+    fun encode(msg: SaveImageResponse) = enc(SaveImageResponse.serializer(), validate(msg))
 
     private fun <T> enc(s: KSerializer<T>, v: T) = json.encodeToString(s, v)
 
@@ -127,11 +226,40 @@ object Messages {
                 require(m.maxSide in 256..1600) { "maxSide" }
                 require(m.quality in 0.3..0.95) { "quality" }
                 require(m.settleMs in 0..3000) { "settleMs" }
+                require(m.quietMs in 0..1000) { "quietMs" }
+                require(m.maxSettleMs in 0..5000) { "maxSettleMs" }
                 m.findPointer?.let { require(it.rgb.size == 3 && it.tolerance <= 128) { "findPointer" } }
             }
             is ClipboardSet -> {
                 require(m.t == "clipboard_set")
                 require(m.text.length <= CLIPBOARD_MAX) { "clipboard text too long" }
+            }
+            is TreeRequest -> {
+                require(m.t == "tree_req")
+                settle(m.quietMs, m.maxSettleMs)
+            }
+            is WaitRequest -> {
+                require(m.t == "wait_req")
+                settle(m.quietMs, m.maxSettleMs)
+                require(m.text.length in 1..WAIT_TEXT_MAX) { "text" }
+                require(m.timeoutMs in 0..WAIT_TIMEOUT_MAX) { "timeoutMs" }
+            }
+            is SaveImageRequest -> require(m.t == "save_image_req")
+            is TreeResponse -> {
+                require(m.t == "tree")
+                validate(m.snapshot)
+            }
+            is WaitResponse -> {
+                require(m.t == "wait")
+                validate(m.tree)
+            }
+            is TreeSnapshot -> {
+                m.a11y.forEach { require(norm(it.x, it.y, it.w, it.h)) { "a11y node out of range" } }
+                m.fg?.let { require(it.length <= FG_MAX) { "fg too long" } }
+            }
+            is SaveImageResponse -> {
+                require(m.t == "save_image")
+                m.name?.let { require(it.length <= 200) { "name too long" } }
             }
             is PhoneHello -> require(m.t == "hello" && m.role == "phone")
             is FrameResponse -> {
@@ -142,6 +270,11 @@ object Messages {
             }
         }
         return m
+    }
+
+    private fun settle(quietMs: Int, maxSettleMs: Int) {
+        require(quietMs in 0..1000) { "quietMs" }
+        require(maxSettleMs in 0..5000) { "maxSettleMs" }
     }
 
     private fun norm(vararg v: Double) = v.all { it in 0.0..1.0 }

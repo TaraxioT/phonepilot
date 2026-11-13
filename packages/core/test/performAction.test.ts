@@ -416,3 +416,167 @@ describe("hidden frames (accessibility nodes only)", () => {
     ]);
   });
 });
+
+// Android phones with UI events answer phone-side waits; others say unsupported_on_platform and frames are polled.
+describe("phone-side waits (waitText)", () => {
+  const android = (hub: FakeHub, support: ActionEnv["support"] = {}) => {
+    const clock = virtualSleep();
+    const env: ActionEnv = { hub, platform: "android", pointerMode: "touch", sleep: clock.sleep, runId: "run1", support };
+    return { env, clock };
+  };
+  const kinds = (hub: FakeHub) => hub.calls.map((c) => c.kind);
+
+  test("tap_text: a tree hit taps the node centre without fetching a frame", async () => {
+    const hub = new FakeHub().useTrees([{ a11y: [node("Settings", 0.4, 0.5, 0.2, 0.04)] }]);
+    const { env } = android(hub);
+    const r = await performAction(act({ op: "tap_text", text: "settings" }), env);
+    expect(r).toMatchObject({ ok: true, tree: { a11y: [{ text: "Settings" }] } });
+    expect(r.frame).toBeUndefined();
+    expect(kinds(hub)).toEqual(["wait", "cmd"]);
+    expect(hub.calls[0]).toMatchObject({ kind: "wait", req: { text: "settings", absent: false, timeoutMs: 2000, quietMs: 150, runId: "run1" } });
+    expect(hub.commands[0]).toMatchObject({ op: "tap", x: expect.closeTo(0.5), y: expect.closeTo(0.52) });
+    expect(env.support).toEqual({ tree: true });
+  });
+
+  test("tap_text honours occurrence on the tree (reading order)", async () => {
+    const hub = new FakeHub().useTrees([{ a11y: [node("Bob", 0.1, 0.5), node("Bob", 0.1, 0.2)] }]);
+    const { env } = android(hub);
+    await performAction(act({ op: "tap_text", text: "Bob", occurrence: 2 }), env);
+    expect(hub.commands[0]).toMatchObject({ op: "tap", y: expect.closeTo(0.52) });
+  });
+
+  test("tap_text: a tree hit without the wanted occurrence checks one OCR frame", async () => {
+    const hub = new FakeHub([{ ocr: [box("Bob", 0.1, 0.2), box("Bob", 0.1, 0.6)] }]).useTrees([{ a11y: [node("Bob", 0.1, 0.2)] }]);
+    const { env } = android(hub);
+    const r = await performAction(act({ op: "tap_text", text: "Bob", occurrence: 2 }), env);
+    expect(r).toMatchObject({ ok: true, frame: { ocr: [{ text: "Bob" }, { text: "Bob" }] } });
+    expect(kinds(hub)).toEqual(["wait", "frame", "cmd"]);
+    expect(hub.commands[0]).toMatchObject({ op: "tap", y: expect.closeTo(0.62) });
+  });
+
+  test("tap_text: a miss in the tree falls back to one OCR frame (text only in pixels)", async () => {
+    const hub = new FakeHub([{ ocr: [box("Play", 0.4, 0.5)] }]).useTrees([{ a11y: [node("Video")] }]);
+    const { env } = android(hub);
+    const r = await performAction(act({ op: "tap_text", text: "Play" }), env);
+    expect(r).toMatchObject({ ok: true, frame: { ocr: [{ text: "Play" }] } });
+    expect(kinds(hub)).toEqual(["wait", "frame", "cmd"]);
+    expect(hub.calls[1]).toMatchObject({ kind: "frame", opts: { quietMs: 150 } });
+  });
+
+  test("tap_text: missing from both tree and pixels → text_not_found with the frame, nothing tapped", async () => {
+    const hub = new FakeHub([{ ocr: [box("Mail")] }]).useTrees([{ a11y: [node("Inbox")] }]);
+    const { env } = android(hub);
+    const r = await performAction(act({ op: "tap_text", text: "Settings" }), env);
+    expect(r).toMatchObject({ ok: false, error: "text_not_found", frame: { ocr: [{ text: "Mail" }] } });
+    expect(hub.commands).toEqual([]);
+  });
+
+  test("tap_text on a landscape tree → landscape_unsupported", async () => {
+    const hub = new FakeHub().useTrees([{ w: 2340, h: 1080, a11y: [node("Settings")] }]);
+    const { env } = android(hub);
+    expect(await performAction(act({ op: "tap_text", text: "Settings" }), env)).toMatchObject({ ok: false, error: "landscape_unsupported", tree: { w: 2340 } });
+    expect(hub.commands).toEqual([]);
+  });
+
+  test("unsupported_on_platform: falls back to frames and remembers it for the rest of the run", async () => {
+    const hub = new FakeHub([{ ocr: [box("Settings")] }]).useTrees([new HubError("unsupported_on_platform", "accessibility service off")]);
+    const support = {};
+    const { env } = android(hub, support);
+    expect(await performAction(act({ op: "tap_text", text: "Settings" }), env)).toMatchObject({ ok: true, frame: {} });
+    expect(support).toEqual({ tree: false });
+    expect(await performAction(act({ op: "expect", text: "Settings", timeoutMs: 0 }), env)).toMatchObject({ ok: true, frame: {} });
+    expect(kinds(hub)).toEqual(["wait", "frame", "cmd", "frame"]);
+  });
+
+  test("expect: a tree hit succeeds with the tree", async () => {
+    const hub = new FakeHub().useTrees([{ a11y: [node("Loading")] }, { a11y: [node("Delivered")] }]);
+    const { env } = android(hub);
+    const r = await performAction(act({ op: "expect", text: "Delivered", timeoutMs: 5000 }), env);
+    expect(r).toMatchObject({ ok: true, tree: { a11y: [{ text: "Delivered" }] } });
+    expect(kinds(hub)).toEqual(["wait"]);
+    expect(hub.calls[0]).toMatchObject({ req: { text: "Delivered", absent: false, timeoutMs: 5000 } });
+  });
+
+  test("expect: a tree miss that OCR finds still succeeds", async () => {
+    const hub = new FakeHub([{ ocr: [box("Delivered")] }]).useTrees([{ a11y: [node("Chat")] }]);
+    const { env } = android(hub);
+    expect(await performAction(act({ op: "expect", text: "Delivered", timeoutMs: 3000 }), env)).toMatchObject({ ok: true, frame: {} });
+    expect(kinds(hub)).toEqual(["wait", "frame"]);
+  });
+
+  test("expect: missing from tree and OCR → expect_timeout with the frame", async () => {
+    const hub = new FakeHub([{ ocr: [box("Chat")] }]).useTrees([{ a11y: [node("Chat")] }]);
+    const { env } = android(hub);
+    const r = await performAction(act({ op: "expect", text: "Delivered", timeoutMs: 3000 }), env);
+    expect(r).toMatchObject({ ok: false, error: "expect_timeout", frame: { ocr: [{ text: "Chat" }] } });
+    if (r.ok) throw new Error();
+    expect(r.detail).toContain("still absent after 3000 ms");
+  });
+
+  test("expect absent: confirmed on one frame; text still in pixels → polls the frames for the time left", async () => {
+    const gone = new FakeHub([{ ocr: [] }]).useTrees([{ a11y: [] }]);
+    expect(await performAction(act({ op: "expect", text: "Sending", timeoutMs: 2000, absent: true }), android(gone).env)).toMatchObject({ ok: true });
+    expect(kinds(gone)).toEqual(["wait", "frame"]);
+    expect(gone.calls[0]).toMatchObject({ req: { absent: true } });
+
+    const pixels = new FakeHub([{ ocr: [box("Sending")] }]).useTrees([{ a11y: [] }]);
+    const { env, clock } = android(pixels);
+    expect(await performAction(act({ op: "expect", text: "Sending", timeoutMs: 1400, absent: true }), env)).toMatchObject({ ok: false, error: "expect_timeout" });
+    expect(clock.total()).toBe(1400);
+  });
+
+  test("other wait errors are mapped like any hub error", async () => {
+    const hub = new FakeHub().useTrees([new HubError("phone_offline", "gone")]);
+    expect(await performAction(act({ op: "expect", text: "x", timeoutMs: 0 }), android(hub).env)).toMatchObject({ ok: false, error: "phone_offline" });
+  });
+
+  test("a phone without waitText (iOS) polls frames as before, with quietMs on the frame request", async () => {
+    const hub = new FakeHub([{ ocr: [box("Done")] }]);
+    const { env } = setup({ hub });
+    expect(await performAction(act({ op: "expect", text: "Done", timeoutMs: 0 }), env)).toMatchObject({ ok: true });
+    expect(hub.calls).toEqual([{ kind: "frame", opts: { ocr: true, a11y: true, quietMs: 150, runId: "run1" } }]);
+  });
+
+  test("open_app on android uses phone-side waits for the drawer", async () => {
+    const drawer = { a11y: [node("Search apps", 0.08, 0.1, 0.84, 0.04, { editable: true })] };
+    const results = { a11y: [node("WhatsApp", 0.08, 0.1, 0.84, 0.04, { editable: true }), node("WhatsApp", 0.4, 0.25, 0.2, 0.03)] };
+    const hub = new FakeHub().useTrees([drawer, results]);
+    expect(await performAction(act({ op: "open_app", name: "WhatsApp" }), android(hub).env)).toMatchObject({ ok: true });
+    expect(hub.calls.some((c) => c.kind === "frame")).toBe(false);
+    const taps = hub.commands.filter((c) => c.op === "tap").map((t) => (t.op === "tap" ? [t.x, t.y] : []));
+    expect(taps).toEqual([[expect.closeTo(0.5), expect.closeTo(0.12)], [expect.closeTo(0.5), expect.closeTo(0.265)]]);
+  });
+
+  test("lastScreen (a tree's size) is checked for landscape before taps", async () => {
+    const { env, hub } = setup();
+    expect(await performAction(act({ op: "tap", x: 0.5, y: 0.5 }), { ...env, lastScreen: { w: 2340, h: 1080 } })).toMatchObject({ ok: false, error: "landscape_unsupported" });
+    expect(hub.commands).toEqual([]);
+  });
+});
+
+describe("screenshot", () => {
+  test("saves through the hub and returns the file name", async () => {
+    const hub = new FakeHub().useScreenshots("Screenshot_1.png");
+    const { env } = setup({ hub, platform: "android", pointerMode: "touch" });
+    expect(await performAction(act({ op: "screenshot" }), env)).toEqual({ ok: true, saved: { name: "Screenshot_1.png" } });
+    expect(hub.calls).toEqual([{ kind: "screenshot", runId: "run1" }]);
+  });
+
+  test("a hub without saveScreenshot → unsupported_on_platform", async () => {
+    const { env } = setup();
+    const r = await performAction(act({ op: "screenshot" }), env);
+    expect(r).toMatchObject({ ok: false, error: "unsupported_on_platform" });
+    if (r.ok) throw new Error();
+    expect(r.detail).toContain("not available on iOS");
+  });
+
+  test("the phone saying unsupported_on_platform keeps that code; phone_offline stays phone_offline", async () => {
+    const hub = new FakeHub().useScreenshots(new Error("unsupported_on_platform: phone app has no saveImage"));
+    const r = await performAction(act({ op: "screenshot" }), setup({ hub, platform: "android" }).env);
+    expect(r).toMatchObject({ ok: false, error: "unsupported_on_platform" });
+    if (r.ok) throw new Error();
+    expect(r.detail).toContain("no saveImage");
+    const off = new FakeHub().useScreenshots(new HubError("phone_offline"));
+    expect(await performAction(act({ op: "screenshot" }), setup({ hub: off, platform: "android" }).env)).toMatchObject({ ok: false, error: "phone_offline" });
+  });
+});

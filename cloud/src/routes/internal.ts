@@ -1,8 +1,12 @@
 // Lane C. /internal/* (INTERNAL_TOKEN) except /internal/recipes.
-import { ClipboardRequest, CommandInput, CreateApprovalRequest, type FrameOptions, HubError, type InternalFrameResponse, RunEvent } from "@esp-auto/contracts";
+import {
+  ClipboardRequest, CommandInput, CreateApprovalRequest, type FrameOptions, HubError, type InternalFrameResponse, RunEvent, type SaveScreenshotResponse,
+  TreeOptions,
+} from "@esp-auto/contracts";
 import { requireInternal } from "../auth.js";
 import { getApproval, getRig, getRun, setRunStatus } from "../db.js";
 import type { Env, Handler } from "../env.js";
+import { WaitOptions } from "../hub/DeviceHub.js";
 import { hubFor } from "../hub/client.js";
 import { encodeBase64, frameMeta } from "../hub/frames.js";
 import { body, json, match, noContent } from "./router.js";
@@ -21,6 +25,15 @@ const frameInput = {
   },
 };
 
+/** CommandInput's optional runId, reused so this file needs no direct zod import. */
+const runId = CommandInput.shape.runId;
+/** POST /internal/rigs/:rigId/tree: TreeOptions & { runId? }. */
+const TreeBody = TreeOptions.extend({ runId });
+/** POST /internal/rigs/:rigId/wait: WaitTextInput (WaitRequest's fields and limits, plus runId). */
+const WaitBody = WaitOptions.extend({ runId });
+/** POST /internal/rigs/:rigId/screenshot: { runId? }. */
+const ScreenshotBody = CommandInput.pick({ runId: true });
+
 export const handleInternal: Handler = async (req, env) => {
   await requireInternal(req, env);
   const { pathname } = new URL(req.url);
@@ -34,6 +47,21 @@ export const handleInternal: Handler = async (req, env) => {
     const opts = await body(req, frameInput);
     const frame = await (await rigHub(env, p.rigId!)).getFrame(opts);
     const res: InternalFrameResponse = { frame: frameMeta(frame), jpegB64: encodeBase64(frame.jpeg) };
+    return json(res);
+  }
+  // tree / wait / screenshot hold the request open while the DO waits on the phone (a wait can take 60 s + settle);
+  // Workers don't cap wall time while a request awaits a DO RPC, and nothing here adds a timeout of its own.
+  if ((p = match("/internal/rigs/:rigId/tree", pathname)) && m === "POST") {
+    const opts = await body(req, TreeBody);
+    return json(await (await rigHub(env, p.rigId!)).getTree(opts));
+  }
+  if ((p = match("/internal/rigs/:rigId/wait", pathname)) && m === "POST") {
+    const input = await body(req, WaitBody);
+    return json(await (await rigHub(env, p.rigId!)).waitText(input));
+  }
+  if ((p = match("/internal/rigs/:rigId/screenshot", pathname)) && m === "POST") {
+    const input = await body(req, ScreenshotBody);
+    const res: SaveScreenshotResponse = await (await rigHub(env, p.rigId!)).saveScreenshot(input);
     return json(res);
   }
   if ((p = match("/internal/rigs/:rigId/clipboard", pathname)) && m === "POST") {

@@ -1,7 +1,21 @@
 // HubClient over the Worker's /internal/rigs/:rigId/* routes. Errors keep the "<code>: <detail>" form (InternalApi).
-import { type CommandInput, DeviceAck, type Frame, type FrameOptions, type HubClient, InternalFrameResponse, RigStatus } from "@esp-auto/contracts";
-import type { z } from "zod";
-import type { InternalApi } from "./internalApi.js";
+import {
+  type CommandInput, DeviceAck, type Frame, type FrameOptions, type HubClient, InternalFrameResponse, RigStatus, SaveScreenshotResponse,
+  type TreeOptions, TreeSnapshot, type WaitTextInput, type WaitTextResult,
+} from "@esp-auto/contracts";
+import { z } from "zod";
+import { HTTP_TIMEOUT_MS, type InternalApi } from "./internalApi.js";
+
+/** WaitRequest defaults (contracts/src/phone.ts), used to size the HTTP timeout of a phone-side wait. */
+const WAIT_DEFAULT_TIMEOUT_MS = 10_000;
+const WAIT_DEFAULT_MAX_SETTLE_MS = 1500;
+
+const WaitTextResultBody = z.object({ hit: z.boolean(), tree: TreeSnapshot });
+
+/** A phone-side wait may legitimately take timeoutMs + maxSettleMs; the HTTP call allows that plus the usual timeout. */
+export function waitHttpTimeoutMs(req: Pick<WaitTextInput, "timeoutMs" | "maxSettleMs">): number {
+  return (req.timeoutMs ?? WAIT_DEFAULT_TIMEOUT_MS) + (req.maxSettleMs ?? WAIT_DEFAULT_MAX_SETTLE_MS) + HTTP_TIMEOUT_MS;
+}
 
 export class HttpHubClient implements HubClient {
   private readonly base: string;
@@ -21,6 +35,19 @@ export class HttpHubClient implements HubClient {
   async getFrame(opts: Partial<FrameOptions> & { runId?: string }): Promise<Frame> {
     const { frame, jpegB64 } = InternalFrameResponse.parse(await this.api.call("POST", `${this.base}/frame`, this.withRun(opts)));
     return { ...frame, jpeg: new Uint8Array(Buffer.from(jpegB64, "base64")) };
+  }
+
+  /** Throws "unsupported_on_platform: …" when the phone has no accessibility event source. */
+  async getTree(opts: Partial<TreeOptions> & { runId?: string } = {}): Promise<TreeSnapshot> {
+    return TreeSnapshot.parse(await this.api.call("POST", `${this.base}/tree`, this.withRun(opts)));
+  }
+
+  async waitText(req: WaitTextInput): Promise<WaitTextResult> {
+    return WaitTextResultBody.parse(await this.api.call("POST", `${this.base}/wait`, this.withRun(req), waitHttpTimeoutMs(req)));
+  }
+
+  async saveScreenshot(opts: { runId?: string } = {}): Promise<{ name: string }> {
+    return SaveScreenshotResponse.parse(await this.api.call("POST", `${this.base}/screenshot`, this.withRun(opts)));
   }
 
   async setClipboard(text: string): Promise<void> {

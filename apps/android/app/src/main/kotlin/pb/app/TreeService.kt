@@ -2,6 +2,7 @@ package pb.app
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Rect
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -10,14 +11,18 @@ import pb.core.WindowFacts
 import pb.core.A11yNode
 import pb.core.Normalize
 import pb.core.TreeNode
+import pb.core.UiActivity
 
 /**
- * Read-only accessibility service. It never dispatches gestures or actions; on a frame request it
+ * Read-only accessibility service. It never dispatches gestures or actions; on a frame, tree or wait request it
  * flattens the visible windows' node trees into [A11yNode]s (normalized, at most 400).
+ *
+ * Every UI event (window state/content changes, scrolls, window changes) is only timestamped in [activity]: O(1),
+ * no tree walk. Frames and tree reads settle on it, and phone-side waits wake on it.
  */
 class TreeService : AccessibilityService() {
-    override fun onServiceConnected() { instance = this }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onServiceConnected() { instance = this; activity.record() }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) { if (event != null) activity.record() }
     override fun onInterrupt() {}
     override fun onDestroy() { if (instance === this) instance = null; super.onDestroy() }
 
@@ -62,5 +67,8 @@ class TreeService : AccessibilityService() {
     companion object {
         @Volatile var instance: TreeService? = null
             private set
+
+        /** UI activity across service restarts: when the UI last changed, and a signal to wait for the next change. */
+        val activity = UiActivity(SystemClock::elapsedRealtime)
     }
 }

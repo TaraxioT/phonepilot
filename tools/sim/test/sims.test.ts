@@ -1,7 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { join } from "node:path";
-import { CmdEnvelope, ClipboardSet, DeviceAck, FrameRequest, FrameResponse, MAX_JPEG_BYTES, PhoneAck, BridgeHello, PhoneHello } from "@esp-auto/contracts";
+import {
+  CmdEnvelope, ClipboardSet, DeviceAck, FrameRequest, FrameResponse, MAX_JPEG_BYTES, PhoneAck, BridgeHello, PhoneHello, SaveImageRequest, SaveImageResponse,
+  TreeError, TreeRequest, TreeResponse, WaitRequest, WaitResponse,
+} from "@esp-auto/contracts";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import { startFakeBridge } from "../src/fakeBridge.js";
@@ -186,5 +189,51 @@ describe("review fixes", () => {
     c.ws.send(JSON.stringify({ t: "cmd", id: ULID_A, cmd: { op: "long_press", x: 0.5, y: 0.5, holdMs: 2000 } }));
     await c.next();
     expect(Date.now() - t0).toBeLessThan(500);
+  });
+});
+
+describe("fake phone with events (Android accessibility service)", () => {
+  async function phone(platform: "android" | "ios", events: boolean) {
+    const client = nextClient();
+    const p = await startFakePhone({ url, rig: "rig_1", token: "tok", platform, frames: FRAMES, events, maxWaitMs: 20, log: () => {} });
+    closers.push(() => p.close());
+    const c = await client;
+    return { p, c, hello: PhoneHello.parse(await c.next()) };
+  }
+
+  test("announces events and saveImage; answers tree_req with the frame's OCR as nodes", async () => {
+    const { c, hello } = await phone("android", true);
+    expect(hello.caps).toMatchObject({ events: true, saveImage: true, a11y: true });
+    c.ws.send(JSON.stringify(TreeRequest.parse({ t: "tree_req", id: "t1", quietMs: 0 })));
+    const tree = TreeResponse.parse(await c.next());
+    expect(tree).toMatchObject({ id: "t1", settled: true, w: hello.screen.w, h: hello.screen.h });
+    expect(tree.a11y.length).toBeGreaterThan(0);
+    expect(tree.a11y[0]!.text).toBeTruthy();
+  });
+
+  test("wait_req hits on a node containing the text, and misses with hit:false", async () => {
+    const { c } = await phone("android", true);
+    c.ws.send(JSON.stringify(TreeRequest.parse({ t: "tree_req", id: "t1", quietMs: 0 })));
+    const label = TreeResponse.parse(await c.next()).a11y[0]!.text!;
+    c.ws.send(JSON.stringify(WaitRequest.parse({ t: "wait_req", id: "w1", text: label.toUpperCase(), quietMs: 0 })));
+    expect(WaitResponse.parse(await c.next())).toMatchObject({ id: "w1", hit: true });
+    c.ws.send(JSON.stringify(WaitRequest.parse({ t: "wait_req", id: "w2", text: "no such text anywhere", quietMs: 0, timeoutMs: 5000 })));
+    expect(WaitResponse.parse(await c.next())).toMatchObject({ id: "w2", hit: false });
+  });
+
+  test("save_image_req saves a named screenshot", async () => {
+    const { c, p } = await phone("android", true);
+    c.ws.send(JSON.stringify(SaveImageRequest.parse({ t: "save_image_req", id: "s1" })));
+    expect(SaveImageResponse.parse(await c.next())).toEqual({ t: "save_image", id: "s1", ok: true, name: "Screenshot_sim_1.jpg" });
+    expect(p.saved).toEqual(["Screenshot_sim_1.jpg"]);
+  });
+
+  test("without events (default, and always on iOS): no caps, tree and wait requests get tree_err no_tree", async () => {
+    for (const [platform, events] of [["android", false], ["ios", true]] as const) {
+      const { c, hello } = await phone(platform, events);
+      expect(hello.caps).toMatchObject({ events: false, saveImage: false, a11y: false });
+      c.ws.send(JSON.stringify(WaitRequest.parse({ t: "wait_req", id: "w1", text: "x" })));
+      expect(TreeError.parse(await c.next())).toEqual({ t: "tree_err", id: "w1", err: "no_tree" });
+    }
   });
 });

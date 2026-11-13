@@ -1,5 +1,9 @@
 // Test double for HubClient. Exported as "@esp-auto/core/testing" so lanes A and R share one fake.
-import { type A11yNode, CommandInput, type DeviceAck, type DeviceCommand, type Frame, type FrameOptions, type HubClient, type OcrBox } from "@esp-auto/contracts";
+import {
+  type A11yNode, CommandInput, type DeviceAck, type DeviceCommand, type Frame, type FrameOptions, type HubClient, HubError, type OcrBox, type TreeOptions,
+  type TreeSnapshot, type WaitTextInput, type WaitTextResult,
+} from "@esp-auto/contracts";
+import { normalizeText } from "./findText.js";
 
 export interface FrameSpec {
   w?: number;
@@ -32,14 +36,42 @@ export function makeFrame(spec: FrameSpec = {}): Frame {
   };
 }
 
+export interface TreeSpec {
+  w?: number;
+  h?: number;
+  a11y?: A11yNode[];
+  fg?: string;
+  settled?: boolean;
+}
+
+export function makeTree(spec: TreeSpec = {}): TreeSnapshot {
+  return { ts: Date.now(), w: spec.w ?? 1080, h: spec.h ?? 2340, a11y: spec.a11y ?? [], settled: spec.settled ?? true, ...(spec.fg ? { fg: spec.fg } : {}) };
+}
+
+/** The phone's WaitRequest match: a node's text or description contains `text` (case-insensitive, whitespace collapsed). */
+export function treeHasText(tree: TreeSnapshot, text: string): boolean {
+  const q = normalizeText(text);
+  return tree.a11y.some((n) => [n.text, n.desc].some((l) => l !== undefined && normalizeText(l).includes(q)));
+}
+
 export type FakeCall =
   | { kind: "cmd"; cmd: DeviceCommand; runId?: string }
   | { kind: "frame"; opts: Partial<FrameOptions> & { runId?: string } }
-  | { kind: "clipboard"; text: string };
+  | { kind: "clipboard"; text: string }
+  | { kind: "tree"; opts: Partial<TreeOptions> & { runId?: string } }
+  | { kind: "wait"; req: WaitTextInput }
+  | { kind: "screenshot"; runId?: string };
+
+type TreeEntry = TreeSpec | TreeSnapshot | Error;
+const isSnapshot = (e: TreeSpec | TreeSnapshot): e is TreeSnapshot => "ts" in e;
 
 /**
  * Records every call. Frames come from a script: each getFrame takes the next entry, and the last entry repeats.
  * An entry may be an Error to reject with (e.g. new HubError("phone_offline")).
+ *
+ * By default the fake is a phone without UI events (iOS, or Android with the accessibility service off): getTree,
+ * waitText and saveScreenshot are absent, exactly as before. useTrees() adds getTree/waitText (an Android phone with
+ * events); useScreenshots() adds saveScreenshot.
  */
 export class FakeHub implements HubClient {
   readonly calls: FakeCall[] = [];
@@ -77,6 +109,60 @@ export class FakeHub implements HubClient {
   async setClipboard(text: string): Promise<void> {
     this.calls.push({ kind: "clipboard", text });
     if (this.clipboardError) throw this.clipboardError;
+  }
+
+  getTree?: (opts: Partial<TreeOptions> & { runId?: string }) => Promise<TreeSnapshot>;
+  waitText?: (req: WaitTextInput) => Promise<WaitTextResult>;
+  saveScreenshot?: (opts?: { runId?: string }) => Promise<{ name: string }>;
+  /** Tree script, as `frames`: getTree takes the next entry and the last one repeats. */
+  trees: TreeEntry[] = [];
+  private treeIdx = 0;
+
+  /**
+   * Makes this an Android phone with UI events. getTree takes the next tree. waitText scans forward from the current
+   * tree for the first one that satisfies the request (as if accessibility events delivered them) and stops there; when
+   * none does it answers hit: false with the last tree. Pass an Error (e.g. HubError unsupported_on_platform) as the only
+   * entry to make both methods reject with it.
+   */
+  useTrees(trees: TreeEntry[] = [{}]): this {
+    this.trees = trees;
+    this.treeIdx = 0;
+    this.getTree = async (opts) => {
+      this.calls.push({ kind: "tree", opts });
+      const entry = this.trees[Math.min(this.treeIdx, this.trees.length - 1)];
+      this.treeIdx += 1;
+      return this.toTree(entry);
+    };
+    this.waitText = async (req) => {
+      this.calls.push({ kind: "wait", req });
+      const last = this.trees.length - 1;
+      for (let i = Math.min(this.treeIdx, last); i <= last; i++) {
+        const tree = this.toTree(this.trees[i]);
+        if (treeHasText(tree, req.text) !== (req.absent ?? false)) {
+          this.treeIdx = i + 1;
+          return { hit: true, tree };
+        }
+      }
+      this.treeIdx = last + 1;
+      return { hit: false, tree: this.toTree(this.trees[last]) };
+    };
+    return this;
+  }
+
+  /** Adds saveScreenshot: resolves with { name }, or rejects when given an Error. */
+  useScreenshots(result: string | Error = "Screenshot_20261114_120000.png"): this {
+    this.saveScreenshot = async (opts) => {
+      this.calls.push({ kind: "screenshot", ...(opts?.runId !== undefined ? { runId: opts.runId } : {}) });
+      if (result instanceof Error) throw result;
+      return { name: result };
+    };
+    return this;
+  }
+
+  private toTree(entry: TreeEntry | undefined): TreeSnapshot {
+    if (entry instanceof Error) throw entry;
+    if (!entry) throw new HubError("unsupported_on_platform", "no trees scripted");
+    return isSnapshot(entry) ? entry : makeTree(entry);
   }
 }
 

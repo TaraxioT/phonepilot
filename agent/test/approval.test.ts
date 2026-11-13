@@ -45,6 +45,19 @@ async function request(state: RunState, decisions: ApprovalState[], signal = new
   return { result, text, events, ...a };
 }
 
+describe("approval gate on a layout read from the tree (no image)", () => {
+  it("tap_text and px taps are checked against the tree's labels in the tree's pixel space", async () => {
+    const state = new RunState();
+    const n = (id: string, label: { text?: string; desc?: string }, x: number, y: number) =>
+      ({ id, ...label, cls: "android.widget.TextView", clickable: true, editable: false, x, y, w: 0.1, h: 0.04 });
+    state.observed({ ts: 1, w: 1000, h: 2000, settled: true, a11y: [n("1", { text: "Hi Mom" }, 0.7, 0.9), n("2", { desc: "Send" }, 0.76, 0.9),
+      n("3", { text: "Cancel" }, 0.05, 0.05)] });
+    expect(denied(await gate(state, "tap_text", { text: "Hi Mom" }))).toBe(true);
+    expect(denied(await gate(state, "tap", { x: 810, y: 1840 }))).toBe(true);
+    expect(denied(await gate(state, "tap", { x: 100, y: 140 }))).toBe(false);
+  });
+});
+
 describe("approval gate on a screen hidden from screen sharing", () => {
   const n = (id: string, label: { text?: string; desc?: string }, x: number, y: number) =>
     ({ id, ...label, cls: "android.widget.TextView", clickable: true, editable: false, x, y, w: 0.1, h: 0.04 });

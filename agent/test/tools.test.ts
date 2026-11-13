@@ -1,5 +1,5 @@
 import { HubError, type SaveRecipeRequest, type StartAgentRun } from "@esp-auto/contracts";
-import { box, FakeHub, virtualSleep } from "@esp-auto/core/testing";
+import { box, FakeHub, node, virtualSleep } from "@esp-auto/core/testing";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { RunState } from "../src/tools/state.js";
@@ -38,9 +38,10 @@ const images = (r: CallToolResult) => r.content.filter((c) => c.type === "image"
 describe("phone tools", () => {
   it("exposes exactly the agreed tool names, screen marked read-only", () => {
     const { tools } = setup();
-    expect([...tools.keys()].sort()).toEqual(["finish", "long_press", "open_app", "press_key", "run_shortcut", "save_recipe", "screen",
-      "swipe", "system", "tap", "tap_text", "type_text", "wait_for"].sort());
+    expect([...tools.keys()].sort()).toEqual(["finish", "layout", "long_press", "open_app", "press_key", "run_shortcut", "save_recipe",
+      "save_screenshot", "screen", "swipe", "system", "tap", "tap_text", "type_text", "wait_for"].sort());
     expect(tools.get("screen")!.annotations?.readOnlyHint).toBe(true);
+    expect(tools.get("layout")!.annotations?.readOnlyHint).toBe(true);
   });
 
   it("screen returns image + OCR text with pixel boxes", async () => {
@@ -270,5 +271,161 @@ describe("frames ask for the layout", () => {
     const frames = hub.calls.flatMap((c) => (c.kind === "frame" ? [c.opts] : []));
     expect(frames.length).toBeGreaterThanOrEqual(2);
     for (const o of frames) expect(o.a11y).toBe(true);
+  });
+});
+
+// Android with the accessibility service: actions answer with the layout as text, not an image.
+describe("tree-first observation", () => {
+  const androidRun: StartAgentRun = { ...agentRun, platform: "android" };
+  const chat = [
+    node("Mom", 0.05, 0.05, 0.4, 0.04),
+    node(undefined, 0.85, 0.05, 0.1, 0.04, { desc: "Video call", cls: "android.widget.ImageButton", clickable: true }),
+    node("Hi there", 0.1, 0.5, 0.5, 0.04),
+    node("Message", 0.05, 0.9, 0.7, 0.05, { cls: "android.widget.EditText", editable: true, clickable: true }),
+    node(undefined, 0.85, 0.9, 0.1, 0.05, { desc: "Attach", cls: "android.widget.ImageButton", clickable: true }),
+  ];
+  const typed = chat.map((n) => (n.text === "Message" ? { ...n, text: "hello" } : n));
+  const tree = (a11y = chat, extra = {}) => ({ w: 1000, h: 2000, fg: "com.whatsapp", a11y, ...extra });
+  function android(trees: Parameters<FakeHub["useTrees"]>[0], frames: ConstructorParameters<typeof FakeHub>[0] = [{ w: 500, h: 1000 }]) {
+    const s = setup(frames, androidRun);
+    s.hub.useTrees(trees);
+    return s;
+  }
+
+  it("layout returns the full list as text, no image, and sets the pixel space to the tree's screen", async () => {
+    const { call, hub, state } = android([tree()]);
+    const r = await call("layout");
+    expect(r.isError).toBeFalsy();
+    expect(images(r)).toHaveLength(0);
+    expect(text(r)).toContain("Foreground app: com.whatsapp");
+    expect(text(r)).toContain("Pixel coordinates for tap, long_press and swipe now refer to this 1000×2000 screen.");
+    expect(text(r)).toContain('4. "Message" (EditText, clickable, editable) at 0.400,0.925 = px 400,1850');
+    expect(text(r)).toContain("call screen when you need to see pixels".replace("call", "Call"));
+    expect(hub.calls).toEqual([{ kind: "tree", opts: { quietMs: 150, runId: "run_01" } }]);
+    expect(state.space).toEqual({ w: 1000, h: 2000, source: "tree" });
+    await call("tap", { x: 500, y: 1000 });
+    expect(hub.commands[0]).toMatchObject({ op: "tap", x: 0.5, y: 0.5 });
+  });
+
+  it("an action answers with text only when the tree is rich; a small change comes as a diff", async () => {
+    const { call, hub } = android([tree(), tree(typed)]);
+    await call("layout");
+    const r = await call("type_text", { text: "hello" });
+    expect(r.isError).toBeFalsy();
+    expect(images(r)).toHaveLength(0);
+    expect(hub.calls.some((c) => c.kind === "frame")).toBe(false);
+    expect(text(r)).toContain("type done.");
+    expect(text(r)).toContain("now refer to this 1000×2000 screen");
+    expect(text(r)).toContain("Layout changes since the last look (+ added, - removed, ~ changed; px centres; 4 unchanged nodes not repeated):\n"
+      + '~ "Message" → "hello" (EditText, clickable, editable) at px 400,1850');
+  });
+
+  it("a new app, or many changes, sends the full list again", async () => {
+    const other = [node("Inbox", 0.1, 0.1), node("Sent", 0.1, 0.2), node("Drafts", 0.1, 0.3), node("Spam", 0.1, 0.4)];
+    const { call } = android([tree(), { ...tree(other), fg: "com.google.android.gm" }, { ...tree(chat), fg: "com.google.android.gm" }]);
+    await call("layout");
+    const r = await call("system", { action: "home" });
+    expect(text(r)).toContain('Layout (accessibility tree; exact text; centre as normalised x,y = screen px):\n1. "Inbox"');
+    const r2 = await call("system", { action: "back" });
+    expect(text(r2)).toContain("Layout (accessibility tree");
+    expect(text(r2)).not.toContain("Layout changes");
+  });
+
+  it("nothing changed → says so in one line", async () => {
+    const { call } = android([tree()]);
+    await call("layout");
+    expect(text(await call("press_key", { key: "ENTER" }))).toContain("Layout unchanged since the last look (5 nodes).");
+  });
+
+  it("a thin tree gets a screenshot too, and later pixels refer to the image", async () => {
+    const { call, hub, state } = android([tree([node("Play", 0.4, 0.5)])], [{ w: 500, h: 1000, ocr: [box("Play", 0.4, 0.5)] }]);
+    await call("layout");
+    const r = await call("tap", { x: 500, y: 1000 });
+    expect(images(r)).toHaveLength(1);
+    expect(text(r)).toContain("The layout has only 1 labelled node, so a screenshot is attached.");
+    expect(text(r)).toContain("Pixel coordinates for tap, long_press and swipe now refer to this 500×1000 image.");
+    expect(hub.calls.at(-1)).toMatchObject({ kind: "frame", opts: { maxSide: 768, quietMs: 150 } });
+    expect(state.space).toEqual({ w: 500, h: 1000, source: "image" });
+  });
+
+  it("an unsettled rich tree is still text, with a note", async () => {
+    const { call } = android([tree(chat, { settled: false })]);
+    await call("layout");
+    const r = await call("swipe", { x1: 500, y1: 1500, x2: 500, y2: 500 });
+    expect(images(r)).toHaveLength(0);
+    expect(text(r)).toContain("still changing");
+  });
+
+  it("unsupported_on_platform: screenshots as before, and the tree is not asked again this run", async () => {
+    const { call, hub } = android([new HubError("unsupported_on_platform", "accessibility service off")]);
+    await call("screen");
+    const r1 = await call("tap", { x: 10, y: 10 });
+    const r2 = await call("tap", { x: 10, y: 10 });
+    expect(images(r1)).toHaveLength(1);
+    expect(images(r2)).toHaveLength(1);
+    expect(hub.calls.filter((c) => c.kind === "tree")).toHaveLength(1);
+    const l = await call("layout");
+    expect(l.isError).toBe(true);
+    expect(text(l)).toMatch(/^unsupported_on_platform: .*Use screen instead/);
+  });
+
+  it("an iOS hub (no getTree) never asks for a tree and layout is unsupported", async () => {
+    const { call, hub } = setup();
+    await call("screen");
+    expect(images(await call("tap", { x: 10, y: 10 }))).toHaveLength(1);
+    expect((await call("layout")).isError).toBe(true);
+    expect(hub.calls.some((c) => c.kind === "tree")).toBe(false);
+  });
+
+  it("tap_text works after a layout and uses the phone-side wait; wait_for reuses the tree it waited for", async () => {
+    // layout reads tree 0; tap_text's wait hits tree 1; the look after it reads tree 2; wait_for's wait hits tree 3.
+    const { call, hub } = android([tree(), tree(), tree(), tree([...chat, node("Delivered", 0.5, 0.6)])]);
+    await call("layout");
+    const r = await call("tap_text", { text: "Attach" });
+    expect(r.isError).toBeFalsy();
+    expect(hub.commands[0]).toMatchObject({ op: "tap", x: expect.closeTo(0.9), y: expect.closeTo(0.925) });
+    const before = hub.calls.filter((c) => c.kind === "tree").length;
+    const w = await call("wait_for", { text: "Delivered", timeoutMs: 30000 });
+    expect(w.isError).toBeFalsy();
+    expect(hub.calls.filter((c) => c.kind === "tree")).toHaveLength(before);
+    expect(hub.calls.filter((c) => c.kind === "wait").at(-1)).toMatchObject({ req: { text: "Delivered", timeoutMs: 30000 } });
+    expect(text(w)).toContain('+ "Delivered" (TextView) at px 600,1240');
+  });
+
+  it("pixels outside the tree's screen are rejected with the space named", async () => {
+    const { call } = android([tree()]);
+    await call("layout");
+    const r = await call("tap", { x: 1200, y: 10 });
+    expect(r.isError).toBe(true);
+    expect(text(r)).toContain("outside the last screen (from the last layout) (1000×2000 px)");
+  });
+});
+
+describe("save_screenshot", () => {
+  it("saves to the gallery and says how to attach it; no screen read afterwards", async () => {
+    const { call, hub } = setup([{ w: 500, h: 1000 }], { ...agentRun, platform: "android" });
+    hub.useScreenshots("Screenshot_20261114_101500.png");
+    const r = await call("save_screenshot");
+    expect(r.isError).toBeFalsy();
+    expect(text(r)).toContain("Saved Screenshot_20261114_101500.png to the phone's gallery");
+    expect(text(r)).toContain("newest image");
+    expect(hub.calls).toEqual([{ kind: "screenshot", runId: "run_01" }]);
+  });
+
+  it("on iOS points at a Take Screenshot Shortcut, else finish and ask the user", async () => {
+    const { call } = setup();
+    const r = await call("save_screenshot");
+    expect(r.isError).toBe(true);
+    expect(text(r)).toMatch(/^unsupported_on_platform: /);
+    expect(text(r)).toContain('"Take Screenshot"');
+    expect(text(r)).toContain("run_shortcut");
+  });
+
+  it("an Android phone that cannot save says not to work around it", async () => {
+    const { call, hub } = setup([{}], { ...agentRun, platform: "android" });
+    hub.useScreenshots(new HubError("unsupported_on_platform", "phone app has no saveImage"));
+    const r = await call("save_screenshot");
+    expect(r.isError).toBe(true);
+    expect(text(r)).toContain("Do not work around it");
   });
 });

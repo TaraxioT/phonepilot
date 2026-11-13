@@ -62,10 +62,12 @@ export async function openBridge(rigId: string, token: string, hello = true): Pr
   return s;
 }
 
-export async function openPhone(rigId: string, token: string, platform: "ios" | "android" = "ios"): Promise<TestSocket> {
+/** `caps` adds to the hello's caps (e.g. { events: true, saveImage: true } for the Android app with its accessibility service). */
+export async function openPhone(rigId: string, token: string, platform: "ios" | "android" = "ios",
+  caps: Record<string, boolean> = {}): Promise<TestSocket> {
   const s = await openSocket(`/ws/phone?rig=${rigId}`, { Authorization: `Bearer ${token}` });
   s.send({ t: "hello", role: "phone", platform, appVer: "1.0", osVer: platform === "ios" ? "27.0.1" : "16", screen: { w: 1206, h: 2622 },
-    caps: { ocr: true, a11y: false, findPointer: false, clipboard: platform === "android" } });
+    caps: { ocr: true, a11y: false, findPointer: false, clipboard: platform === "android", ...caps } });
   return s;
 }
 

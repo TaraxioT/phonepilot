@@ -13,12 +13,13 @@ A recipe replays later with no model in the loop, so it must not depend on your 
 - `{"op":"type","text":"{{body}}"}`, `{"op":"key","key":"ENTER"}`, `{"op":"system","action":"home"}`
 - `{"op":"expect","text":"Delivered","timeoutMs":8000}` waits for text; `"absent":true` waits for it to disappear
 - `{"op":"wait","ms":500}` only when nothing visible changes
+- `{"op":"screenshot"}` saves the current screen to the phone's gallery (Android only; fails with `unsupported_on_platform` on iOS). Follow it with the steps that attach the newest gallery image where it is needed.
 - `tap`, `long_press` and `swipe` take NORMALIZED coordinates 0..1 (x across, y down), not pixels. Avoid them unless no label exists.
 
 ## Rules
 1. Start from a known state: `system` `home`, then `open_app` or `run_shortcut`.
 2. Prefer `tap_text` on stable labels (button names, contact names) over coordinates.
-3. Put an `expect` after every step that changes the screen, on text that proves the change happened.
+3. Put an `expect` after every step that changes the screen, on text that proves the change happened. On Android the phone watches for the text itself, so an `expect` costs nothing beyond the wait; use generous timeouts for slow steps.
 4. Use `{{param}}` for anything the user may change (message text, contact, time). Declare each in `params` with a description. Names are lowercase letters, digits and underscores. Add `"secret": true` to a param that holds a PIN, password, code or anything private; its value is then masked in repair prompts.
 5. Only when this run offers the `request_approval` tool, mark the irreversible step with `"approve": true` on its `tap_text` so replays ask the user first. Otherwise leave `approve` out: replays run straight through, so put an `expect` on the recipient before the send step.
 6. Save the whole recipe, from the first step to the final check. In a repair run, save the full corrected recipe, not only the changed steps.

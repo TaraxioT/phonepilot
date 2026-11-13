@@ -11,8 +11,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.job
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -44,7 +44,6 @@ class HubClient(
         .readTimeout(0, TimeUnit.MILLISECONDS) // liveness is ours (pings), not a read timeout
         .build()
     private val backoff = Backoff()
-    private val handling = Mutex() // one frame at a time, in arrival order
     @Volatile private var ws: WebSocket? = null
     @Volatile private var stopped = false
     /** Set when the socket was dropped on purpose (dead or network change): reconnect without waiting. */
@@ -105,6 +104,8 @@ class HubClient(
             .build()
         val live = Liveness(Messages.PING_INTERVAL_MS, Messages.PONG_TIMEOUT_MS)
         var watchdog: Job? = null
+        // This connection's requests: cancelled when the socket ends, so a pending wait_req stops with it.
+        val requests = SupervisorJob(scope.coroutineContext.job)
         ws = http.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 backoff.reset()
@@ -127,8 +128,10 @@ class HubClient(
             override fun onMessage(webSocket: WebSocket, text: String) {
                 live.heard(SystemClock.elapsedRealtime())
                 if (text == Messages.PONG) return
-                scope.launch {
-                    val reply = handling.withLock { protocol.handle(text) } ?: return@launch
+                // One coroutine per request: PhoneProtocol runs frames one at a time but tree reads, waits and
+                // clipboard writes alongside them, so a 60 s wait_req never holds up a frame.
+                scope.launch(requests) {
+                    val reply = protocol.handle(text) ?: return@launch
                     if (!webSocket.send(reply)) Log.w(TAG, "send failed (${reply.length} chars)")
                 }
             }
@@ -152,6 +155,7 @@ class HubClient(
             private fun done(why: String) {
                 Log.i(TAG, why)
                 watchdog?.cancel()
+                requests.cancel()
                 RigState.update {
                     it.copy(hub = if (it.hub == RigState.Hub.UNAUTHORIZED) it.hub else RigState.Hub.CONNECTING, lastError = why)
                 }

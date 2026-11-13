@@ -3,7 +3,7 @@ import type { SdkMcpToolDefinition } from "@anthropic-ai/claude-agent-sdk";
 import type { Frame } from "@esp-auto/contracts";
 
 export type CallToolResult = Awaited<ReturnType<SdkMcpToolDefinition["handler"]>>;
-type Content = CallToolResult["content"][number];
+export type Content = CallToolResult["content"][number];
 
 export const textBlock = (text: string): Content => ({ type: "text", text });
 

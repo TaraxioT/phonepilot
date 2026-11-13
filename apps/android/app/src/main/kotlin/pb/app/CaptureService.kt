@@ -42,7 +42,12 @@ import pb.core.FrameStore
 import pb.core.PhoneHello
 import pb.core.PhoneProtocol
 import pb.core.Platform
+import pb.core.SaveImageErrorCode
+import pb.core.SaveImageResult
 import pb.core.Screen
+import pb.core.ScreenshotName
+import pb.core.TreeRead
+import pb.core.TreeSource
 
 /**
  * Foreground service (type mediaProjection) that mirrors the screen into an ImageReader, keeps only the
@@ -125,7 +130,8 @@ class CaptureService : Service(), PhoneProtocol.Port {
     private fun restartHub() {
         hub?.stop()
         val pairing = app.pairing.load() ?: run { RigState.update { it.copy(lastError = "not paired") }; return }
-        hub = HubClient(this, scope, pairing, ::hello, PhoneProtocol(this)).also { it.start() }
+        val protocol = PhoneProtocol(this, now = SystemClock::elapsedRealtime, log = { Log.i(TAG, it) })
+        hub = HubClient(this, scope, pairing, ::hello, protocol).also { it.start() }
     }
 
     private fun hello() = PhoneHello(
@@ -133,7 +139,9 @@ class CaptureService : Service(), PhoneProtocol.Port {
         appVer = BuildConfig.VERSION_NAME,
         osVer = Build.VERSION.RELEASE,
         screen = realSize().let { Screen(it.x, it.y) },
-        caps = Caps(ocr = true, a11y = TreeService.instance != null, findPointer = false, clipboard = true),
+        // events/saveImage: always on in this app version. tree_req/wait_req answer tree_err no_tree while the
+        // accessibility service is off, so the caps don't need to track it.
+        caps = Caps(ocr = true, a11y = TreeService.instance != null, findPointer = false, clipboard = true, events = true, saveImage = true),
     )
 
     // ---- capture ----
@@ -188,7 +196,11 @@ class CaptureService : Service(), PhoneProtocol.Port {
     override suspend fun frame(req: FrameRequest): FrameResult {
         val t0 = SystemClock.elapsedRealtime()
         if (projection == null) return FrameResult.Err(FrameErrorCode.not_broadcasting)
-        val copied = store.latest(req.settleMs.toLong()) { img, at -> FrameEncoder.toBitmap(img) to at }
+        // Event-driven settle when asked for and the accessibility service runs; else the fixed settleMs.
+        val settle = if (req.quietMs > 0 && TreeService.instance != null) {
+            if (TreeService.activity.awaitQuiet(req.quietMs.toLong(), req.maxSettleMs.toLong())) "quiet" else "max"
+        } else "fixed"
+        val copied = store.latest(if (settle == "fixed") req.settleMs.toLong() else 0L) { img, at -> FrameEncoder.toBitmap(img) to at }
             ?: return FrameResult.Err(FrameErrorCode.not_broadcasting)
         val (bitmap, _) = copied
         // The tree is read right after the image so both describe the same screen.
@@ -214,7 +226,7 @@ class CaptureService : Service(), PhoneProtocol.Port {
         if (jpeg.scaled !== bitmap) jpeg.scaled.recycle()
         bitmap.recycle()
         val ms = SystemClock.elapsedRealtime() - t0
-        Log.i(TAG, "frame ${req.id} ${jpeg.w}x${jpeg.h} ${jpeg.bytes.size}B ocr=${ocr.size} a11y=${a11y?.size} fg=$fg hidden=$hidden " +
+        Log.i(TAG, "frame ${req.id} ${jpeg.w}x${jpeg.h} ${jpeg.bytes.size}B ocr=${ocr.size} a11y=${a11y?.size} fg=$fg hidden=$hidden settle=$settle " +
             "settle+enc=${tEnc - t0}ms ocr=${SystemClock.elapsedRealtime() - tEnc}ms total=${ms}ms")
         RigState.update { it.copy(frames = it.frames + 1, lastFrameMs = ms) }
         return FrameResult.Ok(res)
@@ -233,6 +245,37 @@ class CaptureService : Service(), PhoneProtocol.Port {
             Log.w(TAG, "ocr failed", e); emptyList()
         } finally {
             if (img !== jpeg.scaled && img !== src) img.recycle()
+        }
+    }
+
+    override fun tree(): TreeSource? {
+        val svc = TreeService.instance ?: return null
+        return object : TreeSource {
+            override val activity = TreeService.activity
+            override fun read(): TreeRead {
+                val s = realSize()
+                val snap = svc.snapshot(s.x, s.y)
+                return TreeRead(s.x, s.y, snap.nodes, snap.fg)
+            }
+        }
+    }
+
+    /** The newest full-resolution screen image, as JPEG in Pictures/Screenshots (MediaStore; no permission on API 29+). */
+    override suspend fun saveImage(): SaveImageResult {
+        if (projection == null) return SaveImageResult.Err(SaveImageErrorCode.not_broadcasting)
+        val bitmap = store.latest(0) { img, _ -> FrameEncoder.toBitmap(img) }
+            ?: return SaveImageResult.Err(SaveImageErrorCode.not_broadcasting)
+        return try {
+            withContext(Dispatchers.IO) { Gallery.saveJpeg(this@CaptureService, bitmap, ScreenshotName.of(System.currentTimeMillis())) }
+                .also { Log.i(TAG, "saved ${bitmap.width}x${bitmap.height} as $it") }
+                .let { SaveImageResult.Ok(it) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "save image failed", e)
+            SaveImageResult.Err(SaveImageErrorCode.internal)
+        } finally {
+            bitmap.recycle()
         }
     }
 
