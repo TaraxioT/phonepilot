@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>PhoneBridge pointer check</title>
+<style>
+  html, body { margin: 0; height: 100%; font: 15px -apple-system, system-ui, sans-serif; background: #f4f4f0; color: #222;
+               touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
+  #pad { position: fixed; inset: 0; }
+  #hud { position: fixed; left: 8px; top: calc(env(safe-area-inset-top) + 8px); right: 8px; font-size: 13px; opacity: .8; pointer-events: none; }
+  #list { position: fixed; left: 8%; width: 30%; top: 58%; height: 30%; overflow-y: scroll; background: #fff; border: 1px solid #ccc;
+          touch-action: pan-y; -webkit-overflow-scrolling: touch; }
+  #list div { height: 44px; border-bottom: 1px solid #eee; line-height: 44px; padding-left: 8px; }
+  #inp { position: fixed; right: 6%; width: 44%; top: 62%; font-size: 16px; padding: 8px; }
+  .dot { position: fixed; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 5px; background: #d33; pointer-events: none; }
+</style>
+</head><body>
+<div id="pad"></div>
+<div id="hud">pointer check · waiting</div>
+<div id="list"></div>
+<input id="inp" placeholder="type here" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+<script>
+const q = [];
+const hud = document.getElementById("hud");
+let n = 0;
+function geo() {
+  const vv = window.visualViewport;
+  return { iw: innerWidth, ih: innerHeight, sw: screen.width, sh: screen.height, dpr: devicePixelRatio,
+           vvh: vv ? vv.height : null, vvo: vv ? vv.offsetTop : null };
+}
+function push(e) { e.t = performance.now(); e.wall = Date.now(); q.push(e); }
+function flush() {
+  if (!q.length) return;
+  const batch = q.splice(0, q.length);
+  fetch("/ev", { method: "POST", body: JSON.stringify(batch), keepalive: true }).catch(() => q.unshift(...batch));
+}
+setInterval(flush, 250);
+for (const type of ["pointerdown", "pointerup", "pointercancel", "click"]) {
+  addEventListener(type, (e) => {
+    push({ type, x: e.clientX, y: e.clientY, pt: e.pointerType, b: e.buttons, id: e.pointerId, tgt: e.target.id || e.target.tagName, ...geo() });
+    if (type === "pointerdown") {
+      n++;
+      const d = document.createElement("div"); d.className = "dot"; d.style.left = e.clientX + "px"; d.style.top = e.clientY + "px";
+      document.body.appendChild(d); setTimeout(() => d.remove(), 4000);
+      hud.textContent = `downs ${n} · last ${e.clientX.toFixed(0)},${e.clientY.toFixed(0)} · ${e.pointerType} · vp ${innerWidth}×${innerHeight} scr ${screen.width}×${screen.height}`;
+    }
+  }, { capture: true, passive: true });
+}
+let lastMove = 0;
+addEventListener("pointermove", (e) => {
+  const now = performance.now();
+  if (now - lastMove < 8) return;
+  lastMove = now;
+  push({ type: "pointermove", x: e.clientX, y: e.clientY, pt: e.pointerType, b: e.buttons });
+}, { capture: true, passive: true });
+const list = document.getElementById("list");
+for (let i = 1; i <= 200; i++) { const d = document.createElement("div"); d.textContent = "row " + i; list.appendChild(d); }
+let st = 0;
+list.addEventListener("scroll", () => { if (Math.abs(list.scrollTop - st) > 4) { st = list.scrollTop; push({ type: "scroll", top: st }); } }, { passive: true });
+const inp = document.getElementById("inp");
+inp.addEventListener("input", () => push({ type: "input", value: inp.value }));
+addEventListener("keydown", (e) => push({ type: "keydown", key: e.key, code: e.code, meta: e.metaKey, shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey }), true);
+document.addEventListener("visibilitychange", () => { push({ type: "visibility", state: document.visibilityState }); flush(); });
+if (window.visualViewport) visualViewport.addEventListener("resize", () => push({ type: "viewport", ...geo() }));
+push({ type: "load", ua: navigator.userAgent, ...geo() });
+</script>
+</body></html>
