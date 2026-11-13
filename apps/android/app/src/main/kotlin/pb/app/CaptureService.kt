@@ -124,7 +124,7 @@ class CaptureService : Service(), PhoneProtocol.Port {
     private fun restartHub() {
         hub?.stop()
         val pairing = app.pairing.load() ?: run { RigState.update { it.copy(lastError = "not paired") }; return }
-        hub = HubClient(scope, pairing, ::hello, PhoneProtocol(this)).also { it.start() }
+        hub = HubClient(this, scope, pairing, ::hello, PhoneProtocol(this)).also { it.start() }
     }
 
     private fun hello() = PhoneHello(

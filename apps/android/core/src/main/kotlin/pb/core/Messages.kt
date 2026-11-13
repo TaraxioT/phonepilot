@@ -86,7 +86,10 @@ object Messages {
     const val CLIPBOARD_MAX = 4000
     /** Keep-alive text the phone sends every 20 s; the DeviceHub auto-replies "pong". */
     const val PING = "ping"
-    const val PING_INTERVAL_MS = 20_000L
+    const val PONG = "pong"
+    /** Liveness pings every 10 s; no answer within 8 s means the socket is dead (see Liveness). */
+    const val PING_INTERVAL_MS = 10_000L
+    const val PONG_TIMEOUT_MS = 8_000L
 
     val json = Json {
         encodeDefaults = true // `t` and option defaults always go on the wire
