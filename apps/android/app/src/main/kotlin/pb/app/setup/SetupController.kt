@@ -259,6 +259,30 @@ class SetupController(private val app: PhoneBridgeApp) {
         }
     }
 
+    // ---- server check (GET /app/status; never rotates anything) ----
+
+    /** What the server says about this rig, or why it couldn't be asked. */
+    data class ServerCheck(val ok: Boolean, val text: String, val boardOnline: Boolean = false)
+    private val _server = MutableStateFlow<ServerCheck?>(null)
+    val server = _server.asStateFlow()
+
+    fun checkServer() {
+        if (app.pairing.load() == null) { _server.value = ServerCheck(false, "Not connected to a server"); return }
+        scope.launch {
+            _server.value = try {
+                val r = api.status()
+                Log.i(TAG, "server status: rig=${r.rigId} bridge.online=${r.bridge.online} phone.online=${r.phone.online} paused=${r.paused}")
+                ServerCheck(true, listOf(
+                    if (r.phone.online) "this phone online" else "this phone offline",
+                    if (r.bridge.online) "board online" else "board offline",
+                ).joinToString(" · ") + if (r.paused) " · paused" else "", r.bridge.online)
+            } catch (e: Exception) {
+                Log.i(TAG, "server status failed: ${e.message}")
+                ServerCheck(false, e.message ?: e.toString())
+            }
+        }
+    }
+
     // ---- test tap ----
 
     suspend fun sendTestTap(x: Double, y: Double): DeviceAck = api.testTap(x, y)

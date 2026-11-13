@@ -49,7 +49,10 @@ fun StatusScreen(c: SetupController, host: Host) {
     val linkError by board.error.collectAsState()
     val rig by RigState.flow.collectAsState()
     val msg by c.message.collectAsState()
+    val server by c.server.collectAsState()
     LaunchedEffect(board) { c.ensureLink() }
+    // Ask the server now and every 30 s while this screen is open (cheap GET, rotates nothing).
+    LaunchedEffect(c.pairing()?.origin) { while (true) { c.checkServer(); kotlinx.coroutines.delay(30_000) } }
     val missing = remember(tick) { Permissions.rows(ctx, c.store).filter { it.granted == false } }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
@@ -87,6 +90,18 @@ fun StatusScreen(c: SetupController, host: Host) {
                 else -> StatusLine(Health.ERROR, "Wi-Fi", if (s.wifi == WifiState.FAILED) WifiList.explain(s.err) else "Not set up") {
                     FilledTonalButton(onClick = { c.openSingle(Step.WIFI) }) { Text("Fix") }
                 }
+            }
+            Divider()
+            // Server: what GET /app/status says (works before the board is set up)
+            val sv = server
+            val serverHost = c.pairing()?.origin?.removePrefix("https://")?.removePrefix("http://")
+            when {
+                serverHost == null -> StatusLine(Health.ERROR, "Server", "Not connected to a server") {
+                    FilledTonalButton(onClick = { c.openSingle(Step.SERVER) }) { Text("Connect") }
+                }
+                sv == null -> StatusLine(Health.WORKING, "Server", serverHost)
+                sv.ok -> StatusLine(Health.OK, "Server", "$serverHost\n${sv.text}") { TextButton(onClick = { c.checkServer() }) { Text("Check") } }
+                else -> StatusLine(Health.ERROR, "Server", "$serverHost\n${sv.text}") { TextButton(onClick = { c.checkServer() }) { Text("Retry") } }
             }
             Divider()
             // Cloud

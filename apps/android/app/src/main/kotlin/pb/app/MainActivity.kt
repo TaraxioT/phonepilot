@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity(), Host {
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Connect to this server?")
             .setMessage("Screen frames will be sent to\n\n${p.origin}\n\nRig: ${p.rigId}\n\nOnly continue if this is your own server.")
-            .setPositiveButton("Connect") { _, _ -> app.pairing.save(p); CaptureService.reconnect(this); setup.refresh(); toast("Connected to ${p.rigId}") }
+            .setPositiveButton("Connect") { _, _ -> app.pairing.save(p); CaptureService.reconnect(this); setup.refresh(); setup.checkServer(); toast("Connected to ${p.rigId}") }
             .setNegativeButton("Cancel", null)
             .show()
     }
