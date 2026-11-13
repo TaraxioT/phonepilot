@@ -10,7 +10,7 @@ export function Shell() {
       <ApprovalWatcher />
       <header className="topbar">
         <NavLink to="/" className="wordmark" aria-label="esp-auto home">
-          <span className="wordmark-mark" aria-hidden />esp-auto
+          <img className="wordmark-mark" src="/favicon.svg" alt="" width={24} height={24} />esp-auto
         </NavLink>
         <nav className="nav" aria-label="Main">
           <NavLink to="/" end>Rigs</NavLink>
