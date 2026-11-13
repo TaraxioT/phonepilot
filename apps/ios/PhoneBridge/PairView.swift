@@ -2,32 +2,68 @@
 import SwiftUI
 import UIKit
 
-/// Scan the QR code from the web app's "Add rig" page, or paste the `phonebridge://pair?...` link.
+/// Pairing. The usual path never shows this screen: the Camera app opens the website's QR link straight into the app
+/// (Universal Link). Here as a fallback: scan the code in-app, or paste either link form.
 struct PairView: View {
     @Environment(AppModel.self) private var model
     @State private var manual = ""
+    @State private var showPaste = false
 
     var body: some View {
-        Form {
-            Section("Scan the pairing code") {
-                QRScannerView { model.propose($0) }
-                    .frame(height: 280)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .listRowInsets(EdgeInsets())
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.l) {
+                hero
+                Card(legend: "Or scan it here") {
+                    QRScannerView { model.open($0) }
+                        .frame(height: 280)
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.md))
+                        .accessibilityLabel("Camera viewfinder for the pairing code")
+                }
+                if let err = model.pairError {
+                    Card {
+                        StatusRow(state: .danger, label: "Can't pair", value: err)
+                    }
+                }
+                paste
             }
-            Section("Or paste the link") {
-                TextField("phonebridge://pair?…", text: $manual, axis: .vertical)
+            .padding(Space.screen)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var hero: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            Lamp(state: .working, legend: "PhoneBridge", value: "waiting for a pairing code")
+            Text("Pair this phone").type(.display).foregroundStyle(.ink)
+            Text("On your computer, open esp-auto and choose Add phone. Point the Camera app at the code: PhoneBridge opens and pairs by itself.")
+                .type(.body).foregroundStyle(.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(Space.l)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.brandGradient, in: RoundedRectangle(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Color.line, lineWidth: 1))
+    }
+
+    @ViewBuilder private var paste: some View {
+        if showPaste {
+            Card(legend: "Paste the link") {
+                TextField("https://…/pair#r=…&t=…", text: $manual, axis: .vertical)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .font(.footnote.monospaced())
-                Button("Pair") { model.propose(manual) }
-                    .disabled(manual.isEmpty)
+                    .keyboardType(.URL)
+                    .type(.mono)
+                    .foregroundStyle(.ink)
+                    .consoleField()
+                Button("Pair") { model.open(manual) }
+                    .buttonStyle(.secondary)
+                    .disabled(manual.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            if let err = model.pairError {
-                Section { Label(err, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
-            }
+        } else {
+            Button("Paste a link instead") { withAnimation(Motion.base) { showPaste = true } }
+                .buttonStyle(.secondary)
         }
-        .navigationTitle("Pair this phone")
     }
 }
 

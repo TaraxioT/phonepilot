@@ -10,7 +10,7 @@ const input: StartAgentRun = { runId: "run_01", rigId: "rig_01", kind: "agent", 
 
 function stateWith(ocr = [box("Send", 0.45, 0.88, 0.1, 0.04), box("Cancel", 0.05, 0.05, 0.15, 0.04)]) {
   const state = new RunState();
-  state.shown(makeFrame({ w: 1000, h: 2000, ocr }));
+  state.shown(makeFrame({ w: 512, h: 1024, ocr })); // a 512×1024 view
   return state;
 }
 
@@ -46,15 +46,15 @@ async function request(state: RunState, decisions: ApprovalState[], signal = new
 }
 
 describe("approval gate on a layout read from the tree (no image)", () => {
-  it("tap_text and px taps are checked against the tree's labels in the tree's pixel space", async () => {
+  it("tap_text and px taps are checked against the tree's labels in px of the view (1000×2000 screen → 512×1024)", async () => {
     const state = new RunState();
     const n = (id: string, label: { text?: string; desc?: string }, x: number, y: number) =>
       ({ id, ...label, cls: "android.widget.TextView", clickable: true, editable: false, x, y, w: 0.1, h: 0.04 });
     state.observed({ ts: 1, w: 1000, h: 2000, settled: true, a11y: [n("1", { text: "Hi Mom" }, 0.7, 0.9), n("2", { desc: "Send" }, 0.76, 0.9),
       n("3", { text: "Cancel" }, 0.05, 0.05)] });
     expect(denied(await gate(state, "tap_text", { text: "Hi Mom" }))).toBe(true);
-    expect(denied(await gate(state, "tap", { x: 810, y: 1840 }))).toBe(true);
-    expect(denied(await gate(state, "tap", { x: 100, y: 140 }))).toBe(false);
+    expect(denied(await gate(state, "tap", { x: 415, y: 942 }))).toBe(true);
+    expect(denied(await gate(state, "tap", { x: 51, y: 72 }))).toBe(false);
   });
 });
 
@@ -91,21 +91,21 @@ describe("approval gate on a screen hidden from screen sharing", () => {
 
 describe("approval gate", () => {
   it("tap on 'Send' without approval is denied with approval_required", async () => {
-    const out = await gate(stateWith(), "tap", { x: 500, y: 1800 });
+    const out = await gate(stateWith(), "tap", { x: 250, y: 900 });
     expect(denied(out)).toBe(true);
     expect(reason(out)).toBe('approval_required: "send" near target. Call request_approval with a one-line summary first.');
   });
 
   it("tap far from keywords is allowed", async () => {
-    const out = await gate(stateWith(), "tap", { x: 500, y: 1000 });
+    const out = await gate(stateWith(), "tap", { x: 250, y: 500 });
     expect(denied(out)).toBe(false);
   });
 
   it("tap_text on a keyword and long_press near one are gated; swipe and screen are not", async () => {
     const state = stateWith();
     expect(denied(await gate(state, "tap_text", { text: "Send" }))).toBe(true);
-    expect(denied(await gate(state, "long_press", { x: 500, y: 1800 }))).toBe(true);
-    expect(denied(await gate(state, "swipe", { x1: 500, y1: 1800, x2: 500, y2: 100 }))).toBe(false);
+    expect(denied(await gate(state, "long_press", { x: 250, y: 900 }))).toBe(true);
+    expect(denied(await gate(state, "swipe", { x1: 250, y1: 900, x2: 250, y2: 50 }))).toBe(false);
     expect(denied(await gate(state, "screen", {}))).toBe(false);
   });
 
@@ -125,8 +125,8 @@ describe("approval gate", () => {
     expect(r.text).toMatch(/^approved/);
     expect(r.created[0]).toEqual({ runId: "run_01", rigId: "rig_01", summary: "Send 'hello' to Mom", frameKey: state.lastFrame!.frameKey });
     expect(r.waits).toEqual([25000, 25000]);
-    expect(denied(await gate(state, "tap", { x: 500, y: 1800 }))).toBe(false);
-    expect(denied(await gate(state, "tap", { x: 500, y: 1800 }))).toBe(true);
+    expect(denied(await gate(state, "tap", { x: 250, y: 900 }))).toBe(false);
+    expect(denied(await gate(state, "tap", { x: 250, y: 900 }))).toBe(true);
   });
 
   it("denied approval → tool returns approval_denied and the run status returns to running", async () => {
@@ -135,7 +135,7 @@ describe("approval gate", () => {
     expect(r.result.isError).toBe(true);
     expect(r.text).toMatch(/^approval_denied/);
     expect(r.events).toEqual([{ type: "status", status: "waiting_approval" }, { type: "status", status: "running" }]);
-    expect(denied(await gate(state, "tap", { x: 500, y: 1800 }))).toBe(true);
+    expect(denied(await gate(state, "tap", { x: 250, y: 900 }))).toBe(true);
   });
 
   it("expired approval counts as denied", async () => {
@@ -150,5 +150,28 @@ describe("approval gate", () => {
     const r = await request(stateWith(), ["pending", "pending", "approved"], ctl.signal);
     expect(r.result.isError).toBe(true);
     expect(r.waits.length).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("approval gate on steps", () => {
+  it("a steps call with a gated step near a keyword is denied, naming the step; approval does not let it through", async () => {
+    const state = stateWith();
+    const steps = [{ op: "open_app", name: "Messages" }, { op: "tap_text", text: "Mom" }, { op: "type", text: "hi" }, { op: "tap_text", text: "Send" }];
+    const out = await gate(state, "steps", { steps });
+    expect(denied(out)).toBe(true);
+    expect(reason(out)).toMatch(/^approval_required: step 4 \(tap_text\) is near "send"/);
+    state.approvedToken = "ap_1";
+    expect(denied(await gate(state, "steps", { steps }))).toBe(true);
+    expect(state.approvedToken).toBe("ap_1"); // kept for the single tap that follows
+    expect(denied(await gate(state, "steps", { steps: [{ op: "tap", x: 250, y: 900 }] }))).toBe(true);
+  });
+
+  it("steps without keywords pass; a gated step in them uses up an approval, other ops do not", async () => {
+    const state = stateWith();
+    state.approvedToken = "ap_1";
+    expect(denied(await gate(state, "steps", { steps: [{ op: "type", text: "hello" }, { op: "expect", text: "hello" }] }))).toBe(false);
+    expect(state.approvedToken).toBe("ap_1");
+    expect(denied(await gate(state, "steps", { steps: [{ op: "tap_text", text: "Cancel" }, { op: "tap", x: 250, y: 500 }] }))).toBe(false);
+    expect(state.approvedToken).toBeNull();
   });
 });

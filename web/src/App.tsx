@@ -3,6 +3,7 @@ import { Shell } from "./components/Shell";
 import { History } from "./routes/History";
 import { Home } from "./routes/Home";
 import { NewRun } from "./routes/NewRun";
+import { Pair } from "./routes/Pair";
 import { NewRecipe, Recipe } from "./routes/Recipe";
 import { Recipes } from "./routes/Recipes";
 import { Rig } from "./routes/Rig";
@@ -12,6 +13,8 @@ import { Rigs } from "./routes/Rigs";
 export function AppRoutes() {
   return (
     <Routes>
+      {/* Public (outside Access): no API calls, no Shell nav to pages a stranger can't open. */}
+      <Route path="pair" element={<Pair />} />
       <Route element={<Shell />}>
         <Route index element={<Home />} />
         <Route path="rigs" element={<Rigs />} />

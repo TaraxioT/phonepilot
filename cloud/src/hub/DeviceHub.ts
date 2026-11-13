@@ -3,12 +3,12 @@ import {
   BridgeEvent, BridgeHello, ClipboardRequest, ClipboardSet, CmdEnvelope, CommandInput, type DeviceAck, DeviceAck as DeviceAckSchema,
   type Frame, FrameError, FrameOptions, FrameRequest, FrameResponse, HubError, PhoneAck, PhoneHello, type Platform, PointerMode, RigStatus,
   RunEvent, type StoredRunEvent, type UiMessage, type ApprovalState, type CreateApprovalRequest,
-  SaveImageRequest, SaveImageResponse, TreeError, TreeOptions, TreeRequest, TreeResponse, type TreeSnapshot, WaitRequest, WaitResponse,
+  LaunchRequest, LaunchResponse, SaveImageRequest, SaveImageResponse, TreeError, TreeOptions, TreeRequest, TreeResponse, type TreeSnapshot, WaitRequest, WaitResponse,
   type WaitTextResult,
 } from "@esp-auto/contracts";
 import { DurableObject } from "cloudflare:workers";
 import { ulid } from "ulid";
-import { decideApprovalRow, getRig, getRun, insertApproval, insertRunEvent, isTerminal, setRunStatusIf } from "../db.js";
+import { decideApprovalRow, getRig, getRun, insertApproval, insertRunEvent, isTerminal, setRigPlatform, setRunStatusIf } from "../db.js";
 import { ApprovalBook, DEFAULT_WAIT_MS, MAX_WAIT_MS } from "./approvals.js";
 import type { Env } from "../env.js";
 import { FRAME_BASE_MS, storeFrame } from "./frames.js";
@@ -31,12 +31,14 @@ export const IDLE_MS = 30_000;
 export const RATE_LIMIT = 10;
 /** How long the phone gets to save a screenshot to its gallery. */
 export const SAVE_IMAGE_MS = 15_000;
+/** How long the phone gets to open an app by name. */
+export const LAUNCH_MS = 10_000;
 
 /** WaitRequest without the envelope: what waitText accepts (plus runId), with the contract defaults. */
 export const WaitOptions = WaitRequest.omit({ t: true, id: true });
 
 /** Phone capabilities from its hello that change what the hub may ask of it (absent = false, e.g. iOS). */
-interface PhoneCaps { events: boolean; saveImage: boolean }
+interface PhoneCaps { events: boolean; saveImage: boolean; launch: boolean }
 
 interface HubState {
   rigId: string | null;
@@ -57,6 +59,8 @@ export class DeviceHub extends DurableObject<Env> {
   frameBaseMs = FRAME_BASE_MS;
   /** Wait for a save_image reply; tests lower it. */
   saveImageMs = SAVE_IMAGE_MS;
+  /** Wait for a launch reply; tests lower it. */
+  launchMs = LAUNCH_MS;
   /** Silence after which the phone / bridge socket is closed; tests lower them. */
   phoneIdleMs = IDLE_MS;
   bridgeIdleMs = IDLE_MS;
@@ -175,7 +179,7 @@ export class DeviceHub extends DurableObject<Env> {
     try { msg = JSON.parse(message); } catch { return; }
     if (typeof msg !== "object" || msg === null || !("t" in msg)) return;
     if (role === "bridge") this.onBridgeMessage(msg);
-    else this.onPhoneMessage(msg);
+    else await this.onPhoneMessage(msg);
   }
 
   private onBridgeMessage(msg: object): void {
@@ -207,11 +211,12 @@ export class DeviceHub extends DurableObject<Env> {
     }
   }
 
-  protected onPhoneMessage(msg: object): void {
+  protected async onPhoneMessage(msg: object): Promise<void> {
     const t = (msg as { t?: unknown }).t;
     const id = (msg as { id?: unknown }).id;
     const schema = t === "frame" ? FrameResponse : t === "frame_err" ? FrameError : t === "ack" ? PhoneAck : t === "tree" ? TreeResponse
-      : t === "tree_err" ? TreeError : t === "wait" ? WaitResponse : t === "save_image" ? SaveImageResponse : null;
+      : t === "tree_err" ? TreeError : t === "wait" ? WaitResponse : t === "save_image" ? SaveImageResponse : t === "launch" ? LaunchResponse
+      : null;
     if (schema) {
       const parsed = schema.safeParse(msg);
       if (parsed.success) this.pending.resolve(parsed.data.id, parsed.data);
@@ -223,10 +228,27 @@ export class DeviceHub extends DurableObject<Env> {
     if (hello.success) {
       const h = hello.data;
       this.update((s) => {
-        s.phone = { platform: h.platform, screen: h.screen, appVer: h.appVer, caps: { events: h.caps.events, saveImage: h.caps.saveImage },
-          lastSeen: Date.now() };
+        s.phone = { platform: h.platform, screen: h.screen, appVer: h.appVer,
+          caps: { events: h.caps.events, saveImage: h.caps.saveImage, launch: h.caps.launch }, lastSeen: Date.now() };
       });
+      await this.adoptPlatform(h.platform);
     }
+  }
+
+  /**
+   * The phone's hello is authoritative for the rig's platform (one-click "Add phone" creates every rig as android):
+   * when it differs from the cached / D1 platform, D1 and the cache are corrected. A D1 failure is logged and retried
+   * on the next hello (the cache only changes once D1 has).
+   */
+  private async adoptPlatform(platform: Platform): Promise<void> {
+    if (this.state().platform === platform) return;
+    try {
+      await setRigPlatform(this.env.DB, this.rigId(), platform);
+    } catch (e) {
+      console.error(`rig ${this.rigId()}: could not store platform ${platform}`, e);
+      return;
+    }
+    this.update((s) => { s.platform = platform; }, false);
   }
 
   override async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
@@ -491,6 +513,32 @@ export class DeviceHub extends DurableObject<Env> {
           : new HubError("internal", `save_image failed${msg.err ? `: ${msg.err}` : ""}`);
       }
       return { name: msg.name ?? "screenshot" };
+    });
+  }
+
+  /**
+   * Opens an app on the phone by launcher label or package name (caps.launch), in command order. Rejects
+   * unsupported_on_platform without caps.launch, phone_offline without a phone, not_found when no app matches,
+   * bad_request when several match equally well (the detail lists them as "Label (pkg)"), timeout after launchMs.
+   */
+  async launchApp(input: unknown): Promise<{ pkg: string; label: string }> {
+    const { runId: _runId, ...rest } = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
+    const parsed = LaunchRequest.pick({ name: true }).safeParse(rest);
+    if (!parsed.success) throw new HubError("bad_request", parsed.error.issues.map((i) => `${i.path.map(String).join(".")}: ${i.message}`).join("; "));
+    const { name } = parsed.data;
+    return this.enqueue(async () => {
+      const ws = this.phoneWith("launch", "this phone app can't open apps by name; open it from the home screen instead");
+      const req = LaunchRequest.parse({ t: "launch_req", id: ulid(), name });
+      const reply = this.pending.wait<LaunchResponse>(req.id, ws, this.launchMs, "timeout", `no launch reply within ${this.launchMs} ms`);
+      ws.send(JSON.stringify(req));
+      const msg = await reply;
+      if (msg.ok) return { pkg: msg.pkg ?? name, label: msg.label ?? msg.pkg ?? name };
+      if (msg.err === "not_found") throw new HubError("not_found", `no app called ${name} on the phone`);
+      if (msg.err === "ambiguous") {
+        const list = (msg.candidates ?? []).map((c) => `${c.label} (${c.pkg})`).join(", ");
+        throw new HubError("bad_request", `several apps match ${name}${list ? `: ${list}` : ""}`);
+      }
+      throw new HubError("internal", `launch failed${msg.err ? `: ${msg.err}` : ""}`);
     });
   }
 

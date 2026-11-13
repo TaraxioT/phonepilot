@@ -32,6 +32,11 @@ export async function setBridgeTokenHash(db: D1Database, id: string, hash: strin
   const r = await db.prepare("UPDATE rigs SET bridge_token_hash = ? WHERE id = ?").bind(hash, id).run();
   return r.meta.changes > 0;
 }
+/** Corrects the rig's platform (from the phone's hello); false when the rig doesn't exist or already had it. */
+export async function setRigPlatform(db: D1Database, id: string, platform: Platform): Promise<boolean> {
+  const r = await db.prepare("UPDATE rigs SET platform = ? WHERE id = ? AND platform != ?").bind(platform, id, platform).run();
+  return r.meta.changes > 0;
+}
 export async function listRigs(db: D1Database): Promise<Rig[]> {
   const { results } = await db.prepare("SELECT id, name, platform, created_at FROM rigs ORDER BY created_at").all<RigRow>();
   return results.map(rig);

@@ -3,6 +3,8 @@ import { Link, useParams } from "react-router";
 import { useRigs } from "../api";
 import { ErrorNote } from "../components/ErrorNote";
 import { RigDock } from "../components/RigDock";
+import { Lamp } from "../components/Lamp";
+import { STATUS_LAMP } from "../components/LiveRun";
 import { Timeline } from "../components/Timeline";
 import { formatDuration, formatTime } from "../format";
 import { useLiveRun, useRunTitle } from "../live";
@@ -27,19 +29,19 @@ export function Run() {
     <section className="run-page">
       <header className="page-head">
         <div>
-          <p className="legend">
+          <p className="legend crumbs">
             <Link to={`/rigs/${encodeURIComponent(run.rigId)}`}>{rig?.name ?? run.rigId}</Link> / {KIND_LABEL[run.kind]}
           </p>
           <h1>{title}</h1>
-          <p className="run-meta small">
-            <span className="run-status" data-status={run.status}>{run.status.replace("_", " ")}</span>
+          <p className="run-meta">
+            <Lamp state={STATUS_LAMP[run.status]} className="run-status">{run.status.replace("_", " ")}</Lamp>
             <span className="mono">{run.id}</span>
             <span>started {formatTime(run.startedAt)}</span>
             {run.endedAt ? <span>took {formatDuration(run.endedAt - run.startedAt)}</span> : null}
             {run.recipeId ? <Link to={`/recipes/${encodeURIComponent(run.recipeId)}`}>Open routine</Link> : null}
           </p>
         </div>
-        {rigId ? <span className="socket" data-connected={live.connected}>{live.connected ? "Live" : "Reconnecting…"}</span> : null}
+        {rigId ? <Lamp state={live.connected ? "ok" : "off"} className="socket">{live.connected ? "Live" : "Reconnecting…"}</Lamp> : null}
       </header>
       <Timeline run={run} events={events} />
       {status ? <RigDock rigId={run.rigId} status={status} /> : null}

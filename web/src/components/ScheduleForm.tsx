@@ -3,6 +3,8 @@ import { useState } from "react";
 import { useSchedule } from "../api";
 import { ErrorNote } from "./ErrorNote";
 import { type Param, ParamField } from "./ParamField";
+import { Card } from "./Card";
+import { SecondaryButton } from "./SecondaryButton";
 
 const CRON = /^\s*(\S+\s+){4}\S+\s*$/;
 
@@ -17,11 +19,10 @@ export function ScheduleForm({ recipe, rigs, params }: { recipe: RecipeSummary; 
   const complete = cronOk && !!rigId && params.every((p) => values[p.name]?.trim());
 
   return (
-    <form className="panel form" aria-label="Schedule" onSubmit={(e) => {
+    <Card as="form" title="Schedule" className="form" aria-label="Schedule" onSubmit={(e) => {
       e.preventDefault();
       if (complete) save.mutate({ cron: cron.trim(), rigId, params: Object.fromEntries(params.map((p) => [p.name, values[p.name]!.trim()])) });
     }}>
-      <h2 className="panel-title">Schedule</h2>
       <p className="small muted">{s ? <>Runs <code>{s.cron}</code> on {rigs.find((r) => r.id === s.rigId)?.name ?? s.rigId}.</> : "Not scheduled."}</p>
       <label className="field">
         <span className="legend">Cron (UTC)</span>
@@ -40,15 +41,15 @@ export function ScheduleForm({ recipe, rigs, params }: { recipe: RecipeSummary; 
         <ParamField key={p.name} param={p} value={values[p.name] ?? ""} onChange={(v) => setValues({ ...values, [p.name]: v })} />
       ))}
       <ErrorNote error={save.error} action="Saving the schedule" />
-      <div className="row">
-        <button type="submit" className="btn" disabled={!complete || save.isPending}>Save schedule</button>
+      <div className="actions">
+        <SecondaryButton type="submit" disabled={!complete || save.isPending}>Save schedule</SecondaryButton>
         {s ? (
-          <button type="button" className="btn-quiet" disabled={save.isPending}
+          <SecondaryButton disabled={save.isPending}
             onClick={() => save.mutate({ cron: null, rigId: s.rigId, params: {} }, { onSuccess: () => setCron("") })}>
             Remove schedule
-          </button>
+          </SecondaryButton>
         ) : null}
       </div>
-    </form>
+    </Card>
   );
 }

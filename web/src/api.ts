@@ -116,7 +116,9 @@ export const keys = {
 };
 
 // ── Queries ───────────────────────────────────────────────────────────────────────────────────────────────────────
-export const useRigs = () => useQuery({ queryKey: keys.rigs, queryFn: api.rigs });
+/** `pollMs` refetches on an interval, e.g. while waiting for a new phone to connect. */
+export const useRigs = (opts: { pollMs?: number | false } = {}) =>
+  useQuery({ queryKey: keys.rigs, queryFn: api.rigs, refetchInterval: opts.pollMs ?? false });
 /** Whether the local agent runner is connected. Polled, since it comes and goes with the user's Mac. */
 export const useRunner = () => useQuery({ queryKey: keys.runner, queryFn: api.runner, refetchInterval: 15_000 });
 export const useRuns = (rigId?: string) => useQuery({ queryKey: keys.runs(rigId), queryFn: () => api.runs(rigId) });

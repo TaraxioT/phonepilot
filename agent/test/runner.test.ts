@@ -63,6 +63,17 @@ describe("runAgent", () => {
     expect(o.env).toBeDefined();
   });
 
+  it("the rig's screen size fixes the run's view space before the model looks", async () => {
+    const { q } = fakeQuery(async function* () {
+      yield result("success");
+    });
+    const state = new RunState();
+    const status = { rigId: "rig_01", paused: false, activeRunId: "run_01", bridge: { online: true, bleConnected: true, lastSeen: 1, mode: "touch" as const },
+      phone: { online: true, platform: "android" as const, screen: { w: 1440, h: 3200 }, lastSeen: 1 } };
+    await runAgent({ ...input, platform: "android" }, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q, state, status });
+    expect(state.view).toEqual({ w: 461, h: 1024 });
+  });
+
   it("an error result → done failed", async () => {
     const { q } = fakeQuery(async function* () {
       yield result("error_max_turns");

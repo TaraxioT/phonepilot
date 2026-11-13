@@ -11,9 +11,9 @@ export function Timeline({ run, events }: { run: Run; events: StoredRunEvent[] }
   const items = buildTimeline(events).filter((i) => showCommands || i.stored.event.type !== "command");
   const commandCount = events.filter((e) => e.event.type === "command").length;
   return (
-    <section className="timeline-wrap" aria-label="Run timeline">
+    <section className="card timeline-wrap" aria-label="Run timeline">
       <div className="timeline-head">
-        <h2 className="panel-title">Timeline</h2>
+        <h2 className="card-title">Timeline</h2>
         {commandCount > 0 ? (
           <label className="toggle small">
             <input type="checkbox" checked={showCommands} onChange={(e) => setShowCommands(e.target.checked)} />
@@ -38,7 +38,7 @@ export function Timeline({ run, events }: { run: Run; events: StoredRunEvent[] }
                 {e.type === "agent_text" ? <p className="tl-text">{e.text}</p> : null}
                 {e.type === "action" ? (
                   <p className="tl-action">
-                    <span className="tl-op mono">{e.action.op}</span>
+                    <span className="op-tag">{e.action.op}</span>
                     <span>{describeAction(e.action)}</span>
                     {e.ok ? <span className="tl-ok">ok</span> : <code className="error-code">{e.error ?? "failed"}</code>}
                     {e.detail ? <span className="small muted">{e.detail}</span> : null}
@@ -56,13 +56,13 @@ export function Timeline({ run, events }: { run: Run; events: StoredRunEvent[] }
                 ) : null}
                 {e.type === "approval" ? (
                   <p className="tl-approval" data-status={e.status}>
-                    <span className="tl-op">Approval {e.status}</span>
+                    <span className="op-tag">Approval {e.status}</span>
                     <span>{e.summary}</span>
                   </p>
                 ) : null}
                 {e.type === "recipe_step" ? (
                   <p className="tl-action">
-                    <span className="tl-op mono">step {e.index + 1}</span>
+                    <span className="op-tag">step {e.index + 1}</span>
                     {e.ok ? <span className="tl-ok">ok</span> : <code className="error-code">{e.error ?? "failed"}</code>}
                   </p>
                 ) : null}

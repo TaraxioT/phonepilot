@@ -1,7 +1,7 @@
 // HubClient over the Worker's /internal/rigs/:rigId/* routes. Errors keep the "<code>: <detail>" form (InternalApi).
 import {
-  type CommandInput, DeviceAck, type Frame, type FrameOptions, type HubClient, InternalFrameResponse, RigStatus, SaveScreenshotResponse,
-  type TreeOptions, TreeSnapshot, type WaitTextInput, type WaitTextResult,
+  type CommandInput, DeviceAck, type Frame, type FrameOptions, type HubClient, HubError, hubErrorCode, InternalFrameResponse, LaunchAppResponse,
+  RigStatus, SaveScreenshotResponse, type TreeOptions, TreeSnapshot, type WaitTextInput, type WaitTextResult,
 } from "@esp-auto/contracts";
 import { z } from "zod";
 import { HTTP_TIMEOUT_MS, type InternalApi } from "./internalApi.js";
@@ -48,6 +48,21 @@ export class HttpHubClient implements HubClient {
 
   async saveScreenshot(opts: { runId?: string } = {}): Promise<{ name: string }> {
     return SaveScreenshotResponse.parse(await this.api.call("POST", `${this.base}/screenshot`, this.withRun(opts)));
+  }
+
+  /**
+   * Opens an app on the phone (caps.launch). A Worker that predates the route answers "not_found: POST /internal/…":
+   * that is reported as unsupported_on_platform, so callers fall back to the UI flow instead of "no such app".
+   */
+  async launchApp(input: { name: string; runId?: string }): Promise<{ pkg: string; label: string }> {
+    try {
+      return LaunchAppResponse.parse(await this.api.call("POST", `${this.base}/launch`, this.withRun(input)));
+    } catch (e) {
+      if (hubErrorCode(e) === "not_found" && e instanceof Error && /^not_found: POST \/internal\//.test(e.message)) {
+        throw new HubError("unsupported_on_platform", "the Worker has no launch route yet");
+      }
+      throw e;
+    }
   }
 
   async setClipboard(text: string): Promise<void> {

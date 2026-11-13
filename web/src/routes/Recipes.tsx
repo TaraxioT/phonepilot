@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { useRecipes, useRigs } from "../api";
 import { ErrorNote } from "../components/ErrorNote";
+import { SecondaryButton } from "../components/SecondaryButton";
 
 export function Recipes() {
   const recipes = useRecipes();
@@ -13,7 +14,7 @@ export function Recipes() {
           <p className="legend">Replays without the agent</p>
           <h1>Routines</h1>
         </div>
-        <Link to="/recipes/new" className="btn">New routine</Link>
+        <SecondaryButton to="/recipes/new">New routine</SecondaryButton>
       </header>
       <ErrorNote error={recipes.error} action="Loading routines" />
       {recipes.data?.recipes.length === 0 ? (
@@ -24,13 +25,13 @@ export function Recipes() {
           <li key={r.id}>
             <article aria-label={r.name}>
               <Link to={`/recipes/${encodeURIComponent(r.id)}`} className="recipe-row">
-                <span className="platform">{r.platform === "ios" ? "iOS" : "Android"}</span>
+                <span className="legend recipe-plat">{r.platform === "ios" ? "iOS" : "Android"}</span>
                 <span className="recipe-name">{r.name}</span>
-                <span className="recipe-ver mono small">
+                <span className="recipe-ver mono">
                   {r.activeVersion ? `v${r.activeVersion} active` : "no active version"}
                   {r.latestVersion !== r.activeVersion ? ` · v${r.latestVersion} draft` : ""}
                 </span>
-                <span className="small muted">
+                <span className="muted recipe-sched">
                   {r.schedule ? <><code>{r.schedule.cron}</code> on {rigName(r.schedule.rigId)}</> : "Not scheduled"}
                 </span>
               </Link>

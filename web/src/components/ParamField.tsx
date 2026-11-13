@@ -1,5 +1,6 @@
 import type { Recipe } from "@esp-auto/contracts";
 import { useId, useState } from "react";
+import { SecondaryButton } from "./SecondaryButton";
 
 /** One declared recipe parameter. Secret ones are typed into a password input and masked in the repair prompt. */
 export type Param = { name: string; secret: boolean; description?: string };
@@ -23,10 +24,10 @@ export function ParamField({ param, value, onChange, required }: { param: Param;
           type={param.secret && !shown ? "password" : "text"} autoComplete={param.secret ? "off" : undefined}
           spellCheck={param.secret ? false : undefined} aria-describedby={hint ? `${id}-hint` : undefined} />
         {param.secret ? (
-          <button type="button" className="btn-quiet btn-small" aria-label={`${shown ? "Hide" : "Show"} ${param.name}`}
+          <SecondaryButton compact aria-label={`${shown ? "Hide" : "Show"} ${param.name}`}
             onClick={() => setShown(!shown)}>
             {shown ? "Hide" : "Show"}
-          </button>
+          </SecondaryButton>
         ) : null}
       </span>
       {hint ? (

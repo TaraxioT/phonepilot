@@ -8,74 +8,121 @@ import org.junit.Test
 
 class WizardTest {
     private val fresh = Facts()
-    private val all = Facts(welcomeSeen = true, paired = true, requiredPermissions = true, permissionsReviewed = true,
+    private val all = Facts(paired = true, requiredPermissions = true, optionalPermissions = true, permissionsAsked = true,
         boardChosen = true, boardBonded = true, wifiConnected = true, cloudOnline = true, sharing = true, testTapPassed = true)
 
-    @Test fun `a fresh install starts at Welcome and walks every step in order`() {
-        assertEquals(Step.WELCOME, Wizard.resume(fresh))
-        var f = fresh; var s = Wizard.resume(f); val seen = mutableListOf(s)
-        val complete: (Step, Facts) -> Facts = { st, x -> when (st) {
-            Step.WELCOME -> x.copy(welcomeSeen = true)
-            Step.SERVER -> x.copy(paired = true)
-            Step.PERMISSIONS -> x.copy(requiredPermissions = true, permissionsReviewed = true)
-            Step.FIND_BOARD -> x.copy(boardChosen = true)
-            Step.PAIR -> x.copy(boardBonded = true)
-            Step.WIFI -> x.copy(wifiConnected = true)
-            Step.CLOUD -> x.copy(cloudOnline = true)
-            Step.SHARING -> x.copy(sharing = true)
-            Step.TEST_TAP -> x.copy(testTapPassed = true)
-            Step.READY -> x
-        } }
-        while (s != Step.READY) { f = complete(s, f); s = Wizard.next(s, f); seen += s }
+    /** What finishing each row changes, as the app would observe it. */
+    private fun complete(st: Step, x: Facts): Facts = when (st) {
+        Step.SERVER -> x.copy(paired = true)
+        Step.PERMISSIONS -> x.copy(requiredPermissions = true, permissionsAsked = true)
+        Step.BOARD -> x.copy(boardChosen = true, boardBonded = true)
+        Step.WIFI -> x.copy(wifiConnected = true)
+        Step.CLOUD -> x.copy(cloudOnline = true)
+        Step.SHARING -> x.copy(sharing = true)
+        Step.TEST_TAP -> x.copy(testTapPassed = true)
+        Step.READY -> x
+    }
+
+    @Test fun `there is no Welcome row and a fresh install starts at Server`() {
+        assertEquals(Step.SERVER, Step.entries.first())
+        assertEquals(Step.SERVER, Wizard.current(fresh))
+    }
+
+    @Test fun `the checklist advances by itself as each fact comes true, visiting every row in order`() {
+        var f = fresh
+        val seen = mutableListOf(Wizard.current(f))
+        while (Wizard.current(f) != Step.READY) {
+            f = complete(Wizard.current(f), f)
+            seen += Wizard.current(f)
+        }
         assertEquals(Step.entries.toList(), seen)
     }
 
-    @Test fun `already paired and bonded skips straight past those steps`() {
-        val f = Facts(welcomeSeen = true, paired = true, requiredPermissions = true, permissionsReviewed = true, boardBonded = true)
-        assertEquals(Step.WIFI, Wizard.resume(f))
-        assertEquals(Step.WIFI, Wizard.next(Step.PERMISSIONS, f))
-        assertEquals(Step.SERVER, Wizard.next(Step.WELCOME, Facts(welcomeSeen = true)))
-        assertEquals(Step.PERMISSIONS, Wizard.next(Step.WELCOME, Facts(welcomeSeen = true, paired = true)))
+    @Test fun `rows tick, the current one is marked, later ones wait`() {
+        val f = Facts(paired = true, requiredPermissions = true, permissionsAsked = true)
+        assertEquals(RowState.DONE, Wizard.state(Step.SERVER, f))
+        assertEquals(RowState.DONE, Wizard.state(Step.PERMISSIONS, f))
+        assertEquals(RowState.CURRENT, Wizard.state(Step.BOARD, f))
+        assertEquals(RowState.PENDING, Wizard.state(Step.WIFI, f))
+        assertEquals(RowState.PENDING, Wizard.state(Step.READY, f))
+        // A later row that is already done stays ticked while an earlier one is worked on.
+        assertEquals(RowState.DONE, Wizard.state(Step.SHARING, f.copy(sharing = true)))
     }
 
-    @Test fun `resume lands on the first step that came undone`() {
-        assertEquals(Step.READY, Wizard.resume(all))
-        assertEquals(Step.SHARING, Wizard.resume(all.copy(sharing = false)))       // the phone locked
-        assertEquals(Step.SERVER, Wizard.resume(all.copy(paired = false)))         // unpaired from the server
-        assertEquals(Step.PERMISSIONS, Wizard.resume(all.copy(requiredPermissions = false)))
-        assertEquals(Step.FIND_BOARD, Wizard.resume(all.copy(boardChosen = false, boardBonded = false)))
+    @Test fun `already-done rows are skipped silently`() {
+        // Re-pairing a phone whose board is bonded, on Wi-Fi and online: straight to screen sharing.
+        val f = Facts(paired = true, requiredPermissions = true, optionalPermissions = true, boardChosen = true, boardBonded = true,
+            wifiConnected = true, cloudOnline = true)
+        assertEquals(Step.SHARING, Wizard.current(f))
+        // The board already reports Wi-Fi: the Wi-Fi row never asks for a password.
+        assertEquals(Step.CLOUD, Wizard.current(f.copy(cloudOnline = false)))
     }
 
-    @Test fun `next goes back to an earlier step that came undone`() {
-        assertEquals(Step.PERMISSIONS, Wizard.next(Step.WIFI, all.copy(requiredPermissions = false, wifiConnected = false)))
+    @Test fun `permissions need the required ones plus one run of the chain, unless nothing optional is left`() {
+        assertFalse(Wizard.isDone(Step.PERMISSIONS, Facts(requiredPermissions = true)))
+        assertFalse(Wizard.isDone(Step.PERMISSIONS, Facts(permissionsAsked = true)))            // declined a required one
+        assertTrue(Wizard.isDone(Step.PERMISSIONS, Facts(requiredPermissions = true, permissionsAsked = true)))
+        // Optional rows the user declined don't block once the chain ran.
+        assertTrue(Wizard.isDone(Step.PERMISSIONS, Facts(requiredPermissions = true, permissionsAsked = true, optionalPermissions = false)))
+        // Everything already allowed (e.g. a reinstall with the same grants): skipped without a press.
+        assertTrue(Wizard.isDone(Step.PERMISSIONS, Facts(requiredPermissions = true, optionalPermissions = true)))
+    }
+
+    @Test fun `resume lands on the first row that came undone`() {
+        assertEquals(Step.READY, Wizard.current(all))
+        assertEquals(Step.SHARING, Wizard.current(all.copy(sharing = false)))          // the phone locked
+        assertEquals(Step.SERVER, Wizard.current(all.copy(paired = false)))            // unpaired from the server
+        assertEquals(Step.PERMISSIONS, Wizard.current(all.copy(requiredPermissions = false)))
+        assertEquals(Step.BOARD, Wizard.current(all.copy(boardChosen = true, boardBonded = false)))
+        // An earlier row coming undone takes over from a later current one.
+        assertEquals(Step.PERMISSIONS, Wizard.current(all.copy(requiredPermissions = false, wifiConnected = false)))
     }
 
     @Test fun `Wi-Fi and cloud only count with a bonded board`() {
         assertFalse(Wizard.isDone(Step.WIFI, Facts(wifiConnected = true)))
         assertFalse(Wizard.isDone(Step.CLOUD, Facts(boardBonded = true, cloudOnline = true)))
         assertTrue(Wizard.isDone(Step.CLOUD, Facts(boardBonded = true, wifiConnected = true, cloudOnline = true)))
+        // Choosing a board isn't enough: the row waits for the bond.
+        assertFalse(Wizard.isDone(Step.BOARD, Facts(boardChosen = true)))
     }
 
-    @Test fun `auto steps move on by themselves, manual ones wait`() {
-        val f = Facts(welcomeSeen = true, paired = true, requiredPermissions = true, permissionsReviewed = false, boardBonded = true, wifiConnected = true)
-        assertEquals(Step.CLOUD, Wizard.auto(Step.WIFI, f.copy(permissionsReviewed = true)))
-        assertEquals(Step.WIFI, Wizard.auto(Step.WIFI, f.copy(wifiConnected = false)))
-        assertEquals(Step.WELCOME, Wizard.auto(Step.WELCOME, f))
-        assertEquals(Step.PERMISSIONS, Wizard.auto(Step.PERMISSIONS, f))
-        assertEquals(Step.READY, Wizard.auto(Step.READY, all))
+    @Test fun `a skipped test tap finishes the row`() {
+        val f = all.copy(testTapPassed = false)
+        assertEquals(Step.TEST_TAP, Wizard.current(f))
+        assertEquals(Step.READY, Wizard.current(f.copy(testTapSkipped = true)))
     }
 
-    @Test fun `permissions can continue with only the required ones`() {
-        assertFalse(Wizard.canContinue(Step.PERMISSIONS, fresh))
-        assertTrue(Wizard.canContinue(Step.PERMISSIONS, Facts(requiredPermissions = true)))
-        assertTrue(Wizard.canContinue(Step.WELCOME, fresh))
+    @Test fun `only cloud, test tap and ready are fully automatic`() {
+        assertEquals(setOf(Step.CLOUD, Step.TEST_TAP, Step.READY), Step.entries.filter { Wizard.automatic(it) }.toSet())
     }
 
-    @Test fun `back and progress`() {
-        assertNull(Wizard.back(Step.WELCOME))
-        assertEquals(Step.PAIR, Wizard.back(Step.WIFI))
-        assertEquals(0f, Wizard.progress(Step.WELCOME), 0f)
-        assertEquals(1f, Wizard.progress(Step.READY), 0f)
+    @Test fun `progress counts done rows`() {
+        assertEquals(0f, Wizard.progress(fresh), 0f)
+        assertEquals(1f, Wizard.progress(all), 0f)
+        assertEquals(1f / 7, Wizard.progress(Facts(paired = true)), 1e-6f)
+    }
+
+    @Test fun `one board is picked by itself after the scan settles, several make the user choose`() {
+        data class B(val id: String, val bonded: Boolean = false)
+        val one = listOf(B("a"))
+        assertEquals(BoardPick.Decision.Wait, BoardPick.decide(emptyList<B>(), { it.bonded }, 10_000))
+        assertEquals(BoardPick.Decision.Wait, BoardPick.decide(one, { it.bonded }, 1_000))      // a second may still show up
+        assertEquals(BoardPick.Decision.Pick(B("a")), BoardPick.decide(one, { it.bonded }, 4_000))
+        val two = listOf(B("a"), B("b"))
+        assertEquals(BoardPick.Decision.Wait, BoardPick.decide(two, { it.bonded }, 1_000))
+        assertEquals(BoardPick.Decision.Choose, BoardPick.decide(two, { it.bonded }, 4_000))
+        // Already bonded with exactly one of them: that one, at once.
+        assertEquals(BoardPick.Decision.Pick(B("b", true)), BoardPick.decide(listOf(B("a"), B("b", true)), { it.bonded }, 0))
+    }
+
+    @Test fun `Wi-Fi preselects the phone's own network, else the strongest`() {
+        val list = listOf(WifiNetwork("Cafe", -40, true), WifiNetwork("Home", -70, true), WifiNetwork("Home", -60, true))
+        assertEquals(WifiNetwork("Home", -60, true), WifiList.preselect(list, "\"Home\""))
+        assertEquals("Cafe", WifiList.preselect(list, "<unknown ssid>")?.ssid)   // Android hid it (no location permission)
+        assertEquals("Cafe", WifiList.preselect(list, "Elsewhere")?.ssid)       // the board can't see the phone's network
+        assertNull(WifiList.preselect(emptyList(), "Home"))
+        assertNull(WifiList.phoneSsid("\"\""))
+        assertEquals("My \"Net\"", WifiList.phoneSsid("\"My \"Net\"\""))
     }
 
     @Test fun `tap check accounts for the screen's aspect ratio`() {

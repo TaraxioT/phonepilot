@@ -26,25 +26,41 @@ export function labelText(n: A11yNode): string {
   return text ? `"${clip(text)}"${desc && desc !== text ? ` desc "${clip(desc)}"` : ""}` : desc ? `desc "${clip(desc)}"` : "(no label)";
 }
 
-/** `ImageButton, clickable`. */
+/** State flags (Android): `checked` / `unchecked` (checkable nodes only), `selected`, `focused`, `disabled`. */
+export function stateFlags(n: A11yNode): string[] {
+  return [n.checked === true ? "checked" : n.checked === false ? "unchecked" : "", n.selected ? "selected" : "", n.focused ? "focused" : "",
+    n.disabled ? "disabled" : ""].filter(Boolean);
+}
+
+/** `ImageButton, clickable` or `CheckBox, clickable, checked, selected`. */
 export function flagText(n: A11yNode): string {
-  return [shortClass(n.cls), n.clickable ? "clickable" : "", n.editable ? "editable" : ""].filter(Boolean).join(", ");
+  return [shortClass(n.cls), n.clickable ? "clickable" : "", n.editable ? "editable" : "", ...stateFlags(n)].filter(Boolean).join(", ");
+}
+
+/** What a node's state flags became: `["checked"]`, `["unchecked", "not selected"]`. Empty when they did not change. */
+export function stateChanges(before: A11yNode, after: A11yNode): string[] {
+  const out: string[] = [];
+  if (before.checked !== after.checked && after.checked !== undefined) out.push(after.checked ? "checked" : "unchecked");
+  if (!!before.selected !== !!after.selected) out.push(after.selected ? "selected" : "not selected");
+  if (!!before.focused !== !!after.focused) out.push(after.focused ? "focused" : "not focused");
+  if (!!before.disabled !== !!after.disabled) out.push(after.disabled ? "disabled" : "enabled");
+  return out;
 }
 
 const centre = (n: A11yNode) => ({ x: n.x + n.w / 2, y: n.y + n.h / 2 });
-const pxOf = (n: A11yNode, img: { w: number; h: number }) => {
+/** A node's centre in px of the view space. */
+const pxOf = (n: A11yNode, view: { w: number; h: number }) => {
   const c = centre(n);
-  return `${Math.round(c.x * img.w)},${Math.round(c.y * img.h)}`;
+  return `${Math.round(c.x * view.w)},${Math.round(c.y * view.h)}`;
 };
 
-/** Numbered lines within a character budget: `3. "Send" (ImageButton, clickable) at 0.912,0.871 = px 420,668`. */
-export function layoutLines(nodes: A11yNode[], img: { w: number; h: number }, budget: number): { lines: string[]; shown: number; total: number } {
+/** Numbered lines within a character budget, centres in px of the view: `3. "Send" (ImageButton, clickable) at px 420,668`. */
+export function layoutLines(nodes: A11yNode[], view: { w: number; h: number }, budget: number): { lines: string[]; shown: number; total: number } {
   const useful = usefulNodes(nodes);
   const lines: string[] = [];
   let used = 0;
   for (const [i, n] of useful.entries()) {
-    const c = centre(n);
-    const line = `${i + 1}. ${labelText(n)} (${flagText(n)}) at ${c.x.toFixed(3)},${c.y.toFixed(3)} = px ${pxOf(n, img)}`;
+    const line = `${i + 1}. ${labelText(n)} (${flagText(n)}) at px ${pxOf(n, view)}`;
     if (used + line.length + 1 > budget) break;
     lines.push(line);
     used += line.length + 1;
@@ -90,7 +106,7 @@ const dist = (a: A11yNode, b: A11yNode) => {
   return Math.hypot(p.x - q.x, p.y - q.y);
 };
 const ident = (n: A11yNode) => `${shortClass(n.cls)}|${nodeLabel(n)}|${clean(n.desc)}`;
-const sameFlags = (a: A11yNode, b: A11yNode) => a.clickable === b.clickable && a.editable === b.editable;
+const sameFlags = (a: A11yNode, b: A11yNode) => flagText(a) === flagText(b);
 
 /**
  * Compares two lists of useful nodes (see usefulNodes). Node ids are not stable across snapshots, so nodes are matched
@@ -131,25 +147,35 @@ export function diffLayouts(prev: { fg?: string; w: number; h: number; nodes: A1
   return { kind: "diff", added, removed, changed, unchanged };
 }
 
+/** Class, clickable and editable: what a node is, as opposed to the state it is in. */
+const kindText = (n: A11yNode) => [shortClass(n.cls), n.clickable ? "clickable" : "", n.editable ? "editable" : ""].filter(Boolean).join(", ");
+
 /**
- * The diff as short lines in pixels of `img` (the current screen):
+ * The diff as short lines in px of the view:
  *   + "Delivered" (TextView) at px 540,1820
  *   - "Type a message" (EditText, editable) was at px 400,2200
  *   ~ "Type a message" → "hello" (EditText, editable) at px 400,2200
  *   ~ "Send" (ImageButton, clickable) at px 980,2200, was 980,2100
+ *   ~ desc "Photo, 04:06" now checked, selected (at px 120,340)
  */
-export function diffText(d: Extract<LayoutDiff, { kind: "diff" }>, img: { w: number; h: number }, budget: number): string {
+export function diffText(d: Extract<LayoutDiff, { kind: "diff" }>, view: { w: number; h: number }, budget: number): string {
   const count = d.added.length + d.removed.length + d.changed.length;
   if (count === 0) return `Layout unchanged since the last look (${d.unchanged} nodes).`;
   const lines = [
     ...d.changed.map(({ before, after }) => {
+      const states = stateChanges(before, after);
+      const samePlace = pxOf(before, view) === pxOf(after, view);
+      // Only the state changed (a photo tile ticked, a tab picked): say what it is now.
+      if (states.length && samePlace && labelText(before) === labelText(after) && kindText(before) === kindText(after)) {
+        return `~ ${labelText(after)} now ${states.join(", ")} (at px ${pxOf(after, view)})`;
+      }
       const label = labelText(before) === labelText(after) ? labelText(after) : `${labelText(before)} → ${labelText(after)}`;
       const flags = flagText(before) === flagText(after) ? flagText(after) : `${flagText(after)}; was ${flagText(before)}`;
-      const was = pxOf(before, img) === pxOf(after, img) ? "" : `, was ${pxOf(before, img)}`;
-      return `~ ${label} (${flags}) at px ${pxOf(after, img)}${was}`;
+      const was = samePlace ? "" : `, was ${pxOf(before, view)}`;
+      return `~ ${label} (${flags}) at px ${pxOf(after, view)}${was}`;
     }),
-    ...d.added.map((n) => `+ ${labelText(n)} (${flagText(n)}) at px ${pxOf(n, img)}`),
-    ...d.removed.map((n) => `- ${labelText(n)} (${flagText(n)}) was at px ${pxOf(n, img)}`),
+    ...d.added.map((n) => `+ ${labelText(n)} (${flagText(n)}) at px ${pxOf(n, view)}`),
+    ...d.removed.map((n) => `- ${labelText(n)} (${flagText(n)}) was at px ${pxOf(n, view)}`),
   ];
   const kept: string[] = [];
   let used = 0;

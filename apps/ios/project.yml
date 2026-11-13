@@ -39,13 +39,20 @@ targets:
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSCameraUsageDescription: Scan the pairing QR code shown in the esp-auto web app.
+        NSBluetoothAlwaysUsageDescription: PhoneBridge checks that your esp-auto board is connected, so setup can tick that step by itself. It never connects to the board itself.
         CFBundleURLTypes:
           - CFBundleURLName: com.scalexy.espauto.phonebridge.pair
             CFBundleURLSchemes: [phonebridge]
+    # Associated Domains: the website's QR (https://esp-auto.mathew.workers.dev/pair#r=…&t=…) opens the app as a Universal
+    # Link (AASA served by cloud/src/routes/wellKnown.ts). The team's automatic signing adds the capability to the App ID
+    # on the first device build with -allowProvisioningUpdates (or from Xcode). If a profile can't carry it, build with
+    # CODE_SIGN_ENTITLEMENTS=PhoneBridge/PhoneBridge-NoLinks.entitlements: everything else works, and pairing falls back
+    # to the in-app scanner and the phonebridge:// link.
     entitlements:
       path: PhoneBridge/PhoneBridge.entitlements
       properties:
         com.apple.security.application-groups: [group.com.scalexy.espauto.phonebridge]
+        com.apple.developer.associated-domains: ["applinks:esp-auto.mathew.workers.dev"]
   PhoneBridgeBroadcast:
     type: app-extension
     platform: iOS

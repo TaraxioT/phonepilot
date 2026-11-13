@@ -39,6 +39,7 @@ import pb.core.FrameRequest
 import pb.core.FrameResponse
 import pb.core.FrameResult
 import pb.core.FrameStore
+import pb.core.LaunchApp
 import pb.core.PhoneHello
 import pb.core.PhoneProtocol
 import pb.core.Platform
@@ -139,9 +140,10 @@ class CaptureService : Service(), PhoneProtocol.Port {
         appVer = BuildConfig.VERSION_NAME,
         osVer = Build.VERSION.RELEASE,
         screen = realSize().let { Screen(it.x, it.y) },
-        // events/saveImage: always on in this app version. tree_req/wait_req answer tree_err no_tree while the
+        // events/saveImage/launch: always on in this app version. tree_req/wait_req answer tree_err no_tree while the
         // accessibility service is off, so the caps don't need to track it.
-        caps = Caps(ocr = true, a11y = TreeService.instance != null, findPointer = false, clipboard = true, events = true, saveImage = true),
+        caps = Caps(ocr = true, a11y = TreeService.instance != null, findPointer = false, clipboard = true, events = true, saveImage = true,
+            launch = true),
     )
 
     // ---- capture ----
@@ -278,6 +280,10 @@ class CaptureService : Service(), PhoneProtocol.Port {
             bitmap.recycle()
         }
     }
+
+    override suspend fun launcherApps(): List<LaunchApp> = withContext(Dispatchers.IO) { Launcher.apps(this@CaptureService) }
+
+    override suspend fun startApp(pkg: String): Boolean = withContext(Dispatchers.Main) { Launcher.start(this@CaptureService, pkg) }
 
     override suspend fun setClipboard(text: String): Boolean = withContext(Dispatchers.Main) {
         runCatching {

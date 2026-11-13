@@ -58,7 +58,7 @@ export interface RunDeps {
   queryImpl?: QueryFn;
   /** Worker /internal/* calls beyond the hub (recipes, approvals). Missing in unit tests. */
   api?: Pick<InternalApi, "saveRecipe" | "createApproval" | "waitApproval">;
-  /** Rig status at start; fills the pointer mode. */
+  /** Rig status at start; fills the pointer mode and fixes the view space from the phone's screen size. */
   status?: RigStatus;
   state?: RunState;
   /** Where the runner's traffic leaves; looked up only when the API blocks the network. */
@@ -167,7 +167,8 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
     await emit({ type: "status", status: "running" });
     const approvals = approvalsEnabled();
     const phone = createPhoneServer({
-      input, hub: deps.hub, state, pointerMode: pointerModeFor(input, deps.status),
+      input, hub: deps.hub, state, pointerMode: pointerModeFor(input, deps.status), signal: abortController.signal,
+      ...(deps.status?.phone.screen ? { screen: deps.status.phone.screen } : {}),
       notify: (text) => emit({ type: "agent_text", text }),
       api: { saveRecipe: deps.api ? (r) => deps.api!.saveRecipe(r) : notConfigured },
       extraTools: approvals

@@ -2,9 +2,7 @@ package pb.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -12,14 +10,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -27,7 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import pb.app.RigState
 import pb.app.board.LinkState
 import pb.app.setup.Permissions
@@ -37,7 +30,7 @@ import pb.core.setup.Step
 import pb.core.setup.WifiList
 import pb.core.setup.WifiState
 
-/** D5: everything at a glance, each line with a one-tap fix. No task box: tasks are given on the website. */
+/** Everything at a glance, one lamp per live thing, each with a one-tap fix. No task box: tasks are given on the website. */
 @Composable
 fun StatusScreen(c: SetupController, host: Host) {
     val ctx = LocalContext.current
@@ -52,98 +45,96 @@ fun StatusScreen(c: SetupController, host: Host) {
     val server by c.server.collectAsState()
     LaunchedEffect(board) { c.ensureLink() }
     // Ask the server now and every 30 s while this screen is open (cheap GET, rotates nothing).
-    LaunchedEffect(c.pairing()?.origin) { while (true) { c.checkServer(); kotlinx.coroutines.delay(30_000) } }
+    LaunchedEffect(c.pairing()?.origin) { while (true) { c.checkServer(); delay(30_000) } }
     val missing = remember(tick) { Permissions.rows(ctx, c.store).filter { it.granted == false } }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        BrandHeader(trailing = { IconButton(onClick = { c.openSettings() }) { Icon(Icons.Filled.Settings, "Settings") } })
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())
+        .padding(horizontal = Console.Space.s16, vertical = Console.Space.s16), verticalArrangement = Arrangement.spacedBy(Console.Space.s16)) {
+        BrandHeader(trailing = { IconButton(onClick = { c.openSettings() }) { Icon(Icons.Filled.Settings, "Settings", tint = Console.ink2) } })
 
         val allGood = facts.boardBonded && facts.wifiConnected && facts.cloudOnline && facts.sharing && missing.none { it.required }
-        SectionCard {
-            StatusLine(if (allGood) Health.OK else Health.WARN, if (allGood) "Ready for tasks" else "Needs attention",
-                if (allGood) "Give your phone tasks on the website." else "Fix the items marked below.")
+        Card {
+            Lamp(if (allGood) LampState.OK else LampState.WARN, if (allGood) "Ready for tasks" else "Needs attention")
+            VSpace(Console.Space.s4)
+            Text(if (allGood) "Give it tasks on the website." else "Fix the rows marked below.", style = ConsoleType.body, color = Console.ink2)
         }
 
-        SectionCard {
+        Card(legend = "Rig", padded = false) {
             val name = c.store.boardName
             // Board
             when {
-                name == null || !facts.boardBonded -> StatusLine(Health.WARN, "Board", if (name == null) "No board set up" else "$name isn't paired with this phone") {
-                    FilledTonalButton(onClick = { c.openWizardAt(Step.FIND_BOARD) }) { Text("Set up") }
+                name == null || !facts.boardBonded -> StatusRow(LampState.WARN, "Board", if (name == null) "No board set up" else "$name isn't paired with this phone") {
+                    SecondaryButton("Set up", compact = true, onClick = { c.runSetupAgain() })
                 }
-                link == LinkState.READY -> StatusLine(Health.OK, "Board", "$name · firmware ${status?.fw ?: "?"} · ${status?.mode ?: ""}".trimEnd(' ', '·'))
-                link == LinkState.CONNECTING -> StatusLine(Health.WORKING, "Board", "Connecting to $name…")
-                else -> StatusLine(Health.ERROR, "Board", linkError ?: "$name isn't in Bluetooth range") {
-                    FilledTonalButton(onClick = { c.retryLink() }) { Text("Retry") }
+                link == LinkState.READY -> StatusRow(LampState.OK, "Board", "$name · firmware ${status?.fw ?: "?"} · ${status?.mode ?: ""}".trimEnd(' ', '·'))
+                link == LinkState.CONNECTING -> StatusRow(LampState.WORKING, "Board", "Connecting to $name…")
+                else -> StatusRow(LampState.DANGER, "Board", linkError ?: "$name isn't in Bluetooth range") {
+                    SecondaryButton("Retry", compact = true, onClick = { c.retryLink() })
                 }
             }
-            Divider()
+            Div()
             // Wi-Fi
             val s = status
             when {
-                s == null -> StatusLine(Health.NEUTRAL, "Wi-Fi", "Shown once the board is connected")
-                s.wifi == WifiState.CONNECTED -> StatusLine(Health.OK, "Wi-Fi", listOfNotNull(s.ssid, s.rssi?.let { "signal ${WifiList.bars(it)}/4" }).joinToString(" · ")) {
-                    TextButton(onClick = { c.openSingle(Step.WIFI) }) { Text("Change") }
+                s == null -> StatusRow(LampState.OFF, "Wi-Fi", "Shown once the board is connected")
+                s.wifi == WifiState.CONNECTED -> StatusRow(LampState.OK, "Wi-Fi", listOfNotNull(s.ssid, s.rssi?.let { "signal ${WifiList.bars(it)}/4" }).joinToString(" · ")) {
+                    SecondaryButton("Change", compact = true, onClick = { c.openSingle(Step.WIFI) })
                 }
-                s.wifi == WifiState.CONNECTING -> StatusLine(Health.WORKING, "Wi-Fi", "Joining ${s.ssid ?: "network"}…")
-                else -> StatusLine(Health.ERROR, "Wi-Fi", if (s.wifi == WifiState.FAILED) WifiList.explain(s.err) else "Not set up") {
-                    FilledTonalButton(onClick = { c.openSingle(Step.WIFI) }) { Text("Fix") }
+                s.wifi == WifiState.CONNECTING -> StatusRow(LampState.WORKING, "Wi-Fi", "Joining ${s.ssid ?: "network"}…")
+                else -> StatusRow(LampState.DANGER, "Wi-Fi", if (s.wifi == WifiState.FAILED) WifiList.explain(s.err) else "Not set up") {
+                    SecondaryButton("Fix", compact = true, onClick = { c.openSingle(Step.WIFI) })
                 }
             }
-            Divider()
+            Div()
             // Server: what GET /app/status says (works before the board is set up)
             val sv = server
             val serverHost = c.pairing()?.origin?.removePrefix("https://")?.removePrefix("http://")
             when {
-                serverHost == null -> StatusLine(Health.ERROR, "Server", "Not connected to a server") {
-                    FilledTonalButton(onClick = { c.openSingle(Step.SERVER) }) { Text("Connect") }
+                serverHost == null -> StatusRow(LampState.DANGER, "Server", "Not connected to a server") {
+                    SecondaryButton("Connect", compact = true, onClick = { c.openSingle(Step.SERVER) })
                 }
-                sv == null -> StatusLine(Health.WORKING, "Server", serverHost)
-                sv.ok -> StatusLine(Health.OK, "Server", "$serverHost\n${sv.text}") { TextButton(onClick = { c.checkServer() }) { Text("Check") } }
-                else -> StatusLine(Health.ERROR, "Server", "$serverHost\n${sv.text}") { TextButton(onClick = { c.checkServer() }) { Text("Retry") } }
+                sv == null -> StatusRow(LampState.WORKING, "Server", serverHost)
+                sv.ok -> StatusRow(LampState.OK, "Server", "$serverHost\n${sv.text}")
+                else -> StatusRow(LampState.DANGER, "Server", "$serverHost\n${sv.text}") { SecondaryButton("Retry", compact = true, onClick = { c.checkServer() }) }
             }
-            Divider()
+            Div()
             // Cloud
             when {
-                s == null -> StatusLine(Health.NEUTRAL, "Cloud", "Shown once the board is connected")
-                facts.cloudOnline -> StatusLine(Health.OK, "Cloud", "Board online at ${c.website().removePrefix("https://")}")
-                s.server == ServerState.CONNECTING -> StatusLine(Health.WORKING, "Cloud", "Board is connecting…")
-                else -> StatusLine(Health.ERROR, "Cloud", when (s.server) {
+                s == null -> StatusRow(LampState.OFF, "Cloud", "Shown once the board is connected")
+                facts.cloudOnline -> StatusRow(LampState.OK, "Cloud", "Board online")
+                s.server == ServerState.CONNECTING -> StatusRow(LampState.WORKING, "Cloud", "Board is connecting…")
+                else -> StatusRow(LampState.DANGER, "Cloud", when (s.server) {
                     ServerState.AUTH_FAILED -> "The server rejected the board's key"
                     ServerState.UNREACHABLE -> "Board can't reach the server: ${WifiList.explain(s.err)}"
                     else -> "Board isn't connected to the server"
-                }) { FilledTonalButton(onClick = { c.openSingle(Step.CLOUD) }) { Text("Fix") } }
+                }) { SecondaryButton("Fix", compact = true, onClick = { c.openSingle(Step.CLOUD) }) }
             }
-            Divider()
+            Div()
             // Screen sharing
-            if (rig.capturing) StatusLine(Health.OK, "Screen sharing", "On · ${rig.hub.name.lowercase()}" + if (rig.frames > 0) " · ${rig.frames} frames sent" else "") {
-                TextButton(onClick = { host.stopSharing() }) { Text("Stop") }
-            } else StatusLine(Health.ERROR, "Screen sharing", "Off. Tasks can't see the screen.") {
-                FilledTonalButton(onClick = { host.startSharing() }) { Text("Start") }
+            if (rig.capturing) StatusRow(LampState.OK, "Screen sharing", "On · ${rig.hub.name.lowercase()}" + if (rig.frames > 0) " · ${rig.frames} frames sent" else "") {
+                SecondaryButton("Stop", compact = true, onClick = { host.stopSharing() })
+            } else StatusRow(LampState.DANGER, "Screen sharing", "Off. Tasks can't see the screen.") {
+                SecondaryButton("Start", compact = true, onClick = { host.startSharing() })
             }
-            Divider()
+            Div()
             // Permissions
-            if (missing.isEmpty()) StatusLine(Health.OK, "Permissions", "All allowed")
-            else StatusLine(if (missing.any { it.required }) Health.ERROR else Health.WARN, "Permissions", missing.joinToString { it.title }) {
-                FilledTonalButton(onClick = { c.openSingle(Step.PERMISSIONS) }) { Text("Review") }
+            if (missing.isEmpty()) StatusRow(LampState.OK, "Permissions", "All allowed")
+            else StatusRow(if (missing.any { it.required }) LampState.DANGER else LampState.WARN, "Permissions", missing.joinToString { it.title }) {
+                SecondaryButton("Review", compact = true, onClick = { c.openSingle(Step.PERMISSIONS) })
             }
         }
 
         val url = c.website()
-        SectionCard {
-            Column(Modifier.padding(16.dp)) {
-                Text("Give your phone tasks at", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(url.removePrefix("https://"), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FilledTonalButton(onClick = { host.openUrl(url) }) { Text("Open website") }
-                    OutlinedButton(onClick = { host.shareUrl(url) }) { Text("Share link") }
-                }
-            }
+        Card(legend = "Give it tasks at") {
+            Text(url.removePrefix("https://"), style = ConsoleType.mono, color = Console.accent)
+            VSpace(Console.Space.s16)
+            PrimaryButton("Open website", onClick = { host.openUrl(url) })
+            VSpace(Console.Space.s8)
+            SecondaryButton("Share link", onClick = { host.shareUrl(url) })
         }
         ErrorText(msg)
     }
 }
 
 @Composable
-private fun Divider() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+private fun Div() = LineDivider(Modifier.padding(horizontal = Console.Space.s16))

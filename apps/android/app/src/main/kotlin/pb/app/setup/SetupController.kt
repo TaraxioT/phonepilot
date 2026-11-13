@@ -1,5 +1,7 @@
 package pb.app.setup
 
+import android.net.wifi.WifiManager
+import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +28,7 @@ import pb.app.board.BoardLink
 import pb.app.board.FakeBoardLink
 import pb.app.board.FoundBoard
 import pb.app.board.LinkState
+import pb.core.setup.BoardPick
 import pb.core.setup.DeviceAck
 import pb.core.setup.Facts
 import pb.core.setup.ServerState
@@ -36,17 +39,22 @@ import pb.core.setup.WifiState
 import pb.core.setup.Wizard
 
 sealed interface Screen {
+    /** The checklist (or, before pairing, the scan hero; once everything is done, Ready). */
     data object Wizard : Screen
     data object Status : Screen
     data object Settings : Screen
-    /** One wizard step on its own, opened from the status screen (change Wi-Fi, permissions, reconnect the cloud). */
+    /** One step on its own, opened from the status screen (change Wi-Fi, permissions, reconnect the cloud, pair). */
     data class Single(val step: Step) : Screen
 }
 
 /** The cloud step's progress, shown as a checklist. */
 data class CloudProgress(val stage: Stage = Stage.IDLE, val error: String? = null) {
     enum class Stage { IDLE, TOKEN, SENDING, BOARD_CONNECTING, CONFIRMING, DONE }
+    val running get() = stage in setOf(Stage.TOKEN, Stage.SENDING, Stage.BOARD_CONNECTING, Stage.CONFIRMING) && error == null
 }
+
+/** The board row's own progress. */
+enum class BoardSearch { IDLE, BLUETOOTH_OFF, SEARCHING, CHOOSE, NONE_FOUND, PAIRING, FAILED }
 
 /** Process-wide setup state. The UI only renders it and calls these methods. */
 class SetupController(private val app: PhoneBridgeApp) {
@@ -64,18 +72,20 @@ class SetupController(private val app: PhoneBridgeApp) {
 
     private val _facts = MutableStateFlow(Facts())
     val facts = _facts.asStateFlow()
-    private val _step = MutableStateFlow(Step.WELCOME)
+    /** The checklist's current row: always derived from the facts (Wizard.current), never pressed forward. */
+    private val _step = MutableStateFlow(Step.SERVER)
     val step = _step.asStateFlow()
     private val _screen = MutableStateFlow<Screen>(Screen.Wizard)
     val screen = _screen.asStateFlow()
     private val _cloud = MutableStateFlow(CloudProgress())
     val cloud = _cloud.asStateFlow()
+    private val _search = MutableStateFlow(BoardSearch.IDLE)
+    val search = _search.asStateFlow()
     private val _busy = MutableStateFlow<String?>(null)
     /** A one-line error for the current screen. */
     val message = MutableStateFlow<String?>(null)
 
     private var watch: Job? = null
-
 
     private fun watchBoard() {
         watch?.cancel()
@@ -97,94 +107,142 @@ class SetupController(private val app: PhoneBridgeApp) {
         val addr = store.boardAddress
         val pairing = app.pairing.load()
         _facts.value = Facts(
-            welcomeSeen = store.welcomeSeen,
             paired = pairing != null,
             requiredPermissions = Permissions.requiredGranted(app),
-            permissionsReviewed = store.permissionsReviewed,
+            optionalPermissions = Permissions.optionalGranted(app, store),
+            permissionsAsked = store.permissionsAsked,
             boardChosen = addr != null,
             boardBonded = addr != null && b.isBonded(addr),
             wifiConnected = s?.wifi == WifiState.CONNECTED,
             cloudOnline = s?.server == ServerState.ONLINE && (simulated || s.rigId == null || s.rigId == pairing?.rigId),
             sharing = RigState.flow.value.capturing,
             testTapPassed = store.testTapPassed,
+            testTapSkipped = store.testTapSkipped,
         )
-        autoAdvance()
+        val now = Wizard.current(_facts.value)
+        if (now != _step.value) { _step.value = now; claimed.clear(); message.value = null }
+        if (_screen.value == Screen.Wizard && now != entered) enter(now)
+        if (now == Step.BOARD && _search.value == BoardSearch.BLUETOOTH_OFF && b.bluetoothOn() && _screen.value == Screen.Wizard) searchBoards()
     }
 
-    private var advancing: Job? = null
-    /** Done steps move on by themselves after a short pause, so the user sees the tick. */
-    private fun autoAdvance() {
-        if (_screen.value != Screen.Wizard) return
-        val now = _step.value
-        if (Wizard.auto(now, _facts.value) == now || advancing?.isActive == true) return
-        advancing = scope.launch {
-            delay(900)
-            if (_screen.value == Screen.Wizard && _step.value == now) go(Wizard.auto(now, _facts.value))
-        }
-    }
+    private val claimed = mutableSetOf<Step>()
+    /**
+     * True once per visit to [step]: for things the UI starts by itself when a row becomes current (the screen-sharing
+     * consent, the test tap), so they don't repeat on every recomposition or after the user declined.
+     */
+    fun claim(step: Step): Boolean = _step.value == step && _screen.value == Screen.Wizard && claimed.add(step)
 
-    private fun go(s: Step) { message.value = null; _step.value = s; autoAdvance() }
-
-    fun continueFrom(s: Step) {
-        when (s) {
-            Step.WELCOME -> store.welcomeSeen = true
-            Step.PERMISSIONS -> store.permissionsReviewed = true
-            Step.READY -> { finish(); return }
+    /** What the controller starts by itself when a row becomes current. */
+    private var entered: Step? = null
+    private fun enter(step: Step) {
+        entered = step
+        when (step) {
+            Step.BOARD -> {
+                val addr = store.boardAddress
+                if (addr != null && !autoBondTried) { autoBondTried = true; pair() }
+                else if (addr == null) searchBoards()
+            }
+            Step.WIFI -> ensureLink()
+            Step.CLOUD -> { ensureLink(); if (!_cloud.value.running) connectCloud() }
+            Step.READY -> store.setupComplete = true
             else -> Unit
         }
-        refresh()
-        go(Wizard.next(s, _facts.value))
     }
+    private var autoBondTried = false
 
     fun back(): Boolean = when (_screen.value) {
-        Screen.Wizard -> {
-            val prev = Wizard.back(_step.value)
-            when {
-                prev != null -> { message.value = null; _step.value = prev; true }
-                store.setupComplete -> { _screen.value = Screen.Status; true }
-                else -> false
-            }
-        }
-        Screen.Settings, is Screen.Single -> { _screen.value = Screen.Status; true }
+        Screen.Settings, is Screen.Single -> { openStatus(); true }
+        Screen.Wizard -> if (store.setupComplete) { openStatus(); true } else false
         Screen.Status -> false
     }
 
-    fun openWizardAt(s: Step) { message.value = null; _step.value = s; _screen.value = Screen.Wizard }
     fun openSingle(s: Step) { message.value = null; _screen.value = Screen.Single(s) }
     fun openSettings() { _screen.value = Screen.Settings }
     fun openStatus() { message.value = null; _screen.value = Screen.Status }
 
+    /** A fresh launch (not a recreation): finished setups open on Status; Ready shows only right after setup. */
+    fun onLaunch() {
+        if (store.setupComplete && _screen.value == Screen.Wizard) _screen.value = Screen.Status
+    }
+
     fun runSetupAgain() {
         store.setupComplete = false
         store.testTapPassed = false
+        store.testTapSkipped = false
+        autoBondTried = false
+        _cloud.value = CloudProgress()
+        claimed.clear()
+        entered = null
+        _screen.value = Screen.Wizard
         refresh()
-        openWizardAt(Step.WELCOME)
     }
 
-    private fun finish() {
-        store.setupComplete = true
-        _screen.value = Screen.Status
-    }
+    // ---- permissions ----
+
+    /** The chain for one "Allow" press. Optional rows are asked only on the first press. */
+    fun permissionChain() = Permissions.chain(app, store, optional = !store.permissionsAsked)
+
+    fun permissionsAsked() { store.permissionsAsked = true; refresh() }
 
     // ---- board ----
 
-    fun startScan() { message.value = null; _board.value.startScan() }
-    fun stopScan() = _board.value.stopScan()
+    private var searchJob: Job? = null
 
-    fun choose(b: FoundBoard) {
-        _board.value.stopScan()
-        store.boardAddress = b.address
-        store.boardName = b.name
-        refresh()
-        if (_facts.value.boardBonded) ensureLink()
-        if (_screen.value == Screen.Wizard) go(if (_facts.value.boardBonded) Wizard.next(Step.PAIR, _facts.value) else Step.PAIR)
+    /** Scans; one board after a few seconds is picked and paired by itself, several make the user choose. */
+    fun searchBoards() {
+        if (searchJob?.isActive == true) return
+        message.value = null
+        val b = _board.value
+        if (!b.bluetoothOn()) { _search.value = BoardSearch.BLUETOOTH_OFF; return }
+        _search.value = BoardSearch.SEARCHING
+        searchJob = scope.launch {
+            b.startScan()
+            val t0 = SystemClock.elapsedRealtime()
+            while (true) {
+                val elapsed = SystemClock.elapsedRealtime() - t0
+                when (val d = BoardPick.decide(b.found.value, { it.bonded }, elapsed)) {
+                    is BoardPick.Decision.Pick -> { b.stopScan(); chooseAndPair(d.board); return@launch }
+                    // Keep scanning so late boards still show up in the list; stopped when one is chosen.
+                    BoardPick.Decision.Choose -> { _search.value = BoardSearch.CHOOSE; return@launch }
+                    BoardPick.Decision.Wait -> if (elapsed > SEARCH_MS) { b.stopScan(); _search.value = BoardSearch.NONE_FOUND; return@launch }
+                }
+                delay(400)
+            }
+        }
     }
 
-    fun pair() = launchBusy("pair") {
-        val addr = store.boardAddress ?: throw BoardException("Choose a board first")
-        _board.value.bond(addr)
+    fun searchAgain() { searchJob?.cancel(); _board.value.stopScan(); searchBoards() }
+
+    fun choose(fb: FoundBoard) {
+        searchJob?.cancel()
+        _board.value.stopScan()
+        chooseAndPair(fb)
+    }
+
+    private fun chooseAndPair(fb: FoundBoard) {
+        store.boardAddress = fb.address
+        store.boardName = fb.name
         refresh()
-        ensureLink()
+        pair()
+    }
+
+    /** Bonds with the chosen board: Android's pairing dialog is the user's only tap. */
+    fun pair() {
+        _search.value = BoardSearch.PAIRING
+        launchBusy("pair", onError = { _search.value = BoardSearch.FAILED }) {
+            val addr = store.boardAddress ?: throw BoardException("Choose a board first")
+            _board.value.bond(addr)
+            refresh()
+            ensureLink()
+            _search.value = BoardSearch.IDLE
+        }
+    }
+
+    /** Drops the chosen (unbonded) board and looks again. */
+    fun chooseAnother() {
+        store.boardAddress = null; store.boardName = null
+        refresh()
+        searchAgain()
     }
 
     /** Connects to the chosen, bonded board's setup service if it isn't already. */
@@ -201,13 +259,23 @@ class SetupController(private val app: PhoneBridgeApp) {
 
     fun joinWifi(ssid: String, password: String) = launchBusy("join") { awaitLink(); _board.value.send(SetupCommand.SetWifi(ssid, password)) }
 
+    /**
+     * The Wi-Fi network this phone is on, when Android tells apps without new permissions (Android 10–11 with the
+     * location permission the Nearby row already asked for). Null otherwise: the strongest network is offered instead.
+     */
+    fun phoneSsid(): String? = runCatching {
+        @Suppress("DEPRECATION")
+        WifiList.phoneSsid(app.getSystemService(WifiManager::class.java)?.connectionInfo?.ssid)
+    }.getOrNull()
+
     fun forgetBoard() = launchBusy("forget") {
         val b = _board.value
         if (b.link.value == LinkState.READY) runCatching { b.send(SetupCommand.Forget) }
         val addr = store.boardAddress
         b.disconnect()
         val unbonded = addr != null && b.removeBond(addr)
-        store.boardAddress = null; store.boardName = null; store.testTapPassed = false; store.setupComplete = false
+        store.boardAddress = null; store.boardName = null; store.testTapPassed = false; store.testTapSkipped = false; store.setupComplete = false
+        autoBondTried = false
         refresh()
         message.value = if (unbonded || addr == null) "Board forgotten" else "Board forgotten. Also remove it in Bluetooth settings."
     }
@@ -223,13 +291,13 @@ class SetupController(private val app: PhoneBridgeApp) {
 
     /** POST /app/bridge-token → set_server → wait for the board to come online → GET /app/status. */
     fun connectCloud() {
-        if (_cloud.value.stage in setOf(CloudProgress.Stage.TOKEN, CloudProgress.Stage.SENDING, CloudProgress.Stage.BOARD_CONNECTING, CloudProgress.Stage.CONFIRMING)) return
+        if (_cloud.value.running) return
+        _cloud.value = CloudProgress(CloudProgress.Stage.TOKEN)
         scope.launch {
             val p = app.pairing.load()
             try {
                 if (p == null) throw AppApiException("not_paired", "Connect this phone to your server first")
                 awaitLink()
-                _cloud.value = CloudProgress(CloudProgress.Stage.TOKEN)
                 val token = api.bridgeToken()
                 _cloud.value = CloudProgress(CloudProgress.Stage.SENDING)
                 val origin = if (simulated) website() else p.origin
@@ -288,11 +356,11 @@ class SetupController(private val app: PhoneBridgeApp) {
     suspend fun sendTestTap(x: Double, y: Double): DeviceAck = api.testTap(x, y)
 
     fun testTapPassed() { store.testTapPassed = true; refresh() }
+    fun skipTestTap() { store.testTapSkipped = true; refresh() }
 
     // ---- misc ----
 
     fun onPermissionsChanged() = refresh()
-    fun backgroundPowerOpened() { store.backgroundPowerOpened = true; refresh() }
 
     fun setSimulated(on: Boolean) {
         if (!BuildConfig.DEBUG) return
@@ -309,23 +377,24 @@ class SetupController(private val app: PhoneBridgeApp) {
 
     val busy: StateFlow<String?> = _busy.asStateFlow()
 
-    private fun launchBusy(what: String, block: suspend () -> Unit) = scope.launch {
+    private fun launchBusy(what: String, onError: () -> Unit = {}, block: suspend () -> Unit) = scope.launch {
         _busy.value = what
         message.value = null
-        try { block() } catch (e: Exception) { message.value = e.message ?: e.toString() } finally { _busy.value = null }
+        try { block() } catch (e: Exception) { message.value = e.message ?: e.toString(); onError() } finally { _busy.value = null }
     }
 
     // Last, so every property above is initialized first.
     init {
-        refresh()
         _screen.value = if (store.setupComplete) Screen.Status else Screen.Wizard
-        _step.value = Wizard.resume(_facts.value)
+        refresh()
         watchBoard()
         scope.launch { RigState.flow.collect { refresh() } }
     }
 
     companion object {
-        const val DEFAULT_WEBSITE = "https://esp-auto.mathew.workers.dev"
+        /** The built-in website (app/build.gradle.kts websiteHost): pairing links from it need no confirmation. */
+        const val DEFAULT_WEBSITE = "https://${BuildConfig.WEBSITE_HOST}"
+        private const val SEARCH_MS = 30_000L
         private const val TAG = "Setup"
     }
 }

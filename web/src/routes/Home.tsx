@@ -1,12 +1,15 @@
 import type { Platform, RigStatus } from "@esp-auto/contracts";
 import { useRef, useState } from "react";
-import { Link, useLocation } from "react-router";
+import { useLocation } from "react-router";
 import { usePutRigStatus, useRigs, useRuns, useStartRun } from "../api";
 import { ErrorNote } from "../components/ErrorNote";
 import { LiveRun } from "../components/LiveRun";
 import { RigDock } from "../components/RigDock";
 import { RunnerStatus } from "../components/RunnerStatus";
-import { Led, PHASE_LABEL, rigPhase } from "../components/StatusBadge";
+import { AddPhone } from "../components/AddPhone";
+import { Lamp } from "../components/Lamp";
+import { PrimaryButton } from "../components/PrimaryButton";
+import { PHASE_LABEL, PHASE_LAMP, rigPhase } from "../components/StatusBadge";
 import { useRigSocket, useRigSocketEffects } from "../ws";
 
 const LAST_RIG_KEY = "esp-auto:rig";
@@ -60,6 +63,8 @@ export function Home() {
   const start = useStartRun();
   const runs = useRuns(rigId ?? undefined);
   const box = useRef<HTMLTextAreaElement>(null);
+  // Adding the first phone puts it in the list at once; keep the pairing card up until the user closes it.
+  const [pairing, setPairing] = useState(false);
 
 
   const pick = (id: string) => {
@@ -70,11 +75,15 @@ export function Home() {
 
   if (rigs.error) return <ErrorNote error={rigs.error} action="Loading your phones" />;
   if (!rigs.data) return <p className="muted">Loading…</p>;
-  if (!rig || !status) {
+  if (!rig || !status || pairing) {
     return (
-      <section className="home stack">
-        <h1 className="ask-title">What should your phone do?</h1>
-        <p className="empty">No phone is set up yet. <Link to="/rigs">Add one</Link>, then pair it with the PhoneBridge app.</p>
+      <section className="home welcome">
+        <div className="welcome-head">
+          <p className="legend">Start here</p>
+          <h1 className="display">Add your first phone</h1>
+          <p className="lede">esp-auto works a real phone for you. Add one, scan the code with the phone's camera, and the PhoneBridge app sets it up.</p>
+        </div>
+        <AddPhone buttonClassName="welcome-add" onPairing={setPairing} />
       </section>
     );
   }
@@ -99,7 +108,7 @@ export function Home() {
   return (
     <section className="home">
       <form className="ask" aria-label="New task" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <label htmlFor="task" className="ask-title">What should your phone do?</label>
+        <label htmlFor="task" className="ask-title display">What should your phone do?</label>
         {list.length > 1 ? (
           <div role="radiogroup" aria-label="Phone" className="rig-pick">
             {list.map((r) => {
@@ -108,7 +117,7 @@ export function Home() {
               return (
                 <label key={r.id} className="rig-chip" data-checked={r.id === rig.id}>
                   <input type="radio" name="rig" value={r.id} checked={r.id === rig.id} onChange={() => pick(r.id)} />
-                  <Led state={phase === "offline" ? "offline" : phase === "paused" ? "warn" : "online"}>{r.name}</Led>
+                  <Lamp state={PHASE_LAMP[phase]} className="rig-chip-name">{r.name}</Lamp>
                   <span className="rig-chip-phase">{PHASE_LABEL[phase]}</span>
                 </label>
               );
@@ -116,7 +125,7 @@ export function Home() {
           </div>
         ) : (
           <p className="rig-one" aria-label="Phone">
-            <Led state={offline ? "offline" : status.paused ? "warn" : "online"}>{rig.name}</Led>
+            <Lamp state={PHASE_LAMP[rigPhase(status)]} className="rig-chip-name">{rig.name}</Lamp>
             <span className="rig-chip-phase">{PHASE_LABEL[rigPhase(status)]}</span>
           </p>
         )}
@@ -126,9 +135,11 @@ export function Home() {
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); }
             }} />
-          <button type="submit" className="btn ask-send" disabled={!canSend}>
-            {start.isPending ? "Sending…" : "Send"}
-          </button>
+          <div className="ask-bar">
+            <PrimaryButton type="submit" className="ask-send" disabled={!canSend}>
+              {start.isPending ? "Sending…" : "Send"}
+            </PrimaryButton>
+          </div>
         </div>
         <ul className="chips" aria-label="Suggestions">
           {suggestions(rig.platform).map((s) => (
@@ -137,8 +148,8 @@ export function Home() {
             </li>
           ))}
         </ul>
-        {why ? <p className="ask-note warn-text">{why}</p>
-          : offline ? <p className="ask-note warn-text">{rig.name} is offline. Open the PhoneBridge app on it and check the board is powered.</p>
+        {why ? <p className="note" data-tone="warn">{why}</p>
+          : offline ? <p className="note" data-tone="warn">{rig.name} is offline. Open the PhoneBridge app on it and check the board is powered.</p>
           : null}
         <RunnerStatus />
         <ErrorNote error={start.error} action="Sending the task" />

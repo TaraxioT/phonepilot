@@ -13,6 +13,9 @@ class NormalizeTest {
         override val clickable: Boolean = false, override val editable: Boolean = false,
         override val visible: Boolean = true,
         override val children: List<TreeNode> = emptyList(),
+        override val checkable: Boolean = false, override val checked: Boolean = false,
+        override val selected: Boolean = false, override val focused: Boolean = false,
+        override val enabled: Boolean = true,
     ) : TreeNode
 
     @Test fun normalizesBoundsToUnitSquare() {
@@ -43,6 +46,37 @@ class NormalizeTest {
         assertTrue(out[1].editable)
         assertEquals(0.1, out[0].x, 1e-9)
         Messages.validate(FrameResponse(id = "x", ts = 0, w = 1, h = 1, jpegB64 = "", ocr = emptyList(), a11y = out))
+    }
+
+    @Test fun mapsStateFlagsOnlyWhenTheySaySomething() {
+        val root = N(0, 0, 1440, 3200, cls = "android.widget.FrameLayout", children = listOf(
+            N(0, 0, 100, 100, text = "Plain", clickable = true),
+            N(0, 100, 100, 200, text = "Wi-Fi", cls = "android.widget.Switch", checkable = true, checked = false),
+            N(0, 200, 100, 300, text = "Chats", selected = true, clickable = true),
+            N(0, 300, 1440, 400, cls = "android.widget.EditText", editable = true, focused = true),
+            N(0, 400, 100, 500, text = "Send", clickable = true, enabled = false),
+        ))
+        val out = Normalize.flatten(listOf(root), 1440, 3200)
+        assertEquals(5, out.size)
+        val (plain, wifi, chats, input, send) = out
+        assertEquals(listOf<Boolean?>(null, null, null, null), listOf(plain.checked, plain.selected, plain.focused, plain.disabled))
+        assertEquals(false, wifi.checked) // checkable → always reported, even unchecked
+        assertNull(wifi.selected)
+        assertEquals(true, chats.selected); assertNull(chats.checked)
+        assertEquals(true, input.focused)
+        assertEquals(true, send.disabled)
+    }
+
+    @Test fun keepsUnlabeledCheckableTiles() {
+        // WhatsApp's gallery: an unlabeled, non-clickable checkbox inside a photo tile is the only sign it is picked.
+        val tile = N(0, 0, 480, 480, cls = "android.widget.FrameLayout", children = listOf(
+            N(380, 10, 470, 100, cls = "android.widget.CheckBox", checkable = true, checked = true),
+            N(0, 0, 10, 10, cls = "android.view.View", selected = true), // selected alone, unlabeled → still skipped
+        ))
+        val out = Normalize.flatten(listOf(tile), 1440, 3200)
+        assertEquals(listOf("android.widget.CheckBox"), out.map { it.cls })
+        assertEquals(true, out.single().checked)
+        assertNull(out.single().text)
     }
 
     @Test fun capsAt400Nodes() {

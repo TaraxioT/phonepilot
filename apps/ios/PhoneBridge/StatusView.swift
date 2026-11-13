@@ -1,55 +1,141 @@
 import PhoneBridgeKit
 import ReplayKit
 import SwiftUI
+import UIKit
 
+/// Home once setup is done: "Ready" when screen sharing is live, otherwise the lamp that is off with its one-tap fix.
 struct StatusView: View {
     @Environment(AppModel.self) private var model
     @State private var confirmUnpair = false
 
     var body: some View {
-        Form {
-            if let p = model.pairing {
-                Section("Rig") {
-                    LabeledContent("Server", value: p.origin.host() ?? p.origin.absoluteString)
-                    LabeledContent("Rig", value: p.rigId)
+        let probe = model.probe
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.l) {
+                hero(probe)
+                Card(legend: "Status") {
+                    VStack(spacing: 0) {
+                        sharingRow(probe)
+                        divider
+                        StatusRow(state: probe.boardReady ? .ok : .off, label: "Board",
+                                  value: probe.boardName ?? (probe.boardConfirmed ? "Paired" : "Not seen over Bluetooth"))
+                        divider
+                        StatusRow(state: probe.assistiveTouch ? .ok : .warn, label: "AssistiveTouch",
+                                  value: probe.assistiveTouch ? "On" : "Off: the pointer won't move")
+                    }
+                }
+                if let p = model.pairing {
+                    Card(legend: "Rig") {
+                        detail("Server", p.origin.host() ?? p.origin.absoluteString)
+                        detail("Rig", p.rigId)
+                    }
+                }
+                Card(legend: "Screen sharing") {
+                    BroadcastStatsRows(stats: probe.stats)
+                }
+                VStack(spacing: Space.s) {
+                    NavigationLink { SetupChecklistView(revisiting: true).consoleScreen() } label: { Text("Setup checklist") }
+                        .buttonStyle(.secondary)
+                    Button("Unpair") { confirmUnpair = true }
+                        .buttonStyle(.destructive)
                 }
             }
-            Section {
-                BroadcastPicker()
-                    .frame(height: 44)
-                TimelineView(.periodic(from: .now, by: 2)) { _ in
-                    BroadcastStatsRows(stats: BroadcastStats.load(from: model.config.defaults))
-                }
-            } header: {
-                Text("Screen sharing")
-            } footer: {
-                Text("Tap the button, choose PhoneBridge and Start Broadcast. The server asks for a screenshot only when it needs one.")
-            }
-            Section {
-                NavigationLink("Setup checklist") { SetupChecklistView() }
-            }
-            Section {
-                Button("Unpair", role: .destructive) { confirmUnpair = true }
-            }
+            .padding(Space.screen)
         }
-        .navigationTitle("PhoneBridge")
-        .confirmationDialog("Unpair this phone?", isPresented: $confirmUnpair) {
+        .toolbar(.hidden, for: .navigationBar)
+        .confirmationDialog("Unpair this phone?", isPresented: $confirmUnpair, titleVisibility: .visible) {
             Button("Unpair", role: .destructive) { model.unpair() }
+        } message: {
+            Text("esp-auto stops receiving this phone's screen until you pair it again.")
         }
+    }
+
+    @ViewBuilder private func hero(_ probe: SetupProbe) -> some View {
+        let ready = probe.sharing == .live && probe.boardReady && probe.assistiveTouch
+        VStack(alignment: .leading, spacing: Space.s) {
+            Lamp(state: ready ? .ok : (probe.sharing == .starting ? .working : .warn), legend: "PhoneBridge",
+                 value: ready ? "online" : "needs attention")
+            Text(ready ? "Ready" : "Not sharing").type(.display).foregroundStyle(.ink)
+            Text(ready ? "Give it tasks on the website." : "Fix the lamp below and the website sees this phone again.")
+                .type(.body).foregroundStyle(.ink2)
+            if probe.sharing == .off {
+                BroadcastButton(title: "Start screen sharing", style: .primary).padding(.top, Space.xs)
+            }
+        }
+        .padding(Space.l)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ready ? AnyShapeStyle(.brandGradient) : AnyShapeStyle(Color.surface), in: RoundedRectangle(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Color.line, lineWidth: 1))
+        .animation(Motion.base, value: ready)
+    }
+
+    @ViewBuilder private func sharingRow(_ probe: SetupProbe) -> some View {
+        switch probe.sharing {
+        case .live:
+            StatusRow(state: .ok, label: "Screen sharing", value: "Live")
+        case .starting:
+            StatusRow(state: .working, label: "Screen sharing", value: "Connecting…")
+        case .error(let e):
+            StatusRow(state: .danger, label: "Screen sharing", value: e) { BroadcastButton(title: "Fix", style: .inlineFix) }
+        case .off:
+            StatusRow(state: .off, label: "Screen sharing", value: "Off")  // the hero carries the Start button
+        }
+    }
+
+    private var divider: some View { Rectangle().fill(Color.line).frame(height: 1) }
+
+    private func detail(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).type(.small).foregroundStyle(.ink2)
+            Spacer()
+            Text(value).type(.mono).foregroundStyle(.ink).textSelection(.enabled)
+        }
+        .frame(minHeight: 32)
     }
 }
 
-/// `RPSystemBroadcastPickerView` preselecting our extension.
-struct BroadcastPicker: UIViewRepresentable {
+// MARK: - Starting the broadcast
+
+/// A Console-styled button that opens the system broadcast sheet with PhoneBridge preselected. iOS only starts a
+/// broadcast from `RPSystemBroadcastPickerView`, so this keeps one (invisible) in the hierarchy and forwards the tap to it.
+struct BroadcastButton<S: ButtonStyle>: View {
+    let title: String
+    let style: S
+    @State private var launcher = BroadcastLauncher()
+
+    var body: some View {
+        Button(title) { launcher.start() }
+            .buttonStyle(style)
+            .background(BroadcastPicker(launcher: launcher).frame(width: 1, height: 1).opacity(0.02).allowsHitTesting(false))
+    }
+}
+
+@MainActor
+final class BroadcastLauncher {
     static let extensionId = "com.scalexy.espauto.phonebridge.broadcast"
 
-    func makeUIView(context: Context) -> RPSystemBroadcastPickerView {
+    let picker: RPSystemBroadcastPickerView = {
         let v = RPSystemBroadcastPickerView(frame: CGRect(x: 0, y: 0, width: 44, height: 44))
-        v.preferredExtension = Self.extensionId
+        v.preferredExtension = BroadcastLauncher.extensionId
         v.showsMicrophoneButton = false
         return v
-    }
+    }()
 
+    func start() {
+        func button(in view: UIView) -> UIButton? {
+            if let b = view as? UIButton { return b }
+            for sub in view.subviews { if let b = button(in: sub) { return b } }
+            return nil
+        }
+        button(in: picker)?.sendActions(for: .touchUpInside)
+    }
+}
+
+/// Hosts the launcher's `RPSystemBroadcastPickerView`.
+struct BroadcastPicker: UIViewRepresentable {
+    let launcher: BroadcastLauncher
+
+    func makeUIView(context: Context) -> RPSystemBroadcastPickerView { launcher.picker }
     func updateUIView(_ v: RPSystemBroadcastPickerView, context: Context) {}
 }
 
@@ -57,22 +143,36 @@ struct BroadcastStatsRows: View {
     let stats: BroadcastStats?
 
     var body: some View {
-        if let s = stats {
-            LabeledContent("Extension", value: s.state)
-            LabeledContent("Frames served", value: "\(s.framesServed)")
-            if let at = s.lastFrameAt {
-                LabeledContent("Last frame") { Text(at, style: .relative) }
-                LabeledContent("Last encode / OCR", value: String(format: "%.0f / %.0f ms", s.lastEncodeMs, s.lastOcrMs))
+        VStack(alignment: .leading, spacing: Space.xs) {
+            if let s = stats {
+                row("Extension", s.state)
+                row("Frames served", "\(s.framesServed)")
+                if let at = s.lastFrameAt {
+                    HStack {
+                        Text("Last frame").type(.small).foregroundStyle(.ink2)
+                        Spacer()
+                        Text(at, style: .relative).type(.mono).foregroundStyle(.ink)
+                    }
+                    row("Encode / OCR", String(format: "%.0f / %.0f ms", s.lastEncodeMs, s.lastOcrMs))
+                }
+                row("Memory (peak)", String(format: "%.1f MB (%.1f MB)", s.footprintMB, s.peakFootprintMB))
+                if let avail = s.availableMB {
+                    row("Headroom", String(format: "%.1f MB", avail))
+                }
+                if let err = s.lastError {
+                    Text(err).type(.small).foregroundStyle(.danger)
+                }
+            } else {
+                Text("Not started yet").type(.small).foregroundStyle(.ink2)
             }
-            LabeledContent("Memory (peak)", value: String(format: "%.1f MB (%.1f MB)", s.footprintMB, s.peakFootprintMB))
-            if let avail = s.availableMB {
-                LabeledContent("Headroom", value: String(format: "%.1f MB", avail))
-            }
-            if let err = s.lastError {
-                Text(err).font(.caption).foregroundStyle(.red)
-            }
-        } else {
-            Text("Not started yet").foregroundStyle(.secondary)
+        }
+    }
+
+    private func row(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).type(.small).foregroundStyle(.ink2)
+            Spacer()
+            Text(value).type(.mono).foregroundStyle(.ink)
         }
     }
 }

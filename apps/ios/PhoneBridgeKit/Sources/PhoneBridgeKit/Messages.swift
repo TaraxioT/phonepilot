@@ -60,8 +60,12 @@ public struct PhoneHello: Codable, Equatable, Sendable {
     public struct Screen: Codable, Equatable, Sendable { public var w: Int, h: Int; public init(w: Int, h: Int) { self.w = w; self.h = h } }
     public struct Caps: Codable, Equatable, Sendable {
         public var ocr: Bool, a11y: Bool, findPointer: Bool, clipboard: Bool
-        public init(ocr: Bool, a11y: Bool, findPointer: Bool, clipboard: Bool) {
+        /// Android-only capabilities (tree/wait events, save to gallery, launch by name); absent means false.
+        public var events: Bool?, saveImage: Bool?, launch: Bool?
+        public init(ocr: Bool, a11y: Bool, findPointer: Bool, clipboard: Bool,
+                    events: Bool? = nil, saveImage: Bool? = nil, launch: Bool? = nil) {
             self.ocr = ocr; self.a11y = a11y; self.findPointer = findPointer; self.clipboard = clipboard
+            self.events = events; self.saveImage = saveImage; self.launch = launch
         }
     }
     public var platform: Platform

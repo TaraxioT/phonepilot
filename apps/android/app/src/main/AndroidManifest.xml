@@ -16,12 +16,17 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
-    <!-- iQOO/vivo background power screen, opened from the permissions step when it exists. -->
+    <!-- iQOO/vivo background power screen, opened from the permissions step when it exists.
+         Launcher apps: launch_req opens an app by its launcher label. -->
     <queries>
         <package android:name="com.android.settings" />
         <package android:name="com.iqoo.powersaving" />
         <intent>
             <action android:name="com.iqoo.powersaving.battery.high.power.jump" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
 
@@ -45,7 +50,17 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Pairing link. The app always asks the user to confirm the origin before saving it. -->
+            <!-- Pairing link from the website's QR, scanned with the camera app: https://<website>/pair#r=…&t=…
+                 Verified App Link (the website publishes /.well-known/assetlinks.json). The host comes from
+                 app/build.gradle.kts (websiteHost). A link from that built-in website pairs at once; a link to any
+                 other origin (including the phonebridge:// form below) asks the user to confirm it first. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="${websiteHost}" android:pathPrefix="/pair" />
+            </intent-filter>
+            <!-- Older custom-scheme pairing link: phonebridge://pair?u=<origin>&r=…&t=… -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

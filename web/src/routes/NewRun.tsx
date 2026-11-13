@@ -3,6 +3,8 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { useRigs, useStartRun } from "../api";
 import { ErrorNote } from "../components/ErrorNote";
 import { RunnerStatus } from "../components/RunnerStatus";
+import { Card } from "../components/Card";
+import { PrimaryButton } from "../components/PrimaryButton";
 import { PhaseTag } from "../components/StatusBadge";
 
 /** Prompt box that starts an agent run and goes to its timeline. With `rigId` the rig is fixed. */
@@ -16,7 +18,7 @@ export function NewRunForm({ rigId: fixedRig }: { rigId?: string }) {
   const chosen = rigs.data?.rigs.find((r) => r.id === rigId);
 
   return (
-    <form className="panel form new-run" aria-label="New run"
+    <Card as="form" className="form new-run" aria-label="New run" title={fixedRig ? "New task" : undefined}
       onSubmit={(e) => {
         e.preventDefault();
         if (!rigId || !prompt.trim()) return;
@@ -38,13 +40,13 @@ export function NewRunForm({ rigId: fixedRig }: { rigId?: string }) {
       </label>
       <RunnerStatus />
       <ErrorNote error={start.error} action="Sending the task" />
-      <div className="row">
-        <button type="submit" className="btn" disabled={start.isPending || !rigId || !prompt.trim()}>
+      <div className="actions">
+        <PrimaryButton type="submit" disabled={start.isPending || !rigId || !prompt.trim()}>
           {start.isPending ? "Starting…" : "Send task"}
-        </button>
+        </PrimaryButton>
         {chosen ? <PhaseTag status={chosen.status} /> : null}
       </div>
-    </form>
+    </Card>
   );
 }
 
@@ -54,7 +56,7 @@ export function NewRun() {
       <header className="page-head">
         <div>
           <p className="legend"><Link to="/rigs">Phones</Link> / New task</p>
-          <h1>New run</h1>
+          <h1>New task</h1>
         </div>
       </header>
       <NewRunForm />

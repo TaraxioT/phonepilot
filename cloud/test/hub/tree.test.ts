@@ -123,7 +123,7 @@ describe("getTree", () => {
     const { hub } = await rigWithPhone();
     const row = await runInDurableObject(hub, (_h: DeviceHub, state) =>
       state.storage.sql.exec<{ v: string }>("SELECT v FROM hub_state WHERE k = 'state'").one().v);
-    expect(JSON.parse(row).phone.caps).toEqual({ events: true, saveImage: true });
+    expect(JSON.parse(row).phone.caps).toEqual({ events: true, saveImage: true, launch: false });
   });
 });
 

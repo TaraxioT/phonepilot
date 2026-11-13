@@ -38,4 +38,8 @@ export class DoHubClient implements HubClient {
   async saveScreenshot(opts: { runId?: string } = {}): Promise<{ name: string }> {
     return this.hub.saveScreenshot({ runId: this.runId, ...opts });
   }
+
+  async launchApp(input: { name: string; runId?: string }): Promise<{ pkg: string; label: string }> {
+    return this.hub.launchApp({ runId: this.runId, ...input });
+  }
 }

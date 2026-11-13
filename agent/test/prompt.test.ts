@@ -53,11 +53,28 @@ describe("buildSystemPrompt", () => {
     expect(p).toContain("After every step");
   });
 
-  it("iOS: screen is the way to look; the pixel space is always the latest observation", () => {
+  it("iOS: screen is the way to look; one fixed view space from the native screen", () => {
     const p = buildSystemPrompt(agent, status);
     expect(p).toContain("Call mcp__phone__screen to look");
     expect(p).not.toContain("mcp__phone__layout");
-    expect(p).toContain("refer to the most recent observation: the last image, or the screen size the last layout stated");
+    expect(p).toContain("native screen 1206×2622 px (portrait), view 471×1024 px");
+    expect(p).toContain("One pixel space for the whole run, the view: the phone screen scaled to 471×1024 px.");
+    expect(p).toContain("Never convert or rescale");
+    expect(p).not.toMatch(/now refer to|most recent observation/);
+  });
+
+  it("Android: open_app first (direct and instant), steps for predictable sequences, state flags", () => {
+    const p = buildSystemPrompt({ ...agent, platform: "android" }, { ...status, phone: { ...status.phone, platform: "android", screen: { w: 1440, h: 3200 } } });
+    expect(p).toContain("view 461×1024 px");
+    expect(p).toContain("call open_app first, from wherever you are (on Android the phone opens it directly and instantly");
+    expect(p).toContain("mcp__phone__steps runs up to 10 actions in one call");
+    expect(p).toContain("Use single tools when the next step depends on what appears");
+    expect(p).toContain('"now checked" or "now unchecked"');
+    expect(p).toContain('"(no label)"');
+  });
+
+  it("without a known screen the view is stated with the first look", () => {
+    expect(buildSystemPrompt(agent, undefined)).toContain("view W×H px (stated with your first look)");
   });
 
   it("screenshots go through save_screenshot, and persistent settings are never changed as a workaround", () => {

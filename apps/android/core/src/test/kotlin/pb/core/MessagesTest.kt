@@ -33,6 +33,9 @@ class MessagesTest {
             "SaveImageRequest.default.json" to SaveImageRequest.serializer(),
             "SaveImageResponse.ok.json" to SaveImageResponse.serializer(),
             "SaveImageResponse.err.json" to SaveImageResponse.serializer(),
+            "LaunchRequest.default.json" to LaunchRequest.serializer(),
+            "LaunchResponse.ok.json" to LaunchResponse.serializer(),
+            "LaunchResponse.ambiguous.json" to LaunchResponse.serializer(),
         )
         for ((name, ser) in cases) {
             @Suppress("UNCHECKED_CAST")
@@ -52,7 +55,7 @@ class MessagesTest {
         fun JsonObject.plus(defaults: Map<String, JsonElement>) = JsonObject(defaults + this)
         return when (o["t"]?.jsonPrimitive?.content) {
             "frame_req" -> o.plus(mapOf("quietMs" to JsonPrimitive(0), "maxSettleMs" to JsonPrimitive(1500)))
-            "hello" -> JsonObject(o + ("caps" to o["caps"]!!.jsonObject.plus(mapOf("events" to JsonPrimitive(false), "saveImage" to JsonPrimitive(false)))))
+            "hello" -> JsonObject(o + ("caps" to o["caps"]!!.jsonObject.plus(mapOf("events" to JsonPrimitive(false), "saveImage" to JsonPrimitive(false), "launch" to JsonPrimitive(false)))))
             else -> o
         }
     }
@@ -83,8 +86,38 @@ class MessagesTest {
         val ios = Messages.json.decodeFromString(PhoneHello.serializer(), Fixtures.text("PhoneHello.ios.json"))
         assertFalse(ios.caps.events)
         assertFalse(ios.caps.saveImage)
+        assertFalse(ios.caps.launch)
         val android = Messages.json.decodeFromString(PhoneHello.serializer(), Fixtures.text("PhoneHello.android.json"))
-        assertTrue(android.caps.events && android.caps.saveImage)
+        assertTrue(android.caps.events && android.caps.saveImage && android.caps.launch)
+    }
+
+    @Test fun nodeFlagsDecodeAndStayOffTheWireWhenAbsent() {
+        val res = Messages.json.decodeFromString(TreeResponse.serializer(), Fixtures.text("TreeResponse.android.json"))
+        val (send, photo) = res.a11y
+        assertNull(send.checked); assertNull(send.selected); assertNull(send.focused); assertNull(send.disabled)
+        assertEquals(true, photo.checked); assertEquals(true, photo.selected)
+        val plain = Json.parseToJsonElement(Messages.json.encodeToString(A11yNode.serializer(), send)).jsonObject
+        for (k in listOf("checked", "selected", "focused", "disabled")) assertFalse(k, k in plain)
+        val unchecked = Json.parseToJsonElement(Messages.json.encodeToString(A11yNode.serializer(), send.copy(checked = false, disabled = true))).jsonObject
+        assertEquals(JsonPrimitive(false), unchecked["checked"])
+        assertEquals(JsonPrimitive(true), unchecked["disabled"])
+    }
+
+    @Test fun launchRequestDecodesAndValidates() {
+        assertEquals(LaunchRequest(id = "01JCF8Z5Q7H3K9M2N4P6R8T0VW", name = "WhatsApp"), Messages.decodeInbound(Fixtures.text("LaunchRequest.default.json")))
+        assertNull(Messages.decodeInbound("""{"t":"launch_req","id":"x","name":""}"""))
+        assertNull(Messages.decodeInbound("""{"t":"launch_req","id":"x","name":"${"a".repeat(101)}"}"""))
+        assertNull(Messages.decodeInbound("""{"t":"launch_req","id":"x"}"""))
+    }
+
+    @Test fun encodesLaunchResponses() {
+        val id = "01JCF8Z5Q7H3K9M2N4P6R8T0VW"
+        assertEquals(Fixtures.json("LaunchResponse.ok.json"),
+            Json.parseToJsonElement(Messages.encode(LaunchResponse(id = id, ok = true, pkg = "com.whatsapp", label = "WhatsApp"))))
+        assertEquals(Fixtures.json("LaunchResponse.ambiguous.json"), Json.parseToJsonElement(Messages.encode(LaunchResponse(id = id, ok = false,
+            err = LaunchErrorCode.ambiguous, candidates = listOf(LaunchCandidate("WhatsApp", "com.whatsapp"), LaunchCandidate("WhatsApp Business", "com.whatsapp.w4b"))))))
+        val nine = List(9) { LaunchCandidate("A$it", "p$it") }
+        assertTrue(runCatching { Messages.encode(LaunchResponse(id = id, ok = false, err = LaunchErrorCode.ambiguous, candidates = nine)) }.isFailure)
     }
 
     @Test fun rejectsOutOfRangeTreeAndWaitRequests() {
@@ -112,7 +145,8 @@ class MessagesTest {
     @Test fun treeResponseIsFlatSnapshot() {
         val res = Messages.json.decodeFromString(TreeResponse.serializer(), Fixtures.text("TreeResponse.android.json"))
         val wait = Messages.json.decodeFromString(WaitResponse.serializer(), Fixtures.text("WaitResponse.hit.json"))
-        assertEquals(wait.tree, res.snapshot)
+        // The tree fixture carries an extra flagged node; the shared part is the same snapshot.
+        assertEquals(wait.tree, res.snapshot.copy(a11y = res.a11y.take(wait.tree.a11y.size)))
         assertEquals(res, TreeResponse.of(res.id, res.snapshot))
         val bad = res.copy(a11y = res.a11y.map { it.copy(x = 1.5) })
         assertTrue(runCatching { Messages.encode(bad) }.isFailure)

@@ -8,11 +8,12 @@ import { treeView } from "./nodes.js";
 import { renderParams } from "./renderParams.js";
 
 /**
- * Whether the phone answers tree and phone-side wait requests. Shared by every performAction call of one run or replay:
- * `tree` becomes false the first time the phone says unsupported_on_platform (iOS, or Android with the accessibility
- * service off), and later actions poll frames straight away.
+ * What the phone can do beyond frames, learnt as a run goes. Shared by every performAction call of one run or replay:
+ * `tree` becomes false the first time the phone says unsupported_on_platform to a tree or wait (iOS, or Android with the
+ * accessibility service off), and later actions poll frames straight away; `launch` becomes false the first time it says
+ * so to launchApp (no caps.launch), and later open_app calls go straight to the UI flow.
  */
-export interface TreeSupport { tree?: boolean }
+export interface TreeSupport { tree?: boolean; launch?: boolean }
 
 export interface ActionEnv {
   hub: HubClient;
@@ -34,7 +35,7 @@ export interface ActionEnv {
  * predate the action. A tree comes from a phone-side wait and has no image. `saved` is the screenshot op's file name.
  */
 export type ActionResult =
-  | { ok: true; frame?: Frame; tree?: TreeSnapshot; saved?: { name: string } }
+  | { ok: true; frame?: Frame; tree?: TreeSnapshot; saved?: { name: string }; launched?: { pkg: string; label: string } }
   | { ok: false; error: ActionError; detail: string; frame?: Frame; tree?: TreeSnapshot };
 
 /** A screen performAction looked at: a frame, or a tree from a phone-side wait. */
@@ -58,6 +59,13 @@ const DRAWER_OPEN_MS = 700;
 const KEYBOARD_OPEN_MS = 500;
 const DRAWER_TIMEOUT_MS = 3000;
 const RESULTS_TIMEOUT_MS = 3000;
+/**
+ * After a direct launch (HubClient.launchApp): trees are read until the launched package is in front, at most this long;
+ * a phone without trees just waits LAUNCH_NO_TREE_MS.
+ */
+export const LAUNCH_SETTLE_MS = 4000;
+const LAUNCH_NO_TREE_MS = 1000;
+const LAUNCH_POLL_MS = 250;
 /** Phones with UI events settle a frame or tree once no event arrived for this long (others ignore it). */
 export const QUIET_MS = 150;
 /** tap_text's phone-side wait for its label (without one, tap_text looks at a single frame, as before). */
@@ -211,6 +219,74 @@ async function launchFromDrawer(env: ActionEnv, name: string): Promise<void> {
 }
 
 /**
+ * Reads trees until `pkg` is the foreground app (or the tree does not say), at most LAUNCH_SETTLE_MS; returns the last
+ * tree. Without trees: a fixed wait and no screen. Elapsed time is max(virtual sleep total, wall clock).
+ */
+async function settleLaunch(env: ActionEnv, pkg: string): Promise<TreeSnapshot | undefined> {
+  if (!env.hub.getTree || env.support?.tree === false) {
+    await env.sleep(LAUNCH_NO_TREE_MS);
+    return undefined;
+  }
+  const start = Date.now();
+  let slept = 0;
+  for (;;) {
+    let tree: TreeSnapshot;
+    try {
+      tree = await env.hub.getTree({ quietMs: QUIET_MS, ...(env.runId !== undefined ? { runId: env.runId } : {}) });
+      if (env.support) env.support.tree = true;
+    } catch (e) {
+      if (hubErrorCode(e) !== "unsupported_on_platform") throw e;
+      if (env.support) env.support.tree = false;
+      await env.sleep(LAUNCH_NO_TREE_MS);
+      return undefined;
+    }
+    const elapsed = Math.max(slept, Date.now() - start);
+    if (tree.fg === undefined || tree.fg === pkg || elapsed >= LAUNCH_SETTLE_MS) return tree;
+    await env.sleep(LAUNCH_POLL_MS);
+    slept += LAUNCH_POLL_MS;
+  }
+}
+
+/**
+ * Asks the phone to open the app itself (HubClient.launchApp). null = use the UI flow instead: the hub has no launchApp,
+ * the phone said unsupported_on_platform (remembered in env.support), or the launch failed for a reason that says nothing
+ * about the app (internal, timeout, not_implemented). An app the phone does not have (not_found) or a name matching
+ * several apps (bad_request) is a text_not_found with the phone's answer: no UI fallback, because the drawer search
+ * matches launcher labels the same way and would only spend 10 s failing (or tap a store or web result instead).
+ */
+async function launchDirect(env: ActionEnv, name: string): Promise<{ pkg: string; label: string } | null> {
+  if (!env.hub.launchApp || env.support?.launch === false) return null;
+  try {
+    const r = await env.hub.launchApp({ name, ...(env.runId !== undefined ? { runId: env.runId } : {}) });
+    if (env.support) env.support.launch = true;
+    return r;
+  } catch (e) {
+    const code = hubErrorCode(e);
+    const said = (e instanceof Error ? e.message : String(e)).replace(/^[a-z_]+:\s*/, "");
+    if (code === "unsupported_on_platform") {
+      if (env.support) env.support.launch = false;
+      return null;
+    }
+    if (code === "not_found") throw new Fail("text_not_found", `no app "${name}" on the phone (the phone said: ${said}); check the name, or look for it in the app drawer`);
+    if (code === "bad_request") throw new Fail("text_not_found", `"${name}" matches several apps (the phone said: ${said}); call open_app again with the exact label or the package name`);
+    if (code === "internal" || code === "timeout" || code === "not_implemented") return null;
+    throw e;
+  }
+}
+
+/** Direct launch when the phone can, else Spotlight (iOS) or the app drawer (Android). */
+async function openApp(env: ActionEnv, name: string): Promise<RunOut> {
+  const launched = await launchDirect(env, name);
+  if (launched) {
+    const tree = await settleLaunch(env, launched.pkg);
+    return { launched, ...(tree ? { seen: tree } : {}) };
+  }
+  if (env.platform === "ios") await launchBySpotlight(env, name);
+  else await launchFromDrawer(env, name);
+  return undefined;
+}
+
+/**
  * Phone-side wait when the phone has one: a present-hit is final; an absent-hit is confirmed on one OCR frame (text can
  * be in pixels only) and polled for the time left if the frame disagrees; a timeout gets one OCR frame check before
  * expect_timeout. Otherwise frames are polled every EXPECT_POLL_MS.
@@ -245,7 +321,7 @@ async function saveScreenshot(env: ActionEnv): Promise<{ name: string }> {
   }
 }
 
-type RunOut = { seen?: Seen; saved?: { name: string } } | undefined;
+type RunOut = { seen?: Seen; saved?: { name: string }; launched?: { pkg: string; label: string } } | undefined;
 
 async function run(a: Action, env: ActionEnv): Promise<RunOut> {
   const last = env.lastScreen ?? env.lastFrame;
@@ -293,9 +369,7 @@ async function run(a: Action, env: ActionEnv): Promise<RunOut> {
       await launchBySpotlight(env, a.name);
       return;
     case "open_app":
-      if (env.platform === "ios") await launchBySpotlight(env, a.name);
-      else await launchFromDrawer(env, a.name);
-      return;
+      return openApp(env, a.name);
     case "expect":
       return { seen: await expectText(env, a.text, a.timeoutMs, a.absent) };
     case "wait":
@@ -326,7 +400,7 @@ export async function performAction(action: Action, env: ActionEnv): Promise<Act
   const a = renderAction(Action.parse(action), env.params ?? {});
   try {
     const out = await run(a, env);
-    return { ok: true, ...seenField(out?.seen), ...(out?.saved ? { saved: out.saved } : {}) };
+    return { ok: true, ...seenField(out?.seen), ...(out?.saved ? { saved: out.saved } : {}), ...(out?.launched ? { launched: out.launched } : {}) };
   } catch (e) {
     const f = mapHubError(e);
     return { ok: false, error: f.error, detail: f.detail, ...seenField(f.seen) };

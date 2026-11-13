@@ -1,0 +1,10 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["B2AA43A5CZ.com.scalexy.espauto.phonebridge"],
+        "components": [{ "/": "/pair*" }]
+      }
+    ]
+  }
+}

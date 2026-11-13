@@ -94,6 +94,24 @@ describe("HttpHubClient trees, waits and screenshots", () => {
     expect(new URL(requests[0]!.req.url).pathname).toBe("/internal/rigs/r/screenshot");
     expect(requests[0]!.body).toEqual({ runId: "run_01" });
   });
+
+  it("launchApp posts { name, runId } to /launch and parses { pkg, label }", async () => {
+    const { api, requests } = fakeApi(() => Response.json({ pkg: "com.whatsapp", label: "WhatsApp" }));
+    expect(await new HttpHubClient(api, "r", "run_01").launchApp({ name: "WhatsApp" })).toEqual({ pkg: "com.whatsapp", label: "WhatsApp" });
+    expect(new URL(requests[0]!.req.url).pathname).toBe("/internal/rigs/r/launch");
+    expect(requests[0]!.body).toEqual({ name: "WhatsApp", runId: "run_01" });
+  });
+
+  it("launchApp keeps not_found / bad_request from the phone, but a Worker without the route is unsupported_on_platform", async () => {
+    const err = (error: string, detail: string, status: number) => fakeApi(() => Response.json({ error, detail }, { status })).api;
+    const fail = (api: InternalApi) => new HttpHubClient(api, "r").launchApp({ name: "Signal" }).then(() => new Error("resolved"), (e: unknown) => e as Error);
+    const noApp = await fail(err("not_found", "no app called Signal on the phone", 404));
+    expect(hubErrorCode(noApp)).toBe("not_found");
+    expect(noApp.message).toContain("no app called Signal");
+    expect(hubErrorCode(await fail(err("bad_request", "several apps match Signal: A (a), B (b)", 400)))).toBe("bad_request");
+    const old = await fail(err("not_found", "POST /internal/rigs/r/launch", 404));
+    expect(hubErrorCode(old)).toBe("unsupported_on_platform");
+  });
 });
 
 describe("InternalApi agent endpoints", () => {

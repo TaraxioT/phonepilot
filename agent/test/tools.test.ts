@@ -1,6 +1,6 @@
 import { HubError, type SaveRecipeRequest, type StartAgentRun } from "@esp-auto/contracts";
 import { box, FakeHub, node, virtualSleep } from "@esp-auto/core/testing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { RunState } from "../src/tools/state.js";
 import type { CallToolResult } from "../src/tools/result.js";
@@ -9,7 +9,7 @@ import { buildPhoneTools, type ToolContext } from "../src/tools/phoneServer.js";
 const agentRun: StartAgentRun = { runId: "run_01", rigId: "rig_01", kind: "agent", prompt: "Open Settings", platform: "ios" };
 
 function setup(frames: ConstructorParameters<typeof FakeHub>[0] = [{ w: 512, h: 1024 }], input: StartAgentRun = agentRun,
-  deadlineMs?: number) {
+  deadlineMs?: number, extra: Partial<ToolContext> = {}) {
   const hub = new FakeHub(frames);
   const saved: SaveRecipeRequest[] = [];
   const state = new RunState();
@@ -17,7 +17,7 @@ function setup(frames: ConstructorParameters<typeof FakeHub>[0] = [{ w: 512, h: 
   const notes: string[] = [];
   const ctx: ToolContext = {
     input, hub, state, pointerMode: "abs_mouse", sleep: clock.sleep, notify: async (t) => void notes.push(t),
-    ...(deadlineMs ? { deadlineMs: () => deadlineMs } : {}),
+    ...(deadlineMs ? { deadlineMs: () => deadlineMs } : {}), ...extra,
     api: { saveRecipe: async (req) => (saved.push(req), { recipeId: req.recipeId ?? "rcp_1", version: req.recipeId ? 4 : 1 }) },
   };
   const tools = new Map(buildPhoneTools(ctx).map((t) => [t.name, t]));
@@ -39,20 +39,21 @@ describe("phone tools", () => {
   it("exposes exactly the agreed tool names, screen marked read-only", () => {
     const { tools } = setup();
     expect([...tools.keys()].sort()).toEqual(["finish", "layout", "long_press", "open_app", "press_key", "run_shortcut", "save_recipe",
-      "save_screenshot", "screen", "swipe", "system", "tap", "tap_text", "type_text", "wait_for"].sort());
+      "save_screenshot", "screen", "steps", "swipe", "system", "tap", "tap_text", "type_text", "wait_for"].sort());
     expect(tools.get("screen")!.annotations?.readOnlyHint).toBe(true);
     expect(tools.get("layout")!.annotations?.readOnlyHint).toBe(true);
   });
 
-  it("screen returns image + OCR text with pixel boxes", async () => {
-    const { call, hub, state } = setup([{ w: 500, h: 1000, ocr: [box("Settings", 0.1, 0.2, 0.2, 0.04)] }]);
+  it("screen returns image + OCR text with px boxes of the view (the image's own size)", async () => {
+    const { call, hub, state } = setup([{ w: 512, h: 1024, ocr: [box("Settings", 0.1, 0.2, 0.2, 0.04)] }]);
     const r = await call("screen");
     expect(r.isError).toBeFalsy();
     expect(images(r)).toEqual([{ type: "image", data: Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64"), mimeType: "image/jpeg" }]);
-    expect(text(r)).toContain("500×1000");
-    expect(text(r)).toMatch(/"Settings" x=50 y=200 w=100 h=40/);
-    expect(hub.calls[0]).toMatchObject({ kind: "frame", opts: { ocr: true, runId: "run_01" } });
-    expect(state.lastFrame?.w).toBe(500);
+    expect(text(r)).toContain("Screenshot of the 512×1024 px view.");
+    expect(text(r)).toMatch(/"Settings" x=51 y=205 w=102 h=41/);
+    expect(hub.calls[0]).toMatchObject({ kind: "frame", opts: { ocr: true, maxSide: 1024, runId: "run_01" } });
+    expect(state.lastFrame?.w).toBe(512);
+    expect(state.view).toEqual({ w: 512, h: 1024 });
   });
 
   it("tap converts pixels using last screen size", async () => {
@@ -83,22 +84,35 @@ describe("phone tools", () => {
     expect(hub.commands).toHaveLength(0);
   });
 
-  it("after a successful action returns a fresh small screenshot, and later pixels refer to it", async () => {
-    const { call, hub } = setup([{ w: 1000, h: 2000 }, { w: 384, h: 768 }]);
+  it("after a successful action returns a fresh screenshot at the view's size; the view never changes", async () => {
+    const { call, hub, state } = setup([{ w: 512, h: 1024 }, { w: 384, h: 768 }]);
     await call("screen");
-    const r = await call("tap", { x: 500, y: 1000 });
+    const r = await call("tap", { x: 256, y: 512 });
     expect(images(r)).toHaveLength(1);
-    expect(text(r)).toContain("384×768");
-    expect(hub.calls.at(-1)).toMatchObject({ kind: "frame", opts: { maxSide: 768 } });
-    await call("tap", { x: 192, y: 384 });
-    expect(hub.commands[1]).toMatchObject({ op: "tap", x: 0.5, y: 0.5 });
+    expect(hub.calls.at(-1)).toMatchObject({ kind: "frame", opts: { maxSide: 1024 } });
+    // An image of another size is described in the view, and pointer px stay in the view.
+    expect(text(r)).toContain("Screenshot 384×768 px; every coordinate here is in the 512×1024 px view");
+    expect(state.view).toEqual({ w: 512, h: 1024 });
+    await call("tap", { x: 128, y: 256 });
+    expect(hub.commands[1]).toMatchObject({ op: "tap", x: 0.25, y: 0.25 });
+  });
+
+  it("the rig's screen size fixes the view before the first look: 1440×3200 → 461×1024", async () => {
+    const { call, hub, state } = setup([{ w: 461, h: 1024 }], agentRun, undefined, { screen: { w: 1440, h: 3200 } });
+    expect(state.view).toEqual({ w: 461, h: 1024 });
+    expect(text(await call("tap", { x: 10, y: 10 }))).toContain("call screen first"); // still no blind taps
+    await call("screen");
+    const r = await call("tap", { x: 461, y: 512 });
+    expect(r.isError).toBeFalsy();
+    expect(hub.commands[0]).toMatchObject({ op: "tap", x: 1, y: 0.5 });
+    expect(text(r)).toContain("Screenshot of the 461×1024 px view.");
   });
 
   it("swipe and long_press convert both points", async () => {
-    const { call, hub } = setup([{ w: 400, h: 800 }]);
+    const { call, hub } = setup([{ w: 400, h: 1024 }]);
     await call("screen");
-    await call("swipe", { x1: 200, y1: 600, x2: 200, y2: 200, durationMs: 400 });
-    await call("long_press", { x: 100, y: 200, holdMs: 1000 });
+    await call("swipe", { x1: 200, y1: 768, x2: 200, y2: 256, durationMs: 400 });
+    await call("long_press", { x: 100, y: 256, holdMs: 1000 });
     expect(hub.commands[0]).toMatchObject({ op: "swipe", x1: 0.5, y1: 0.75, x2: 0.5, y2: 0.25, durationMs: 400 });
     expect(hub.commands[1]).toMatchObject({ op: "long_press", x: 0.25, y: 0.25, holdMs: 1000 });
   });
@@ -292,18 +306,18 @@ describe("tree-first observation", () => {
     return s;
   }
 
-  it("layout returns the full list as text, no image, and sets the pixel space to the tree's screen", async () => {
+  it("layout returns the full list as text, no image, in px of the view the tree's screen fixes", async () => {
     const { call, hub, state } = android([tree()]);
     const r = await call("layout");
     expect(r.isError).toBeFalsy();
     expect(images(r)).toHaveLength(0);
     expect(text(r)).toContain("Foreground app: com.whatsapp");
-    expect(text(r)).toContain("Pixel coordinates for tap, long_press and swipe now refer to this 1000×2000 screen.");
-    expect(text(r)).toContain('4. "Message" (EditText, clickable, editable) at 0.400,0.925 = px 400,1850');
+    expect(text(r)).toContain("Layout of the 512×1024 px view, read from the accessibility tree (no image).");
+    expect(text(r)).toContain('4. "Message" (EditText, clickable, editable) at px 205,947');
     expect(text(r)).toContain("call screen when you need to see pixels".replace("call", "Call"));
     expect(hub.calls).toEqual([{ kind: "tree", opts: { quietMs: 150, runId: "run_01" } }]);
-    expect(state.space).toEqual({ w: 1000, h: 2000, source: "tree" });
-    await call("tap", { x: 500, y: 1000 });
+    expect(state.view).toEqual({ w: 512, h: 1024 });
+    await call("tap", { x: 256, y: 512 });
     expect(hub.commands[0]).toMatchObject({ op: "tap", x: 0.5, y: 0.5 });
   });
 
@@ -315,9 +329,9 @@ describe("tree-first observation", () => {
     expect(images(r)).toHaveLength(0);
     expect(hub.calls.some((c) => c.kind === "frame")).toBe(false);
     expect(text(r)).toContain("type done.");
-    expect(text(r)).toContain("now refer to this 1000×2000 screen");
+    expect(text(r)).toContain("Layout of the 512×1024 px view");
     expect(text(r)).toContain("Layout changes since the last look (+ added, - removed, ~ changed; px centres; 4 unchanged nodes not repeated):\n"
-      + '~ "Message" → "hello" (EditText, clickable, editable) at px 400,1850');
+      + '~ "Message" → "hello" (EditText, clickable, editable) at px 205,947');
   });
 
   it("a new app, or many changes, sends the full list again", async () => {
@@ -325,7 +339,7 @@ describe("tree-first observation", () => {
     const { call } = android([tree(), { ...tree(other), fg: "com.google.android.gm" }, { ...tree(chat), fg: "com.google.android.gm" }]);
     await call("layout");
     const r = await call("system", { action: "home" });
-    expect(text(r)).toContain('Layout (accessibility tree; exact text; centre as normalised x,y = screen px):\n1. "Inbox"');
+    expect(text(r)).toContain('Layout (accessibility tree; exact text; px centres):\n1. "Inbox"');
     const r2 = await call("system", { action: "back" });
     expect(text(r2)).toContain("Layout (accessibility tree");
     expect(text(r2)).not.toContain("Layout changes");
@@ -337,21 +351,22 @@ describe("tree-first observation", () => {
     expect(text(await call("press_key", { key: "ENTER" }))).toContain("Layout unchanged since the last look (5 nodes).");
   });
 
-  it("a thin tree gets a screenshot too, and later pixels refer to the image", async () => {
-    const { call, hub, state } = android([tree([node("Play", 0.4, 0.5)])], [{ w: 500, h: 1000, ocr: [box("Play", 0.4, 0.5)] }]);
+  it("a thin tree gets a screenshot too, in the same view", async () => {
+    const { call, hub, state } = android([tree([node("Play", 0.4, 0.5)])], [{ w: 512, h: 1024, ocr: [box("Play", 0.4, 0.5)] }]);
     await call("layout");
-    const r = await call("tap", { x: 500, y: 1000 });
+    const r = await call("tap", { x: 256, y: 512 });
     expect(images(r)).toHaveLength(1);
     expect(text(r)).toContain("The layout has only 1 labelled node, so a screenshot is attached.");
-    expect(text(r)).toContain("Pixel coordinates for tap, long_press and swipe now refer to this 500×1000 image.");
-    expect(hub.calls.at(-1)).toMatchObject({ kind: "frame", opts: { maxSide: 768, quietMs: 150 } });
-    expect(state.space).toEqual({ w: 500, h: 1000, source: "image" });
+    expect(text(r)).toContain("Screenshot of the 512×1024 px view.");
+    expect(text(r)).not.toMatch(/now refer to/);
+    expect(hub.calls.at(-1)).toMatchObject({ kind: "frame", opts: { maxSide: 1024, quietMs: 150 } });
+    expect(state.view).toEqual({ w: 512, h: 1024 });
   });
 
   it("an unsettled rich tree is still text, with a note", async () => {
     const { call } = android([tree(chat, { settled: false })]);
     await call("layout");
-    const r = await call("swipe", { x1: 500, y1: 1500, x2: 500, y2: 500 });
+    const r = await call("swipe", { x1: 256, y1: 768, x2: 256, y2: 256 });
     expect(images(r)).toHaveLength(0);
     expect(text(r)).toContain("still changing");
   });
@@ -389,15 +404,15 @@ describe("tree-first observation", () => {
     expect(w.isError).toBeFalsy();
     expect(hub.calls.filter((c) => c.kind === "tree")).toHaveLength(before);
     expect(hub.calls.filter((c) => c.kind === "wait").at(-1)).toMatchObject({ req: { text: "Delivered", timeoutMs: 30000 } });
-    expect(text(w)).toContain('+ "Delivered" (TextView) at px 600,1240');
+    expect(text(w)).toContain('+ "Delivered" (TextView) at px 307,635');
   });
 
-  it("pixels outside the tree's screen are rejected with the space named", async () => {
+  it("pixels outside the view are rejected with the view named", async () => {
     const { call } = android([tree()]);
     await call("layout");
-    const r = await call("tap", { x: 1200, y: 10 });
+    const r = await call("tap", { x: 1000, y: 10 });
     expect(r.isError).toBe(true);
-    expect(text(r)).toContain("outside the last screen (from the last layout) (1000×2000 px)");
+    expect(text(r)).toContain("point (1000, 10) is outside the 512×1024 px view");
   });
 });
 
@@ -427,5 +442,135 @@ describe("save_screenshot", () => {
     const r = await call("save_screenshot");
     expect(r.isError).toBe(true);
     expect(text(r)).toContain("Do not work around it");
+  });
+});
+
+describe("open_app opens the app directly on Android", () => {
+  const androidRun: StartAgentRun = { ...agentRun, platform: "android" };
+  const chats = { w: 1440, h: 3200, fg: "com.whatsapp", a11y: [node("Chats", 0.05, 0.05), node("Search", 0.05, 0.1), node("Mom", 0.05, 0.2),
+    node("George Mathew", 0.05, 0.3)] };
+
+  it("says what opened and shows the tree it settled on, with no extra read and no keys", async () => {
+    const { call, hub } = setup([{}], androidRun);
+    hub.useLaunch([{ label: "WhatsApp", pkg: "com.whatsapp" }]).useTrees([{ ...chats, fg: "com.android.launcher3" }, chats]);
+    const r = await call("open_app", { name: "WhatsApp" });
+    expect(r.isError).toBeFalsy();
+    expect(text(r)).toContain("open_app done: opened WhatsApp (com.whatsapp).");
+    expect(text(r)).toContain("Foreground app: com.whatsapp");
+    expect(text(r)).toContain("Layout of the 461×1024 px view");
+    expect(hub.calls.map((c) => c.kind)).toEqual(["launch", "tree", "tree"]);
+    expect(hub.commands).toEqual([]);
+  });
+
+  it("an unknown app fails with the phone's answer", async () => {
+    const { call, hub } = setup([{}], androidRun);
+    hub.useLaunch([{ label: "WhatsApp", pkg: "com.whatsapp" }]).useTrees([chats]);
+    const r = await call("open_app", { name: "Signal" });
+    expect(r.isError).toBe(true);
+    expect(text(r)).toMatch(/^text_not_found: no app "Signal" on the phone/);
+  });
+});
+
+describe("steps", () => {
+  const androidRun: StartAgentRun = { ...agentRun, platform: "android" };
+  const fg = "com.whatsapp";
+  const chats = { w: 1440, h: 3200, fg, a11y: [node("Chats", 0.05, 0.05), node("Search", 0.05, 0.1, 0.4, 0.04), node("Mom", 0.05, 0.2),
+    node("Archived", 0.05, 0.4)] };
+  const results = { w: 1440, h: 3200, fg, a11y: [node("Chats", 0.05, 0.05), node("George", 0.05, 0.1, 0.4, 0.04, { editable: true }),
+    node("George Mathew", 0.05, 0.3, 0.5, 0.04), node("Archived", 0.05, 0.4)] };
+  const sendScreenshot = [{ op: "open_app", name: "WhatsApp" }, { op: "tap_text", text: "Search" }, { op: "type", text: "George" },
+    { op: "expect", text: "George Mathew" }, { op: "tap_text", text: "George Mathew" }];
+
+  function android(extra: Partial<ToolContext> = {}) {
+    const s = setup([{ w: 461, h: 1024 }], androidRun, undefined, { screen: { w: 1440, h: 3200 }, ...extra });
+    s.hub.useLaunch([{ label: "WhatsApp", pkg: fg }]).useTrees([chats, chats, results]);
+    return s;
+  }
+
+  it("runs the steps in order and answers once: a per-step line and one layout", async () => {
+    const { call, hub } = android();
+    const r = await call("steps", { steps: sendScreenshot });
+    expect(r.isError).toBeFalsy();
+    expect(text(r).split("\n")[0]).toBe("Steps: 1 ok (opened WhatsApp) · 2 ok · 3 ok · 4 ok · 5 ok");
+    expect(text(r)).toContain("Layout of the 461×1024 px view");
+    expect(images(r)).toHaveLength(0);
+    expect(hub.commands.map((c) => c.op)).toEqual(["tap", "type", "tap"]);
+    expect(hub.commands[1]).toMatchObject({ op: "type", text: "George" });
+    expect(hub.commands[2]).toMatchObject({ op: "tap", x: expect.closeTo(0.3), y: expect.closeTo(0.32) });
+    expect(hub.calls.filter((c) => c.kind === "launch")).toHaveLength(1);
+  });
+
+  it("stops at the first failure, names it, and shows the screen it failed on", async () => {
+    const { call, hub } = setup([{ w: 471, h: 1024, ocr: [box("General")] }]);
+    await call("screen");
+    const r = await call("steps", { steps: [{ op: "system", action: "home" }, { op: "tap_text", text: "Search" }, { op: "type", text: "x" },
+      { op: "key", key: "ENTER" }] });
+    expect(r.isError).toBe(true);
+    expect(text(r).split("\n")[0]).toBe('Steps: 1 ok · 2 failed: text_not_found "Search" · 3–4 not run');
+    expect(text(r)).toContain('text_not_found: "Search" (occurrence 1) not on screen');
+    expect(images(r)).toHaveLength(1);
+    expect(hub.commands.map((c) => c.op)).toEqual(["key"]); // home only
+  });
+
+  it("pointer steps take px of the view; a point outside it runs nothing", async () => {
+    const { call, hub } = setup([{ w: 512, h: 1024 }]);
+    await call("screen");
+    const ok = await call("steps", { steps: [{ op: "tap", x: 256, y: 512 }, { op: "swipe", x1: 256, y1: 768, x2: 256, y2: 256 },
+      { op: "long_press", x: 128, y: 256, holdMs: 900 }, { op: "wait", ms: 300 }] });
+    expect(ok.isError).toBeFalsy();
+    expect(hub.commands).toEqual([{ op: "tap", x: 0.5, y: 0.5, holdMs: 60 },
+      { op: "swipe", x1: 0.5, y1: 0.75, x2: 0.5, y2: 0.25, durationMs: 300, steps: 20 }, { op: "long_press", x: 0.25, y: 0.25, holdMs: 900 }]);
+    const before = hub.calls.length;
+    const bad = await call("steps", { steps: [{ op: "system", action: "home" }, { op: "tap", x: 600, y: 10 }] });
+    expect(bad.isError).toBe(true);
+    expect(text(bad)).toBe("bad_request: step 2 (tap): point (600, 10) is outside the 512×1024 px view. Nothing was run.");
+    expect(hub.calls.length).toBe(before);
+  });
+
+  it("refuses more than 10 steps, and expect timeouts plus waits over 60 s", async () => {
+    const { call, hub } = setup();
+    const many = await call("steps", { steps: Array.from({ length: 11 }, () => ({ op: "key", key: "TAB" })) });
+    expect(many.isError).toBe(true);
+    expect(text(many)).toMatch(/^schema: /);
+    const slow = await call("steps", { steps: [{ op: "expect", text: "A", timeoutMs: 40000 }, { op: "wait", ms: 25000 }] });
+    expect(text(slow)).toMatch(/^bad_request: the expect timeouts and waits add up to 65 s/);
+    expect(hub.calls).toEqual([]);
+  });
+
+  it("a cancelled run starts no further step", async () => {
+    const ctl = new AbortController();
+    const { call, hub } = android({ signal: ctl.signal });
+    hub.onCommand = () => void ctl.abort();
+    const r = await call("steps", { steps: [{ op: "key", key: "TAB" }, { op: "key", key: "TAB" }, { op: "key", key: "TAB" }] });
+    expect(r.isError).toBe(true);
+    expect(text(r)).toBe("Steps: 1 ok · 2 cancelled: the run was stopped · 3 not run\ncancelled: the run was stopped; nothing more was sent.");
+    expect(hub.commands).toHaveLength(1);
+  });
+
+  it("starts no step once the deadline is near", async () => {
+    const { call, hub } = setup([{ w: 512, h: 1024 }], agentRun, 20_000);
+    hub.onCommand = () => {
+      const until = Date.now() + 6000;
+      // Pretend the bridge took 6 s: move the clock instead of waiting.
+      vi.setSystemTime(until);
+    };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const r = await call("steps", { steps: [{ op: "key", key: "TAB" }, { op: "key", key: "TAB" }] });
+      expect(text(r)).toContain("2 timeout: out of time for this steps call");
+      expect(hub.commands).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("an offline phone that never comes back ends the steps with the give-up message", async () => {
+    const { call, hub, state } = setup([{ w: 512, h: 1024 }]);
+    await call("screen");
+    hub.onCommand = () => new HubError("bridge_offline", "gone");
+    const r = await call("steps", { steps: [{ op: "key", key: "TAB" }, { op: "key", key: "TAB" }] });
+    expect(r.isError).toBe(true);
+    expect(text(r)).toMatch(/^Steps: 1 failed · 2 not run\nbridge_offline: the bridge did not reconnect/);
+    expect(state.offline?.code).toBe("bridge_offline");
   });
 });

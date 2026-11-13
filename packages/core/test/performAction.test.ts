@@ -580,3 +580,83 @@ describe("screenshot", () => {
     expect(await performAction(act({ op: "screenshot" }), setup({ hub: off, platform: "android" }).env)).toMatchObject({ ok: false, error: "phone_offline" });
   });
 });
+
+describe("open_app by direct launch (HubClient.launchApp)", () => {
+  const apps = [{ label: "WhatsApp", pkg: "com.whatsapp" }, { label: "WhatsApp Business", pkg: "com.whatsapp.w4b" },
+    { label: "Gmail", pkg: "com.google.android.gm" }, { label: "Google Mail Lite", pkg: "com.example.mail" }];
+  const androidEnv = (hub: FakeHub, support = {}) => ({ ...setup({ hub, platform: "android", pointerMode: "touch" }).env, support });
+
+  test("launches on the phone, then reads trees until the app is in front; no keys, no drawer", async () => {
+    const hub = new FakeHub().useLaunch(apps).useTrees([{ fg: "com.android.launcher3" }, { fg: "com.whatsapp", a11y: [node("Chats")] }]);
+    const support = {};
+    const r = await performAction(act({ op: "open_app", name: "whatsapp" }), androidEnv(hub, support));
+    expect(r).toMatchObject({ ok: true, launched: { pkg: "com.whatsapp", label: "WhatsApp" }, tree: { fg: "com.whatsapp" } });
+    expect(hub.commands).toEqual([]);
+    expect(hub.calls.map((c) => c.kind)).toEqual(["launch", "tree", "tree"]);
+    expect(hub.calls[0]).toEqual({ kind: "launch", name: "whatsapp", runId: "run1" });
+    expect(support).toEqual({ launch: true, tree: true });
+  });
+
+  test("gives up waiting for the foreground after LAUNCH_SETTLE_MS and returns the last tree", async () => {
+    const hub = new FakeHub().useLaunch(apps).useTrees([{ fg: "com.android.launcher3" }]);
+    const env = androidEnv(hub);
+    const r = await performAction(act({ op: "open_app", name: "Gmail" }), env);
+    expect(r).toMatchObject({ ok: true, launched: { pkg: "com.google.android.gm" }, tree: { fg: "com.android.launcher3" } });
+    expect(hub.calls.filter((c) => c.kind === "tree").length).toBeGreaterThan(2);
+  });
+
+  test("not_found → text_not_found with the phone's words, and no drawer fallback", async () => {
+    const hub = new FakeHub().useLaunch(apps).useTrees([{}]);
+    const r = await performAction(act({ op: "open_app", name: "Signal" }), androidEnv(hub));
+    expect(r).toMatchObject({ ok: false, error: "text_not_found" });
+    if (r.ok) throw new Error();
+    expect(r.detail).toBe('no app "Signal" on the phone (the phone said: no app called Signal on the phone); check the name, or look for it in the app drawer');
+    expect(hub.commands).toEqual([]);
+  });
+
+  test("ambiguous (bad_request) → text_not_found listing the candidates", async () => {
+    const hub = new FakeHub().useLaunch(apps).useTrees([{}]);
+    const r = await performAction(act({ op: "open_app", name: "WhatsApp B" }), androidEnv(hub));
+    expect(r.ok).toBe(true); // a single prefix match is not ambiguous
+    const r2 = await performAction(act({ op: "open_app", name: "mail" }), androidEnv(hub));
+    expect(r2).toMatchObject({ ok: false, error: "text_not_found" });
+    if (r2.ok) throw new Error();
+    expect(r2.detail).toContain("matches several apps");
+    expect(r2.detail).toContain("Gmail (com.google.android.gm), Google Mail Lite (com.example.mail)");
+    expect(r2.detail).toContain("exact label or the package name");
+  });
+
+  test("unsupported_on_platform → the drawer flow, and later open_app calls skip the launch", async () => {
+    const drawer = { a11y: [node("Search apps", 0.08, 0.1, 0.84, 0.04, { editable: true })] };
+    const results = { a11y: [node("WhatsApp", 0.08, 0.1, 0.84, 0.04, { editable: true }), node("WhatsApp", 0.4, 0.25, 0.2, 0.03)] };
+    const hub = new FakeHub().useLaunch(new HubError("unsupported_on_platform", "no caps.launch")).useTrees([drawer, results, drawer, results]);
+    const support = {};
+    expect(await performAction(act({ op: "open_app", name: "WhatsApp" }), androidEnv(hub, support))).toEqual({ ok: true });
+    expect(support).toMatchObject({ launch: false });
+    expect(hub.commands[0]).toEqual({ op: "consumer", usage: "HOME" });
+    await performAction(act({ op: "open_app", name: "WhatsApp" }), androidEnv(hub, support));
+    expect(hub.calls.filter((c) => c.kind === "launch")).toHaveLength(1);
+  });
+
+  test("internal or timeout → the UI flow this time, launch still tried next time", async () => {
+    const hub = new FakeHub([{ ocr: [box("Settings")] }]).useLaunch(new HubError("timeout", "no launch reply"));
+    const support = {};
+    const env = { ...setup({ hub, platform: "ios" }).env, support };
+    expect(await performAction(act({ op: "open_app", name: "Settings" }), env)).toEqual({ ok: true });
+    expect(hub.commands[0]).toEqual({ op: "key", key: " ", mods: ["GUI"] });
+    expect(support).toEqual({});
+  });
+
+  test("phone_offline keeps its code (the caller rides it out)", async () => {
+    const hub = new FakeHub().useLaunch(new HubError("phone_offline"));
+    expect(await performAction(act({ op: "open_app", name: "WhatsApp" }), androidEnv(hub))).toMatchObject({ ok: false, error: "phone_offline" });
+    expect(hub.commands).toEqual([]);
+  });
+
+  test("a phone without trees waits a moment after the launch and returns no screen", async () => {
+    const hub = new FakeHub().useLaunch(apps);
+    const { env, clock } = setup({ hub, platform: "android", pointerMode: "touch" });
+    expect(await performAction(act({ op: "open_app", name: "Gmail" }), env)).toEqual({ ok: true, launched: { pkg: "com.google.android.gm", label: "Gmail" } });
+    expect(clock.total()).toBe(1000);
+  });
+});

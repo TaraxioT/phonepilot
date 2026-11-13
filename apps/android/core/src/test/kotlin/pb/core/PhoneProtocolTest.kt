@@ -149,6 +149,59 @@ class PhoneProtocolTest {
             ScreenshotName.of(java.time.ZonedDateTime.of(2026, 11, 14, 22, 15, 0, 0, java.time.ZoneOffset.UTC).toInstant().toEpochMilli(), java.time.ZoneOffset.UTC))
     }
 
+    private class LaunchPort(val apps: List<LaunchApp>, var startOk: Boolean = true) : PhoneProtocol.Port {
+        val started = mutableListOf<String>()
+        override suspend fun frame(req: FrameRequest): FrameResult = error("unused")
+        override suspend fun setClipboard(text: String) = true
+        override suspend fun launcherApps() = apps
+        override suspend fun startApp(pkg: String): Boolean { started += pkg; return startOk }
+    }
+
+    private val apps = listOf(LaunchApp("WhatsApp", "com.whatsapp"), LaunchApp("WhatsApp Business", "com.whatsapp.w4b"), LaunchApp("Clock", "com.android.deskclock"))
+
+    @Test fun launchOpensTheMatchedApp() = runTest {
+        val port = LaunchPort(apps)
+        assertEquals(Fixtures.json("LaunchResponse.ok.json"), Json.parseToJsonElement(PhoneProtocol(port).handle(Fixtures.text("LaunchRequest.default.json"))!!))
+        assertEquals(listOf("com.whatsapp"), port.started)
+    }
+
+    @Test fun launchAmbiguousAndNotFoundStartNothing() = runTest {
+        val port = LaunchPort(apps)
+        val p = PhoneProtocol(port)
+        assertEquals(Fixtures.json("LaunchResponse.ambiguous.json"),
+            Json.parseToJsonElement(p.handle("""{"t":"launch_req","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","name":"whats"}""")!!))
+        assertEquals("not_found", obj(p.handle("""{"t":"launch_req","id":"x","name":"Telegram"}"""))["err"]!!.jsonPrimitive.content)
+        assertTrue(port.started.isEmpty())
+    }
+
+    @Test fun launchStartFailureIsInternal() = runTest {
+        val port = LaunchPort(apps, startOk = false)
+        assertEquals("internal", obj(PhoneProtocol(port).handle(Fixtures.text("LaunchRequest.default.json")))["err"]!!.jsonPrimitive.content)
+        val boom = object : PhoneProtocol.Port {
+            override suspend fun frame(req: FrameRequest): FrameResult = error("x")
+            override suspend fun setClipboard(text: String) = true
+            override suspend fun launcherApps(): List<LaunchApp> = error("pm died")
+        }
+        assertEquals("internal", obj(PhoneProtocol(boom).handle(Fixtures.text("LaunchRequest.default.json")))["err"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun launchRunsAlongsideALongWait() = runTest {
+        val tree = FakeTree(UiActivity { testScheduler.currentTime }, listOf("A"))
+        val port = object : PhoneProtocol.Port {
+            override suspend fun frame(req: FrameRequest): FrameResult = error("x")
+            override suspend fun setClipboard(text: String) = true
+            override fun tree() = tree
+            override suspend fun launcherApps() = apps
+            override suspend fun startApp(pkg: String) = true
+        }
+        val p = PhoneProtocol(port, now = { testScheduler.currentTime })
+        val wait = async { p.handle("""{"t":"wait_req","id":"w","text":"Z","timeoutMs":60000}""") }
+        advanceTimeBy(100)
+        assertEquals("launch", t(p.handle(Fixtures.text("LaunchRequest.default.json"))))
+        assertTrue(wait.isActive)
+        wait.cancel()
+    }
+
     @Test fun ignoresPongAndUnknown() = runTest {
         val p = PhoneProtocol(Fake(ok))
         assertNull(p.handle("pong"))

@@ -13,7 +13,7 @@ import { frameMeta } from "../hub/frames.js";
 import { cancelRunExecution } from "./cancel.js";
 import { hubFor } from "../hub/client.js";
 import type { Env, Handler } from "../env.js";
-import { body, conflict, json, match } from "./router.js";
+import { body, conflict, json, match, optionalBody } from "./router.js";
 import { forwardSocket } from "./ws.js";
 
 /** What starts and stops run execution (lanes A and R). Tests replace these; the Worker's module graph can't be vi.mock'ed. */
@@ -26,14 +26,34 @@ export function phonePairingUri(origin: string, rigId: string, phoneToken: strin
   return `phonebridge://pair?u=${encodeURIComponent(origin)}&r=${encodeURIComponent(rigId)}&t=${encodeURIComponent(phoneToken)}`;
 }
 
+/** https://<origin>/pair#r=<rigId>&t=<phoneToken>: an App Link / Universal Link; the token stays in the fragment. */
+export function pairingLink(origin: string, rigId: string, phoneToken: string): string {
+  return `${origin}/pair#r=${encodeURIComponent(rigId)}&t=${encodeURIComponent(phoneToken)}`;
+}
+
+/** "Phone N" with N = number of rigs + 1, bumped past any name already taken. */
+async function defaultRigName(env: Env): Promise<string> {
+  const rigs = await listRigs(env.DB);
+  const taken = new Set(rigs.map((r) => r.name));
+  let n = rigs.length + 1;
+  while (taken.has(`Phone ${n}`)) n++;
+  return `Phone ${n}`;
+}
+
+/** One-click "Add phone": both fields optional; the platform is corrected from the phone's hello (DeviceHub). */
 async function createRig(req: Request, env: Env): Promise<Response> {
-  const { name, platform } = await body(req, CreateRigRequest);
+  const input = await optionalBody(req, CreateRigRequest);
+  const name = input.name ?? (await defaultRigName(env));
+  const platform = input.platform ?? "android";
   const rigId = newId();
   const bridgeToken = newToken();
   const phoneToken = newToken();
   await insertRig(env.DB, { id: rigId, name, platform, createdAt: Date.now(),
     bridgeTokenHash: await sha256Hex(bridgeToken), phoneTokenHash: await sha256Hex(phoneToken) });
-  const res: CreateRigResponse = { rigId, bridgeToken, phoneToken, phonePairingUri: phonePairingUri(new URL(req.url).origin, rigId, phoneToken) };
+  // The origin the browser used (behind Access: the public host), so the phone reaches the same Worker that issued the token.
+  const origin = new URL(req.url).origin;
+  const res: CreateRigResponse = { rigId, bridgeToken, phoneToken, phonePairingUri: phonePairingUri(origin, rigId, phoneToken),
+    pairingLink: pairingLink(origin, rigId, phoneToken) };
   return json(res, 201);
 }
 

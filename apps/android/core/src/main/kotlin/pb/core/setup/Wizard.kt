@@ -1,83 +1,110 @@
 package pb.core.setup
 
-/** The setup wizard's steps, in order. */
-enum class Step(val title: String) {
-    WELCOME("Welcome"),
-    SERVER("Connect to your server"),
-    PERMISSIONS("Permissions"),
-    FIND_BOARD("Find your board"),
-    PAIR("Pair"),
-    WIFI("Wi-Fi"),
-    CLOUD("Connect to the cloud"),
-    SHARING("Screen sharing"),
-    TEST_TAP("Watch this"),
-    READY("Ready"),
+/**
+ * The setup checklist's rows, in order (design/system.md "Checklist"). [human] = what Android makes a person do on
+ * that row (null = the row finishes on its own).
+ */
+enum class Step(val title: String, val human: String?) {
+    SERVER("Server", "Scan the code on the website"),
+    PERMISSIONS("Permissions", "Allow, then answer Android's dialogs"),
+    BOARD("Board", "Accept Android's pairing request"),
+    WIFI("Wi-Fi", "Type the Wi-Fi password"),
+    CLOUD("Cloud", null),
+    SHARING("Screen sharing", "Accept Android's screen-sharing request"),
+    TEST_TAP("Test tap", null),
+    READY("Ready", null),
 }
 
 /** What the app knows right now. Anything it can't know yet (no Bluetooth link to the board) is false. */
 data class Facts(
-    val welcomeSeen: Boolean = false,
     val paired: Boolean = false,
-    /** Nearby devices + notifications: the wizard can't continue without them. */
+    /** Nearby devices + notifications: the checklist can't go on without them. */
     val requiredPermissions: Boolean = false,
-    /** The user pressed Continue on the permissions screen once (optional rows may stay off). */
-    val permissionsReviewed: Boolean = false,
+    /** Battery, background power and screen layout are all on (so there is nothing optional left to ask). */
+    val optionalPermissions: Boolean = false,
+    /** The one-press permission chain ran to the end once. Optional rows the user declined then don't block. */
+    val permissionsAsked: Boolean = false,
     val boardChosen: Boolean = false,
     val boardBonded: Boolean = false,
     val wifiConnected: Boolean = false,
     val cloudOnline: Boolean = false,
     val sharing: Boolean = false,
     val testTapPassed: Boolean = false,
+    val testTapSkipped: Boolean = false,
 )
 
-/** Pure state machine: which step to show. Resumable, and steps that are already done are skipped. */
+/** How a checklist row looks: ticked, the one being worked on, or still to come. */
+enum class RowState { DONE, CURRENT, PENDING }
+
+/**
+ * Pure state machine for the self-advancing checklist. There is no Continue: the current row is always the first one
+ * that isn't done, so the list ticks itself as facts change, resumes where it left off, and skips rows that are
+ * already done.
+ */
 object Wizard {
     val steps = Step.entries
 
-    /** Steps that move on by themselves as soon as they're done; the rest wait for the user's Continue. */
-    private val AUTO = setOf(Step.SERVER, Step.FIND_BOARD, Step.PAIR, Step.WIFI, Step.CLOUD, Step.SHARING, Step.TEST_TAP)
-
     fun isDone(step: Step, f: Facts): Boolean = when (step) {
-        Step.WELCOME -> f.welcomeSeen
         Step.SERVER -> f.paired
-        Step.PERMISSIONS -> f.permissionsReviewed && f.requiredPermissions
-        Step.FIND_BOARD -> f.boardChosen || f.boardBonded
-        Step.PAIR -> f.boardBonded
+        Step.PERMISSIONS -> f.requiredPermissions && (f.permissionsAsked || f.optionalPermissions)
+        Step.BOARD -> f.boardBonded
         Step.WIFI -> f.boardBonded && f.wifiConnected
         Step.CLOUD -> f.boardBonded && f.wifiConnected && f.cloudOnline
         Step.SHARING -> f.sharing
-        Step.TEST_TAP -> f.testTapPassed
+        Step.TEST_TAP -> f.testTapPassed || f.testTapSkipped
         Step.READY -> false
     }
 
-    /** Where to (re)start: the first step that isn't done. */
-    fun resume(f: Facts): Step = steps.first { !isDone(it, f) }
+    /** The row being worked on: the first that isn't done (READY once everything is). */
+    fun current(f: Facts): Step = steps.first { !isDone(it, f) }
 
-    /** After `from`, the next step that isn't done (READY at the end). Earlier steps that came undone come first. */
-    fun next(from: Step, f: Facts): Step {
-        val undoneEarlier = steps.takeWhile { it != from }.firstOrNull { !isDone(it, f) }
-        if (undoneEarlier != null) return undoneEarlier
-        return steps.drop(from.ordinal + 1).first { !isDone(it, f) }
+    fun state(step: Step, f: Facts): RowState {
+        val cur = current(f)
+        return when {
+            step == cur -> RowState.CURRENT
+            isDone(step, f) -> RowState.DONE
+            // A later row can be done already (sharing still on from last time); it stays ticked.
+            else -> RowState.PENDING
+        }
     }
 
-    /** Called whenever facts change while `current` is on screen. */
-    fun auto(current: Step, f: Facts): Step = if (current in AUTO && isDone(current, f)) next(current, f) else current
+    /** Whether the row finishes without the user touching the phone. */
+    fun automatic(step: Step): Boolean = step.human == null
 
-    /** Whether Continue is enabled on a manual step. */
-    fun canContinue(step: Step, f: Facts): Boolean = when (step) {
-        Step.WELCOME -> true
-        Step.PERMISSIONS -> f.requiredPermissions
-        else -> isDone(step, f)
+    /** 0..1: done rows out of the rows before READY. */
+    fun progress(f: Facts): Float {
+        val rows = steps.filter { it != Step.READY }
+        return rows.count { isDone(it, f) }.toFloat() / rows.size
     }
-
-    /** The step to go back to, or null on the first step. */
-    fun back(from: Step): Step? = steps.getOrNull(from.ordinal - 1)
-
-    /** 0..1 for the progress bar. */
-    fun progress(step: Step): Float = step.ordinal.toFloat() / (steps.size - 1)
 }
 
-/** The "Watch this" step: did the board's tap land on the target? Coordinates normalized to the screen. */
+/**
+ * The board row: after scanning for [settleMs], exactly one board found is picked by itself; several make the user
+ * choose. A board this phone is already bonded with is picked at once (no dialog will follow).
+ */
+object BoardPick {
+    const val SETTLE_MS = 4_000L
+
+    sealed interface Decision<out T> {
+        /** Keep scanning. */
+        data object Wait : Decision<Nothing>
+        data class Pick<T>(val board: T) : Decision<T>
+        /** Show the list. */
+        data object Choose : Decision<Nothing>
+    }
+
+    fun <T> decide(found: List<T>, bonded: (T) -> Boolean, scannedMs: Long, settleMs: Long = SETTLE_MS): Decision<T> {
+        val already = found.filter(bonded)
+        return when {
+            already.size == 1 -> Decision.Pick(already.single())
+            found.size > 1 -> if (scannedMs >= settleMs) Decision.Choose else Decision.Wait
+            found.size == 1 && scannedMs >= settleMs -> Decision.Pick(found.single())
+            else -> Decision.Wait
+        }
+    }
+}
+
+/** The "Test tap" row: did the board's tap land on the target? Coordinates normalized to the screen. */
 object TapCheck {
     data class Target(val cx: Double, val cy: Double, val radius: Double)
 

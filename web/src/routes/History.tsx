@@ -1,6 +1,9 @@
 import { Link } from "react-router";
 import { useRigs, useRuns } from "../api";
 import { ErrorNote } from "../components/ErrorNote";
+import { Lamp } from "../components/Lamp";
+import { STATUS_LAMP } from "../components/LiveRun";
+import { SecondaryButton } from "../components/SecondaryButton";
 import { formatAgo, formatDuration } from "../format";
 import { useRunTitle } from "../live";
 import type { AskState } from "./Home";
@@ -33,8 +36,8 @@ export function History() {
             <article className="history-item" aria-label={titleOf(run)} data-status={run.status}>
               <Link to={`/runs/${encodeURIComponent(run.id)}`} className="history-link">
                 <span className="history-title">{titleOf(run)}</span>
-                <span className="history-meta small">
-                  <span className="live-status" data-status={run.status}>{STATUS_LABEL[run.status]}</span>
+                <span className="history-meta">
+                  <Lamp state={STATUS_LAMP[run.status]}>{STATUS_LABEL[run.status]}</Lamp>
                   <span>{rigName(run.rigId)}</span>
                   <span>{formatAgo(run.startedAt)}</span>
                   {run.endedAt ? <span>{formatDuration(run.endedAt - run.startedAt)}</span> : null}
@@ -43,10 +46,10 @@ export function History() {
                 {run.summary ? <span className="history-answer">{run.summary}</span> : null}
               </Link>
               {run.prompt ? (
-                <Link className="btn-quiet btn-small history-again" aria-label={`Ask again: ${run.prompt}`}
+                <SecondaryButton compact className="history-again" aria-label={`Ask again: ${run.prompt}`}
                   to="/" state={{ rig: run.rigId, task: run.prompt } satisfies AskState}>
                   Ask again
-                </Link>
+                </SecondaryButton>
               ) : null}
             </article>
           </li>

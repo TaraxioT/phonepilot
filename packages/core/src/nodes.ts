@@ -16,13 +16,19 @@ export function onScreen(n: { x: number; y: number; w: number; h: number }): boo
   return cx >= 0 && cx <= 1 && cy >= 0 && cy <= 1;
 }
 
-/** Nodes worth showing: labelled, or an input field; on screen and not zero-sized; duplicates (same label and centre) once. */
+/** An unlabelled node that still matters: clickable and checkable or selected (a gallery tile, a photo picker cell). */
+const stateful = (n: A11yNode) => n.clickable && (n.checked !== undefined || n.selected === true);
+
+/**
+ * Nodes worth showing: labelled, an input field, or a clickable checkable/selected node (gallery tiles often have no
+ * label); on screen and not zero-sized; duplicates (same label and centre) once.
+ */
 export function usefulNodes(nodes: A11yNode[]): A11yNode[] {
   const seen = new Set<string>();
   const out: A11yNode[] = [];
   for (const n of nodes) {
     const label = nodeLabel(n);
-    if (!label && !n.editable) continue;
+    if (!label && !n.editable && !stateful(n)) continue;
     if (!onScreen(n)) continue;
     const key = `${label}|${(n.x + n.w / 2).toFixed(3)}|${(n.y + n.h / 2).toFixed(3)}`;
     if (seen.has(key)) continue;

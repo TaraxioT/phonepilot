@@ -3,45 +3,63 @@ import { describe, expect, it } from "vitest";
 import { frameUrl } from "../src/api";
 import { RigStatus } from "@esp-auto/contracts";
 import { FIXTURE_FRAME_KEY } from "../src/mocks/db";
-import { pushToRig } from "../src/mocks/handlers";
+import { connectMockPhone, pushToRig } from "../src/mocks/handlers";
 import { mock, renderApp } from "./util";
 
 describe("rigs", () => {
-  it("lists rigs with online badges", async () => {
+  it("lists rigs with online lamps", async () => {
     mock();
     renderApp("/rigs");
     const android = await screen.findByRole("article", { name: "iQOO 11" });
-    expect(within(android).getByText("Bridge")).toHaveAttribute("data-state", "online");
-    expect(within(android).getByText("Phone")).toHaveAttribute("data-state", "online");
+    expect(within(android).getByText("Board")).toHaveAttribute("data-state", "ok");
+    expect(within(android).getByText("Phone")).toHaveAttribute("data-state", "ok");
     const ios = screen.getByRole("article", { name: "iPhone 16 Pro" });
-    expect(within(ios).getByText("Bridge")).toHaveAttribute("data-state", "offline");
-    expect(within(ios).getByText("Paused")).toBeInTheDocument();
+    expect(within(ios).getByText("Board")).toHaveAttribute("data-state", "off");
+    expect(within(ios).getByText("Paused")).toHaveAttribute("data-state", "warn");
   });
 
-  it("add rig shows tokens and a QR of phonePairingUri exactly once", async () => {
-    const { calls } = mock();
+  it("Add phone is one click: POST {}, a QR of pairingLink, and the lamp flips when the phone connects", async () => {
+    const { calls, db } = mock();
     const { user } = renderApp("/rigs");
     await screen.findByRole("article", { name: "iQOO 11" });
     await user.click(screen.getByRole("button", { name: "Add phone" }));
-    await user.type(screen.getByLabelText("Name"), "Pixel test");
-    await user.click(screen.getByLabelText("Android"));
-    await user.click(screen.getByRole("button", { name: "Create rig" }));
 
-    const reveal = await screen.findByRole("region", { name: "New rig tokens" });
+    const card = await screen.findByRole("region", { name: "Add phone" });
     const created = calls.find((c) => c.method === "POST" && c.path === "/api/rigs");
-    expect(created?.body).toEqual({ name: "Pixel test", platform: "android" });
-    const bridgeToken = within(reveal).getByLabelText("Bridge token").textContent!;
-    expect(bridgeToken).toMatch(/^bt_/);
-    const qr = within(reveal).getByRole("img", { name: "Phone pairing QR code" });
-    const uri = within(reveal).getByLabelText("Phone pairing link").textContent!;
-    expect(uri).toMatch(/^phonebridge:\/\/pair\?/);
-    await waitFor(() => expect(qr).toHaveAttribute("data-value", uri));
+    expect(created?.body).toEqual({});
+    expect(within(card).getByRole("heading", { name: "Scan with your phone's camera" })).toBeInTheDocument();
+    const link = within(card).getByLabelText("Pairing link").textContent!;
+    expect(link).toMatch(/^http:\/\/localhost(:\d+)?\/pair#r=rig_\d{4}&t=pt_/);
+    const qr = within(card).getByRole("img", { name: "Pairing QR code" });
+    await waitFor(() => expect(qr).toHaveAttribute("data-value", link));
+    const lamp = within(card).getByRole("status", { name: "Phone connection" });
+    expect(lamp).toHaveAttribute("data-state", "working");
+    expect(within(card).queryByRole("link", { name: "Open this phone" })).not.toBeInTheDocument();
 
-    await user.click(within(reveal).getByRole("button", { name: "I saved these" }));
-    expect(screen.queryByRole("region", { name: "New rig tokens" })).not.toBeInTheDocument();
+    // The phone scans the code and the app says hello.
+    const rigId = new URLSearchParams(link.split("#")[1]).get("r")!;
+    connectMockPhone(db, rigId);
+    await waitFor(() => expect(lamp).toHaveAttribute("data-state", "ok"));
+    expect(lamp).toHaveTextContent("Phone connected");
+    expect(within(card).getByRole("link", { name: "Open this phone" })).toHaveAttribute("href", `/rigs/${rigId}`);
+    expect(await screen.findByRole("article", { name: "Phone 3" })).toBeInTheDocument();
+  });
+
+  it("tokens for a manual setup sit behind a disclosure, and are gone after Done", async () => {
+    mock();
+    const { user } = renderApp("/rigs");
+    await screen.findByRole("article", { name: "iQOO 11" });
+    await user.click(screen.getByRole("button", { name: "Add phone" }));
+    const card = await screen.findByRole("region", { name: "Add phone" });
+    await user.click(within(card).getByText("Show board/bridge token"));
+    const bridgeToken = within(card).getByLabelText("Bridge token").textContent!;
+    expect(bridgeToken).toMatch(/^bt_/);
+    expect(within(card).getByLabelText("App link").textContent).toMatch(/^phonebridge:\/\/pair\?/);
+
+    await user.click(within(card).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("region", { name: "Add phone" })).not.toBeInTheDocument();
     expect(screen.queryByText(bridgeToken)).not.toBeInTheDocument();
-    expect(await screen.findByRole("article", { name: "Pixel test" })).toBeInTheDocument();
-    expect(screen.queryByText(/^bt_/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add phone" })).toBeInTheDocument();
   });
 
   it("Stop button posts /stop and shows paused", async () => {
@@ -81,9 +99,9 @@ describe("rigs", () => {
     await screen.findByRole("heading", { name: "iQOO 11" });
     await screen.findByText("Live");
     const phone = () => within(screen.getByRole("region", { name: "Status" })).getByText("Phone");
-    expect(phone()).toHaveAttribute("data-state", "online");
+    expect(phone()).toHaveAttribute("data-state", "ok");
     const s = db.rigs[0]!.status;
     pushToRig("rig_01", { t: "status", status: RigStatus.parse({ ...s, phone: { online: false, lastSeen: s.phone.lastSeen } }) });
-    await waitFor(() => expect(phone()).toHaveAttribute("data-state", "offline"));
+    await waitFor(() => expect(phone()).toHaveAttribute("data-state", "off"));
   });
 });

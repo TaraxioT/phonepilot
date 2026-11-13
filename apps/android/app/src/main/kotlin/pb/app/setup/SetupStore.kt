@@ -2,13 +2,14 @@ package pb.app.setup
 
 import android.content.Context
 
-/** Wizard progress and the chosen board. Plain prefs: nothing secret lives here. */
+/** Checklist progress and the chosen board. Plain prefs: nothing secret lives here. */
 class SetupStore(context: Context) {
     private val p = context.getSharedPreferences("setup", Context.MODE_PRIVATE)
 
-    var welcomeSeen by flag("welcome_seen")
-    var permissionsReviewed by flag("permissions_reviewed")
+    /** The one-press permission chain ran to the end once (same key as the old "reviewed" flag, so setups resume). */
+    var permissionsAsked by flag("permissions_reviewed")
     var testTapPassed by flag("test_tap_passed")
+    var testTapSkipped by flag("test_tap_skipped")
     var setupComplete by flag("setup_complete")
     var backgroundPowerOpened by flag("bg_power_opened")
     /** Debug builds only: use the simulated board and server. */

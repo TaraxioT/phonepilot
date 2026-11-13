@@ -2,13 +2,13 @@ import { spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { join } from "node:path";
 import {
-  CmdEnvelope, ClipboardSet, DeviceAck, FrameRequest, FrameResponse, MAX_JPEG_BYTES, PhoneAck, BridgeHello, PhoneHello, SaveImageRequest, SaveImageResponse,
-  TreeError, TreeRequest, TreeResponse, WaitRequest, WaitResponse,
+  CmdEnvelope, ClipboardSet, DeviceAck, FrameRequest, FrameResponse, LaunchRequest, LaunchResponse, MAX_JPEG_BYTES, PhoneAck, BridgeHello, PhoneHello,
+  SaveImageRequest, SaveImageResponse, TreeError, TreeRequest, TreeResponse, WaitRequest, WaitResponse,
 } from "@esp-auto/contracts";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import { startFakeBridge } from "../src/fakeBridge.js";
-import { startFakePhone } from "../src/fakePhone.js";
+import { matchLaunch, startFakePhone } from "../src/fakePhone.js";
 
 const FRAMES = join(import.meta.dirname, "..", "frames", "ios-home");
 const ULID_A = "01JCF8Z5Q7H3K9M2N4P6R8T0VW";
@@ -228,10 +228,35 @@ describe("fake phone with events (Android accessibility service)", () => {
     expect(p.saved).toEqual(["Screenshot_sim_1.jpg"]);
   });
 
+  test("launch_req opens an app by label or package; later trees report it in front", async () => {
+    const { c, p, hello } = await phone("android", true);
+    expect(hello.caps.launch).toBe(true);
+    c.ws.send(JSON.stringify(TreeRequest.parse({ t: "tree_req", id: "t0", quietMs: 0 })));
+    expect(TreeResponse.parse(await c.next()).fg).toBe("com.android.launcher3");
+    c.ws.send(JSON.stringify(LaunchRequest.parse({ t: "launch_req", id: "l1", name: "whatsapp" })));
+    expect(LaunchResponse.parse(await c.next())).toEqual({ t: "launch", id: "l1", ok: true, pkg: "com.whatsapp", label: "WhatsApp" });
+    c.ws.send(JSON.stringify(TreeRequest.parse({ t: "tree_req", id: "t1", quietMs: 0 })));
+    expect(TreeResponse.parse(await c.next()).fg).toBe("com.whatsapp");
+    c.ws.send(JSON.stringify(LaunchRequest.parse({ t: "launch_req", id: "l2", name: "com.android.settings" })));
+    expect(LaunchResponse.parse(await c.next())).toMatchObject({ ok: true, pkg: "com.android.settings" });
+    c.ws.send(JSON.stringify(LaunchRequest.parse({ t: "launch_req", id: "l3", name: "Signal" })));
+    expect(LaunchResponse.parse(await c.next())).toEqual({ t: "launch", id: "l3", ok: false, err: "not_found" });
+    expect(p.launched).toEqual(["com.whatsapp", "com.android.settings"]);
+  });
+
+  test("launch matching: exact before prefix before contains; a tie is ambiguous with candidates", () => {
+    const apps = [{ label: "Mail", pkg: "a.mail" }, { label: "Mail Pro", pkg: "b.mail" }, { label: "Gmail", pkg: "c.gm" }, { label: "Hotmail", pkg: "d.hm" }];
+    expect(matchLaunch(apps, "mail")).toEqual({ app: apps[0] });
+    expect(matchLaunch(apps, "mail p")).toEqual({ app: apps[1] });
+    expect(matchLaunch(apps, "ail")).toEqual({ err: "ambiguous", candidates: apps });
+    expect(matchLaunch(apps, "C.GM")).toEqual({ app: apps[2] });
+    expect(matchLaunch(apps, "Signal")).toEqual({ err: "not_found" });
+  });
+
   test("without events (default, and always on iOS): no caps, tree and wait requests get tree_err no_tree", async () => {
     for (const [platform, events] of [["android", false], ["ios", true]] as const) {
       const { c, hello } = await phone(platform, events);
-      expect(hello.caps).toMatchObject({ events: false, saveImage: false, a11y: false });
+      expect(hello.caps).toMatchObject({ events: false, saveImage: false, a11y: false, launch: false });
       c.ws.send(JSON.stringify(WaitRequest.parse({ t: "wait_req", id: "w1", text: "x" })));
       expect(TreeError.parse(await c.next())).toEqual({ t: "tree_err", id: "w1", err: "no_tree" });
     }

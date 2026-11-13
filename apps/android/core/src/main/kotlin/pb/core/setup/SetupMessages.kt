@@ -116,6 +116,23 @@ object WifiList {
     fun tidy(list: List<WifiNetwork>): List<WifiNetwork> =
         list.filter { it.ssid.isNotBlank() }.sortedByDescending { it.rssi }.distinctBy { it.ssid }
 
+    /**
+     * The network to offer first: the one this phone is on, if the board can see it, else the strongest. Only the
+     * password is then asked for. [phoneSsid] is what Android reports, quotes and `<unknown ssid>` included.
+     */
+    fun preselect(list: List<WifiNetwork>, phoneSsid: String?): WifiNetwork? {
+        val tidy = tidy(list)
+        val mine = phoneSsid(phoneSsid)
+        return tidy.firstOrNull { it.ssid == mine } ?: tidy.firstOrNull()
+    }
+
+    /** Android's WifiInfo.ssid → a plain name, or null when it's hidden from the app ("<unknown ssid>", blank). */
+    fun phoneSsid(raw: String?): String? {
+        val s = raw?.trim() ?: return null
+        if (s.isEmpty() || s == "<unknown ssid>" || s == "0x") return null
+        return if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) s.substring(1, s.length - 1).ifEmpty { null } else s
+    }
+
     /** 0–4 signal bars. */
     fun bars(rssi: Int): Int = when {
         rssi >= -55 -> 4

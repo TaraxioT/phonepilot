@@ -60,7 +60,27 @@ export type FakeCall =
   | { kind: "clipboard"; text: string }
   | { kind: "tree"; opts: Partial<TreeOptions> & { runId?: string } }
   | { kind: "wait"; req: WaitTextInput }
-  | { kind: "screenshot"; runId?: string };
+  | { kind: "screenshot"; runId?: string }
+  | { kind: "launch"; name: string; runId?: string };
+
+/** An app the fake phone can open: its launcher label and package. */
+export interface FakeApp { label: string; pkg: string }
+
+/**
+ * The phone's launch match (contracts LaunchRequest): the package name, else the label case-insensitively — exact, then
+ * prefix, then contains. Several equally good label matches are ambiguous.
+ */
+export function matchApp(apps: FakeApp[], name: string): { app: FakeApp } | { err: "not_found" } | { err: "ambiguous"; candidates: FakeApp[] } {
+  const q = normalizeText(name);
+  const byPkg = apps.find((a) => a.pkg.toLowerCase() === name.trim().toLowerCase());
+  if (byPkg) return { app: byPkg };
+  for (const test of [(l: string) => l === q, (l: string) => l.startsWith(q), (l: string) => l.includes(q)]) {
+    const hits = apps.filter((a) => test(normalizeText(a.label)));
+    if (hits.length === 1) return { app: hits[0]! };
+    if (hits.length > 1) return { err: "ambiguous", candidates: hits };
+  }
+  return { err: "not_found" };
+}
 
 type TreeEntry = TreeSpec | TreeSnapshot | Error;
 const isSnapshot = (e: TreeSpec | TreeSnapshot): e is TreeSnapshot => "ts" in e;
@@ -70,8 +90,8 @@ const isSnapshot = (e: TreeSpec | TreeSnapshot): e is TreeSnapshot => "ts" in e;
  * An entry may be an Error to reject with (e.g. new HubError("phone_offline")).
  *
  * By default the fake is a phone without UI events (iOS, or Android with the accessibility service off): getTree,
- * waitText and saveScreenshot are absent, exactly as before. useTrees() adds getTree/waitText (an Android phone with
- * events); useScreenshots() adds saveScreenshot.
+ * waitText, saveScreenshot and launchApp are absent, exactly as before. useTrees() adds getTree/waitText (an Android phone
+ * with events); useScreenshots() adds saveScreenshot; useLaunch() adds launchApp.
  */
 export class FakeHub implements HubClient {
   readonly calls: FakeCall[] = [];
@@ -114,6 +134,7 @@ export class FakeHub implements HubClient {
   getTree?: (opts: Partial<TreeOptions> & { runId?: string }) => Promise<TreeSnapshot>;
   waitText?: (req: WaitTextInput) => Promise<WaitTextResult>;
   saveScreenshot?: (opts?: { runId?: string }) => Promise<{ name: string }>;
+  launchApp?: (input: { name: string; runId?: string }) => Promise<{ pkg: string; label: string }>;
   /** Tree script, as `frames`: getTree takes the next entry and the last one repeats. */
   trees: TreeEntry[] = [];
   private treeIdx = 0;
@@ -155,6 +176,22 @@ export class FakeHub implements HubClient {
       this.calls.push({ kind: "screenshot", ...(opts?.runId !== undefined ? { runId: opts.runId } : {}) });
       if (result instanceof Error) throw result;
       return { name: result };
+    };
+    return this;
+  }
+
+  /**
+   * Adds launchApp. With a list of apps it answers like the phone and the DeviceHub: the matched app, not_found, or
+   * bad_request listing the candidates as "Label (pkg)". An Error rejects every launch with it.
+   */
+  useLaunch(apps: FakeApp[] | Error = [{ label: "WhatsApp", pkg: "com.whatsapp" }]): this {
+    this.launchApp = async ({ name, runId }) => {
+      this.calls.push({ kind: "launch", name, ...(runId !== undefined ? { runId } : {}) });
+      if (apps instanceof Error) throw apps;
+      const m = matchApp(apps, name);
+      if ("app" in m) return { pkg: m.app.pkg, label: m.app.label };
+      if (m.err === "not_found") throw new HubError("not_found", `no app called ${name} on the phone`);
+      throw new HubError("bad_request", `several apps match ${name}: ${m.candidates.map((c) => `${c.label} (${c.pkg})`).join(", ")}`);
     };
     return this;
   }

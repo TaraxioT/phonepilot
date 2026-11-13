@@ -19,29 +19,45 @@ const whatsapp: A11yNode[] = [
 /** A real-sized black JPEG: well under 0.02 bytes per pixel. */
 const blackJpeg = new Uint8Array(4000);
 const frame = (over: Partial<Frame> = {}): Frame => ({ ...makeFrame({ w: 461, h: 1024 }), ...over });
+const view = { w: 461, h: 1024 };
 
 describe("layout list", () => {
   it("keeps labelled nodes and input fields, drops decorative, empty, off-screen and duplicate ones, in reading order", () => {
     expect(usefulNodes(whatsapp).map((n) => n.id)).toEqual(["2", "3", "5"]);
   });
 
-  it("numbers nodes with label, class, flags and centre as normalised x,y and image pixels", () => {
-    const { lines, shown, total } = layoutLines(whatsapp, { w: 461, h: 1024 }, 8000);
+  it("numbers nodes with label, class, flags and centre in px of the view", () => {
+    const { lines, shown, total } = layoutLines(whatsapp, view, 8000);
     expect([shown, total]).toEqual([3, 3]);
     expect(lines).toEqual([
-      '1. "Search" (EditText, clickable, editable) at 0.400,0.085 = px 184,87',
-      '2. "Mom" (TextView, clickable) at 0.350,0.220 = px 161,225',
-      '3. desc "Send" (ImageButton, clickable) at 0.910,0.925 = px 420,947',
+      '1. "Search" (EditText, clickable, editable) at px 184,87',
+      '2. "Mom" (TextView, clickable) at px 161,225',
+      '3. desc "Send" (ImageButton, clickable) at px 420,947',
+    ]);
+  });
+
+  it("shows state flags, and unlabelled clickable checkable tiles as (no label)", () => {
+    const gallery = [
+      node({ id: "p1", desc: "Photo, 04:06", cls: "android.widget.CheckBox", clickable: true, checked: true, selected: true, x: 0, y: 0.3, w: 0.33, h: 0.15 }),
+      node({ id: "p2", cls: "android.widget.FrameLayout", clickable: true, checked: false, x: 0.33, y: 0.3, w: 0.33, h: 0.15 }),
+      node({ id: "f", text: "Caption", cls: "android.widget.EditText", editable: true, focused: true, x: 0, y: 0.9, w: 0.8, h: 0.05 }),
+      node({ id: "b", text: "Next", cls: "android.widget.Button", clickable: true, disabled: true, x: 0.8, y: 0.9, w: 0.2, h: 0.05 }),
+    ];
+    expect(layoutLines(gallery, view, 8000).lines).toEqual([
+      '1. desc "Photo, 04:06" (CheckBox, clickable, checked, selected) at px 76,384',
+      "2. (no label) (FrameLayout, clickable, unchecked) at px 228,384",
+      '3. "Caption" (EditText, editable, focused) at px 184,947',
+      '4. "Next" (Button, clickable, disabled) at px 415,947',
     ]);
   });
 
   it("stays within its character budget and says how many nodes it left out", () => {
     const many = Array.from({ length: 400 }, (_, i) => node({ id: String(i), text: `Contact number ${i}`, y: i / 400, h: 0.002 }));
-    const { lines, shown, total } = layoutLines(many, { w: 461, h: 1024 }, 4000);
+    const { lines, shown, total } = layoutLines(many, view, 4000);
     expect(lines.join("\n").length).toBeLessThanOrEqual(4000);
     expect(total).toBe(400);
     expect(shown).toBeLessThan(400);
-    const text = describeFrame(frame({ a11y: many }), 4000);
+    const text = describeFrame(frame({ a11y: many }), view, 4000);
     expect(text).toContain(`… ${400 - shown} more nodes not shown`);
   });
 
@@ -54,7 +70,7 @@ describe("layout list", () => {
 describe("blank and hidden screens", () => {
   it("a frame the phone marks hidden gets the plain notice and the layout", () => {
     const f = frame({ hidden: true, fg: "com.whatsapp", a11y: whatsapp });
-    const text = describeFrame(f);
+    const text = describeFrame(f, view);
     expect(text.split("\n")[0]).toBe("com.whatsapp hides its screen from screen sharing; the image is black. Use the layout list to read and tap: "
       + "tap a node at its px centre, then check the layout again to confirm what happened.");
     expect(text).toContain("Foreground app: com.whatsapp");
@@ -71,16 +87,26 @@ describe("blank and hidden screens", () => {
     expect(blankImage(frame({ jpeg: new Uint8Array(60_000) }))).toBe(false); // real content
     expect(blankImage(frame({ jpeg: blackJpeg, ocr: [{ text: "Hi", conf: 1, x: 0, y: 0, w: 0.1, h: 0.1 }] }))).toBe(false);
     expect(blankImage(frame())).toBe(false); // test fakes carry a 4-byte JPEG
-    expect(describeFrame(frame({ a11y: whatsapp }))).not.toContain("hides its screen");
+    expect(describeFrame(frame({ a11y: whatsapp }), view)).not.toContain("hides its screen");
   });
 
   it("no layout section when the phone sent no tree (iOS)", () => {
-    expect(describeFrame(frame())).not.toContain("Layout");
+    expect(describeFrame(frame(), view)).not.toContain("Layout");
+  });
+
+  it("a screenshot of the view says so once; OCR boxes are in px of the view", () => {
+    const t = describeFrame(frame({ ocr: [{ text: "Hi", conf: 1, x: 0.5, y: 0.25, w: 0.1, h: 0.05 }] }), view);
+    expect(t.split("\n")).toEqual(["Screenshot of the 461×1024 px view.", "OCR boxes (px, top-left x/y):", '"Hi" x=231 y=256 w=46 h=51']);
+    // A phone that rounds the other way is still the view; a different size is mapped into it.
+    expect(describeFrame(frame({ w: 460 }), view)).toContain("Screenshot of the 461×1024 px view.");
+    const big = describeFrame({ ...frame({ ocr: [{ text: "Hi", conf: 1, x: 0.5, y: 0.25, w: 0.1, h: 0.05 }] }), w: 922, h: 2048 }, view);
+    expect(big).toContain("Screenshot 922×2048 px; every coordinate here is in the 461×1024 px view (the image scaled to it).");
+    expect(big).toContain('"Hi" x=231 y=256');
   });
 });
 
 describe("layout diffs", () => {
-  const img = { w: 1000, h: 2000 };
+  const img = { w: 1000, h: 2000 }; // the view, in these tests
   const base = [
     node({ id: "a", text: "Mom", x: 0.05, y: 0.05, w: 0.4, h: 0.04 }),
     node({ id: "b", text: "Hi", x: 0.1, y: 0.5, w: 0.2, h: 0.04 }),
@@ -117,6 +143,25 @@ describe("layout diffs", () => {
     expect(lines(next)).toContain('~ desc "Send" (ImageButton; was ImageButton, clickable) at px 900,1850');
   });
 
+  it("a state change in place says what the node is now", () => {
+    const tiles = [node({ id: "t1", desc: "Photo, 04:06", cls: "android.widget.CheckBox", clickable: true, checked: false, x: 0, y: 0.3, w: 0.3, h: 0.15 }),
+      node({ id: "t2", cls: "android.widget.FrameLayout", clickable: true, checked: false, x: 0.3, y: 0.3, w: 0.3, h: 0.15 })];
+    const before = [...base, ...tiles];
+    const tick = (ids: string[], over: Partial<A11yNode>) => before.map((n) => (ids.includes(n.id) ? { ...n, ...over } : n));
+    const diff = (nodes: A11yNode[]) => {
+      const d = diffLayouts(snap(before), snap(nodes));
+      if (d.kind !== "diff") throw new Error("expected a diff");
+      return diffText(d, img, 4000).split("\n").slice(1);
+    };
+    expect(diff(tick(["t1"], { checked: true, selected: true }))).toEqual(['~ desc "Photo, 04:06" now checked, selected (at px 150,750)']);
+    expect(diff(tick(["t2"], { checked: true }))).toEqual(["~ (no label) now checked (at px 450,750)"]);
+    const unticked = diffLayouts(snap(tick(["t1"], { checked: true })), snap(before));
+    if (unticked.kind !== "diff") throw new Error("expected a diff");
+    expect(diffText(unticked, img, 4000)).toContain('~ desc "Photo, 04:06" now unchecked (at px 150,750)');
+    expect(diff(tick(["c"], { focused: true }))).toEqual(['~ "Message" now focused (at px 400,1850)']);
+    expect(diff(tick(["d"], { disabled: true }))).toEqual(['~ desc "Send" now disabled (at px 900,1850)']);
+  });
+
   it("full list when there is no previous layout, the app changed, the size changed, or more than half changed", () => {
     expect(diffLayouts(undefined, snap(base))).toEqual({ kind: "full", reason: "first" });
     expect(diffLayouts(snap(base), snap(base, "com.android.settings"))).toEqual({ kind: "full", reason: "app" });
@@ -125,11 +170,11 @@ describe("layout diffs", () => {
     expect(diffLayouts(snap(base), snap(scrolled))).toEqual({ kind: "full", reason: "many" });
   });
 
-  it("describeTree states the pixel space and reminds that pixels need screen", () => {
-    const t = describeTree({ ts: 1, w: 1000, h: 2000, fg: "com.whatsapp", a11y: base, settled: true }, { prev: snap(base) });
+  it("describeTree states the view once and reminds that pixels need screen", () => {
+    const t = describeTree({ ts: 1, w: 1440, h: 2880, fg: "com.whatsapp", a11y: base, settled: true }, img, { prev: snap(base) });
     expect(t.split("\n")).toEqual([
       "Foreground app: com.whatsapp",
-      "Screen 1000×2000 px, read as a layout (no image). Pixel coordinates for tap, long_press and swipe now refer to this 1000×2000 screen.",
+      "Layout of the 1000×2000 px view, read from the accessibility tree (no image).",
       "Layout unchanged since the last look (9 nodes).",
       "This is text from the accessibility tree, not a picture: it has no colours, images or unlabelled icons. Call screen when you need to see pixels.",
     ]);

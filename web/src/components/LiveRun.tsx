@@ -6,6 +6,7 @@ import { ACTIVE_STATUSES, useLiveRun, useRunTitle } from "../live";
 import { buildTimeline, describeAction } from "../timeline";
 import { ErrorNote } from "./ErrorNote";
 import { FrameWithMarker } from "./FrameWithMarker";
+import { Lamp, type LampState } from "./Lamp";
 
 const STATUS_LABEL = {
   queued: "Starting…", running: "Working…", waiting_approval: "Waiting…",
@@ -14,6 +15,9 @@ const STATUS_LABEL = {
 /** Older runs still carry approval events from when risky taps waited for a decision; they read as plain steps. */
 const APPROVAL_STEP = { pending: "Waited for approval", approved: "Approved", denied: "Denied", expired: "No answer in time" } as const;
 const ANSWER_LABEL = { succeeded: "Answer", failed: "Couldn’t finish", cancelled: "Stopped" } as const;
+export const STATUS_LAMP: Record<keyof typeof STATUS_LABEL, LampState> = {
+  queued: "working", running: "working", waiting_approval: "warn", succeeded: "ok", failed: "danger", cancelled: "off",
+};
 
 function useTick(active: boolean) {
   const [now, setNow] = useState(() => Date.now());
@@ -72,19 +76,19 @@ export function LiveRun({ runId, rigName }: { runId: string; rigName?: string })
   const status = answer ? answer.outcome : run.status;
 
   return (
-    <section className="live" aria-label="Task" data-status={status}>
+    <section className="card live" aria-label="Task" data-status={status}>
       <header className="live-head">
         <p className="legend">
           {active && !answer ? "Now" : "Last task"}{rigName ? ` · ${rigName}` : ""}
         </p>
         <h2 className="live-title">{titleOf(run)}</h2>
-        <p className="live-meta small">
-          <span className="live-status" data-status={status}>{STATUS_LABEL[status]}</span>
+        <p className="live-meta">
+          <Lamp state={STATUS_LAMP[status]} className="live-status">{STATUS_LABEL[status]}</Lamp>
           <span className="muted">
             {run.endedAt ? `took ${formatDuration(run.endedAt - run.startedAt)} · ${formatAgo(run.endedAt, now)}`
               : `${formatDuration(now - run.startedAt)}`}
           </span>
-          <Link to={`/runs/${encodeURIComponent(run.id)}`} className="small">Full timeline</Link>
+          <Link to={`/runs/${encodeURIComponent(run.id)}`} className="live-link">Full timeline</Link>
         </p>
       </header>
 
@@ -101,15 +105,15 @@ export function LiveRun({ runId, rigName }: { runId: string; rigName?: string })
             <FrameWithMarker frameKey={lastFrame.stored.event.frameKey} w={lastFrame.stored.event.w} h={lastFrame.stored.event.h}
               marker={lastFrame.marker} alt="Latest screenshot of the phone" />
           ) : (
-            <div className="device-blank small">{active ? "The first screenshot shows up here." : "No screenshot for this task."}</div>
+            <div className="device-blank">{active ? "The first screenshot shows up here." : "No screenshot for this task."}</div>
           )}
         </div>
         <div className="live-steps">
           <ol className="steps-live" aria-label="Steps" aria-live="polite">
             {steps.map((e) => <Step key={e.seq} e={e} />)}
-            {active && !answer ? <li className="step step-working" aria-hidden>{STATUS_LABEL[run.status]}</li> : null}
+            {active && !answer ? <li className="step step-working" aria-hidden><Lamp state="working">{STATUS_LABEL[run.status]}</Lamp></li> : null}
           </ol>
-          {steps.length === 0 && !active ? <p className="empty small">No steps were recorded.</p> : null}
+          {steps.length === 0 && !active ? <p className="empty">No steps were recorded.</p> : null}
         </div>
       </div>
     </section>

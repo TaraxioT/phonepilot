@@ -1,6 +1,6 @@
 ---
 name: ios-basics
-description: How to drive an iPhone through the phone tools - looking with screen, Spotlight and Shortcuts, the AssistiveTouch pointer, the on-screen keyboard, going back without a back button, and screenshots.
+description: How to drive an iPhone through the phone tools - looking with screen, the fixed view space, Spotlight and Shortcuts, batching with steps, the AssistiveTouch pointer, the on-screen keyboard, going back without a back button, and screenshots.
 ---
 
 # Driving iOS
@@ -9,10 +9,13 @@ description: How to drive an iPhone through the phone tools - looking with scree
 - `run_shortcut` runs a Shortcut by name through Spotlight (Cmd+Space, type the name, Enter). If the user names a Shortcut, or the task is one a Shortcut covers, use it.
 - `open_app` opens an app the same way. It is faster and more reliable than finding an icon on the home screen.
 - `system` with `home` goes to the home screen (Cmd+H). `search` opens Spotlight. `app_switcher` shows recent apps.
+- `steps` runs up to 10 actions in order and returns one screenshot at the end; it stops at the first failure and
+  says which step failed. Batch predictable sequences (`open_app`, `tap_text` a known label, `type`, `expect` the next
+  screen); use single tools when the next step depends on what appears.
 
 ## The pointer
 - iOS sees the bridge as a mouse through AssistiveTouch. A tap moves the pointer and clicks; you may see a grey round pointer on screenshots. Ignore it.
-- Taps land well on buttons and list rows. Very small targets (under about 30 px on a 1024 px screenshot) can miss; prefer `tap_text` on their label, or tap the centre of the row.
+- Taps land well on buttons and list rows. Very small targets (under about 30 px of the view) can miss; prefer `tap_text` on their label, or tap the centre of the row.
 - Swipes scroll lists: swipe up (end y smaller than start y) to see content further down. In relative mouse mode swipes are unsupported and return `unsupported_on_platform`; scroll with the keyboard instead (Page Down / arrow keys) or tap visible items.
 - Long press opens context menus and app icon menus.
 
@@ -26,9 +29,11 @@ description: How to drive an iPhone through the phone tools - looking with scree
 - To leave an app, use `system` `home`.
 
 ## Looking
-- `screen` is how you look on iOS: a screenshot with OCR boxes. Each action also returns a small screenshot. `layout`
+- `screen` is how you look on iOS: a screenshot with OCR boxes. Each action also returns a screenshot. `layout`
   (the accessibility tree) is Android only and fails with `unsupported_on_platform` here.
-- Pixel coordinates always refer to the latest image; each one states its size.
+- One pixel space for the whole run, the view: the screen scaled so its longest side is 1024 (a 1206×2622 iPhone is a
+  471×1024 view). Every screenshot is exactly that size, OCR boxes use it, and `tap`, `long_press`, `swipe` and `steps`
+  take it.
 
 ## Screenshots
 - `save_screenshot` is not available on iOS yet. If the user has a Shortcut that uses the "Take Screenshot" action, run

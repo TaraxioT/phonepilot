@@ -27,6 +27,20 @@ interface Schema<T> {
 export async function body<T>(req: Request, schema: Schema<T>): Promise<T> {
   let raw: unknown;
   try { raw = await req.json(); } catch { throw new HubError("bad_request", "body is not JSON"); }
+  return validate(raw, schema);
+}
+
+/** Like body(), but an empty body counts as {} (POST /api/rigs with no fields). */
+export async function optionalBody<T>(req: Request, schema: Schema<T>): Promise<T> {
+  const text = await req.text();
+  let raw: unknown = {};
+  if (text.trim()) {
+    try { raw = JSON.parse(text); } catch { throw new HubError("bad_request", "body is not JSON"); }
+  }
+  return validate(raw, schema);
+}
+
+function validate<T>(raw: unknown, schema: Schema<T>): T {
   const parsed = schema.safeParse(raw);
   if (!parsed.success) throw new HubError("bad_request", parsed.error.issues.map((i) => `${i.path.map(String).join(".")}: ${i.message}`).join("; "));
   return parsed.data;

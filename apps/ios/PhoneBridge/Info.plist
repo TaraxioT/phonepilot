@@ -31,6 +31,8 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>PhoneBridge checks that your esp-auto board is connected, so setup can tick that step by itself. It never connects to the board itself.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the pairing QR code shown in the esp-auto web app.</string>
 	<key>UILaunchScreen</key>

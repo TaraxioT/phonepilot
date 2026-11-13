@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { approvalGate, findOnFrame, findText, normToPx, pxToNorm, renderParams } from "../src/index.js";
+import { approvalGate, findOnFrame, findText, normToPx, pxToNorm, renderParams, usefulNodes, viewSize } from "../src/index.js";
 import { box, makeFrame, node } from "../src/testing.js";
 
 describe("findText", () => {
@@ -137,6 +137,23 @@ describe("coords", () => {
     expect(pxToNorm({ x: 256, y: 512 }, { w: 512, h: 1024 })).toEqual({ x: 0.5, y: 0.5 });
     expect(pxToNorm({ x: -5, y: 2000 }, { w: 512, h: 1024 })).toEqual({ x: 0, y: 1 });
     expect(normToPx({ x: 0.5, y: 0.25 }, { w: 1080, h: 2340 })).toEqual({ x: 540, y: 585 });
+  });
+
+  test("viewSize scales the longest side to 1024, whatever it is measured in", () => {
+    expect(viewSize({ w: 1440, h: 3200 })).toEqual({ w: 461, h: 1024 });
+    expect(viewSize({ w: 461, h: 1024 })).toEqual({ w: 461, h: 1024 });
+    expect(viewSize({ w: 1206, h: 2622 })).toEqual({ w: 471, h: 1024 });
+    expect(viewSize({ w: 3200, h: 1440 })).toEqual({ w: 1024, h: 461 });
+  });
+});
+
+describe("usefulNodes", () => {
+  test("keeps unlabelled clickable checkable or selected nodes (gallery tiles), not other unlabelled ones", () => {
+    const tile = node(undefined, 0.1, 0.3, 0.3, 0.15, { cls: "android.widget.FrameLayout", clickable: true, checked: false });
+    const picked = node(undefined, 0.5, 0.3, 0.3, 0.15, { cls: "android.widget.FrameLayout", clickable: true, selected: true });
+    const plain = node(undefined, 0.1, 0.6, 0.3, 0.15, { clickable: true });
+    const box = node(undefined, 0.5, 0.6, 0.05, 0.05, { cls: "android.widget.CheckBox", checked: true });
+    expect(usefulNodes([tile, picked, plain, box])).toEqual([tile, picked]);
   });
 });
 

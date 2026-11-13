@@ -60,6 +60,12 @@ class TreeService : AccessibilityService() {
         override val clickable get() = n.isClickable
         override val editable get() = n.isEditable
         override val visible get() = n.isVisibleToUser
+        override val checkable get() = n.isCheckable
+        @Suppress("DEPRECATION") // getChecked() (tri-state) is API 36+; isChecked still answers on every version
+        override val checked get() = n.isChecked
+        override val selected get() = n.isSelected
+        override val focused get() = n.isFocused // input focus, not accessibility focus
+        override val enabled get() = n.isEnabled
         override val children: List<TreeNode>
             get() = (0 until n.childCount).mapNotNull { n.getChild(it) }.map(::Node)
     }

@@ -92,6 +92,19 @@ describe("home: the task page", () => {
     expect(within(line.closest("li")!).queryByRole("button")).not.toBeInTheDocument();
   });
 
+  it("with no phones yet, the task page leads straight to Add phone", async () => {
+    const db = createMockDb();
+    db.rigs = [];
+    db.runs = [];
+    const { posts } = mock(db);
+    const { user } = renderApp("/");
+    expect(await screen.findByRole("heading", { name: "Add your first phone" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add phone" }));
+    const card = await screen.findByRole("region", { name: "Add phone" });
+    expect(posts("/api/rigs")).toHaveLength(1);
+    expect(within(card).getByRole("img", { name: "Pairing QR code" })).toBeInTheDocument();
+  });
+
   it("an old /approvals link lands on the task page", async () => {
     mock(idleDb());
     renderApp("/approvals");
@@ -130,7 +143,9 @@ describe("home: agent runner", () => {
   it("shows the runner online with its host", async () => {
     mock(idleDb());
     renderApp("/");
-    expect(await screen.findByText("Agent runner: online on Mac")).toHaveAttribute("data-state", "online");
+    const runner = await screen.findByLabelText("Agent runner");
+    expect(within(runner).getByText("Agent runner")).toHaveAttribute("data-state", "ok");
+    expect(runner).toHaveTextContent("Online on Mac");
   });
 
   it("explains an offline runner, and shows the clear error when a start is refused", async () => {
@@ -139,7 +154,9 @@ describe("home: agent runner", () => {
     mock(db);
     const { user } = renderApp("/");
     const note = await screen.findByLabelText("Agent runner");
-    expect(note).toHaveTextContent("Agent runner: offline. Start it on your Mac to run the agent. Recipe replays still work.");
+    expect(within(note).getByText("Agent runner")).toHaveAttribute("data-state", "warn");
+    expect(note).toHaveTextContent("Offline");
+    expect(note).toHaveTextContent("Start it on your Mac to run the agent. Routine replays still work.");
 
     await user.type(screen.getByLabelText("What should your phone do?"), "Set an alarm for 7:00");
     await user.click(screen.getByRole("button", { name: "Send" }));

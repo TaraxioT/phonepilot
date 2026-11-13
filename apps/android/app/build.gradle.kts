@@ -4,6 +4,10 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// The website this app belongs to: the App Link host (manifest) and the built-in trusted pairing origin (BuildConfig).
+// Change it here only.
+val websiteHost = "esp-auto.mathew.workers.dev"
+
 android {
     namespace = "pb.app"
     compileSdk = 36
@@ -15,6 +19,8 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("String", "WEBSITE_HOST", "\"$websiteHost\"")
+        manifestPlaceholders["websiteHost"] = websiteHost
     }
 
     buildTypes {
@@ -42,6 +48,7 @@ dependencies {
     implementation(libs.mlkit.text)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
+    implementation(libs.compose.google.fonts)
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
     implementation(libs.compose.icons)

@@ -103,11 +103,20 @@ export function createHandlers(db: MockDb = createMockDb(), opts: HandlerOptions
       const b = await body(request, CreateRigRequest);
       if (b instanceof Response) return b;
       const rigId = nextId(db, "rig");
-      db.rigs.push({ id: rigId, name: b.name, platform: b.platform, createdAt: db.now(), status: newRigStatus(rigId, b.platform, false) });
+      // One-click Add phone sends {}: the hub names it "Phone N" and assumes Android until the phone says hello.
+      const platform = b.platform ?? "android";
+      const name = b.name ?? `Phone ${db.rigs.length + 1}`;
+      db.rigs.push({ id: rigId, name, platform, createdAt: db.now(), status: newRigStatus(rigId, platform, false) });
       const phoneToken = `pt_${crypto.randomUUID().replaceAll("-", "")}`;
+      // Dev only: the "phone" scans the code a few seconds later, then its board joins.
+      if (opts.live) {
+        setTimeout(() => connectMockPhone(db, rigId), 9_000);
+        setTimeout(() => connectMockBoard(db, rigId), 14_000);
+      }
       return json(CreateRigResponse, {
         rigId, bridgeToken: `bt_${crypto.randomUUID().replaceAll("-", "")}`, phoneToken,
         phonePairingUri: `phonebridge://pair?u=${encodeURIComponent(location.origin)}&r=${rigId}&t=${phoneToken}`,
+        pairingLink: `${location.origin}/pair#r=${encodeURIComponent(rigId)}&t=${phoneToken}`,
       });
     }),
     http.post("/api/rigs/:rigId/snapshot", ({ params }) => {
@@ -235,6 +244,24 @@ export function createHandlers(db: MockDb = createMockDb(), opts: HandlerOptions
     http.post("/api/recipes/:id/webhook-token", ({ params }) =>
       summary(String(params.id)) ? json(WebhookTokenResponse, { token: `wh_${crypto.randomUUID().replaceAll("-", "")}` }) : fail("not_found", "recipe")),
   ];
+}
+
+/** The phone app connects (hello): the rig's phone goes online and every open socket hears it. */
+export function connectMockPhone(db: MockDb, rigId: string) {
+  const r = db.rigs.find((x) => x.id === rigId);
+  if (!r) return;
+  const on = newRigStatus(rigId, r.platform, true);
+  r.status = RigStatus.parse({ ...r.status, phone: on.phone });
+  pushToRig(rigId, statusMsg(r.status));
+}
+
+/** The board joins Wi-Fi and pairs over Bluetooth. */
+export function connectMockBoard(db: MockDb, rigId: string) {
+  const r = db.rigs.find((x) => x.id === rigId);
+  if (!r) return;
+  const on = newRigStatus(rigId, r.platform, true);
+  r.status = RigStatus.parse({ ...r.status, bridge: on.bridge });
+  pushToRig(rigId, statusMsg(r.status));
 }
 
 /** A short scripted agent run for local development, pushed over the rig socket. Alarm and Do Not Disturb tasks

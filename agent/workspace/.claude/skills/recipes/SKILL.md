@@ -14,7 +14,8 @@ A recipe replays later with no model in the loop, so it must not depend on your 
 - `{"op":"expect","text":"Delivered","timeoutMs":8000}` waits for text; `"absent":true` waits for it to disappear
 - `{"op":"wait","ms":500}` only when nothing visible changes
 - `{"op":"screenshot"}` saves the current screen to the phone's gallery (Android only; fails with `unsupported_on_platform` on iOS). Follow it with the steps that attach the newest gallery image where it is needed.
-- `tap`, `long_press` and `swipe` take NORMALIZED coordinates 0..1 (x across, y down), not pixels. Avoid them unless no label exists.
+- `tap`, `long_press` and `swipe` take NORMALIZED coordinates 0..1 (x across, y down), not pixels: divide px of the view by the view's width or height (x 230 in a 461×1024 view is 0.5). Avoid them unless no label exists.
+- Recipe steps are the same actions you batch with the `steps` tool, but always with normalized coordinates and with `expect` after every screen change.
 
 ## Rules
 1. Start from a known state: `system` `home`, then `open_app` or `run_shortcut`.

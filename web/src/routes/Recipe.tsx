@@ -5,7 +5,11 @@ import { usePromote, useRecipe, useRigs, useRunRecipe, useSaveRecipe, useWebhook
 import { ErrorNote } from "../components/ErrorNote";
 import { draftText, RecipeEditor, StepList } from "../components/RecipeEditor";
 import { type Param, ParamField, paramList } from "../components/ParamField";
+import { Card } from "../components/Card";
+import { CopyButton } from "../components/CopyButton";
+import { PrimaryButton } from "../components/PrimaryButton";
 import { ScheduleForm } from "../components/ScheduleForm";
+import { SecondaryButton } from "../components/SecondaryButton";
 import { formatAgo } from "../format";
 
 const STATUS_LABEL = { draft: "Draft", active: "Active", retired: "Retired" } as const;
@@ -23,14 +27,14 @@ export function NewRecipe() {
     <section className="stack">
       <header className="page-head">
         <div>
-          <p className="legend"><Link to="/recipes">Routines</Link> / New</p>
+          <p className="legend crumbs"><Link to="/recipes">Routines</Link> / New</p>
           <h1>New routine</h1>
         </div>
       </header>
-      <section className="panel">
+      <Card>
         <RecipeEditor initial={draftText(TEMPLATE)} saveLabel="Save routine" pending={save.isPending} error={save.error}
           onSave={(d) => save.mutate(d, { onSuccess: (r) => navigate(`/recipes/${encodeURIComponent(r.recipeId)}`) })} />
-      </section>
+      </Card>
     </section>
   );
 }
@@ -58,12 +62,12 @@ export function Recipe() {
     <section className="stack recipe-page">
       <header className="page-head">
         <div>
-          <p className="legend"><Link to="/recipes">Routines</Link> / {recipe.platform === "ios" ? "iOS" : "Android"}</p>
+          <p className="legend crumbs"><Link to="/recipes">Routines</Link> / {recipe.platform === "ios" ? "iOS" : "Android"}</p>
           <h1>{recipe.name}</h1>
         </div>
-        <div className="row">
-          <button type="button" className="btn" onClick={() => setRunning(true)} disabled={running}>Run…</button>
-          <button type="button" className="btn-quiet" onClick={() => setEditing(true)} disabled={editing}>Edit</button>
+        <div className="actions">
+          <PrimaryButton onClick={() => setRunning(true)} disabled={running}>Run…</PrimaryButton>
+          <SecondaryButton onClick={() => setEditing(true)} disabled={editing}>Edit</SecondaryButton>
         </div>
       </header>
 
@@ -72,17 +76,15 @@ export function Recipe() {
       ) : null}
 
       {editing ? (
-        <section className="panel">
-          <h2 className="panel-title">New draft from v{shown.version}</h2>
+        <Card title={`New draft from v${shown.version}`}>
           <RecipeEditor initial={draftText(toDraft(shown))} saveLabel="Save as new draft" pending={save.isPending} error={save.error}
             onCancel={() => setEditing(false)}
             onSave={(d) => save.mutate(d, { onSuccess: (r) => { setEditing(false); setSelected(r.version); } })} />
-        </section>
+        </Card>
       ) : null}
 
       <div className="recipe-layout">
-        <section className="panel">
-          <h2 className="panel-title">Versions</h2>
+        <Card title="Versions">
           <ErrorNote error={promote.error} action="Promoting" />
           <ul className="versions" aria-label="Versions">
             {sorted.map((v) => (
@@ -94,25 +96,24 @@ export function Recipe() {
                 {v.createdBy === "agent" ? <span className="agent-tag">Proposed by agent</span> : null}
                 <span className="small muted">{formatAgo(v.createdAt)}</span>
                 {v.status !== "active" ? (
-                  <button type="button" className="btn-quiet btn-small version-promote" disabled={promote.isPending}
+                  <SecondaryButton compact className="version-promote" disabled={promote.isPending}
                     onClick={() => promote.mutate(v.version)} aria-label={`Promote v${v.version}`}>
                     Promote
-                  </button>
+                  </SecondaryButton>
                 ) : null}
               </li>
             ))}
           </ul>
-        </section>
+        </Card>
 
-        <section className="panel" aria-label={`Steps of v${shown.version}`}>
-          <h2 className="panel-title">Steps · v{shown.version}</h2>
+        <Card aria-label={`Steps of v${shown.version}`} title={`Steps · v${shown.version}`}>
           {Object.keys(shown.recipe.params).length ? (
-            <p className="small muted">Parameters: {Object.entries(shown.recipe.params).map(([k, p]) => (
+            <p className="muted">Parameters: {Object.entries(shown.recipe.params).map(([k, p]) => (
               <span key={k}><code>{k}</code>{p.secret ? <span className="secret-tag">secret</span> : null}{p.description ? ` (${p.description})` : ""} </span>
             ))}</p>
           ) : null}
           <StepList steps={shown.recipe.steps} />
-        </section>
+        </Card>
       </div>
 
       <div className="recipe-layout">
@@ -130,15 +131,14 @@ function RunDialog(props: { recipeId: string; name: string; version: number | nu
   const [values, setValues] = useState<Record<string, string>>({});
   const complete = !!rigId && props.version !== null && props.params.every((p) => values[p.name]?.trim());
   return (
-    <section className="panel dialog" role="dialog" aria-label={`Run ${props.name}`}>
+    <Card className="dialog" role="dialog" aria-label={`Run ${props.name}`} title={`Run ${props.name}`}>
       <form className="form" onSubmit={(e) => {
         e.preventDefault();
         if (!complete) return;
         run.mutate({ rigId, params: Object.fromEntries(props.params.map((p) => [p.name, values[p.name]!.trim()])) },
           { onSuccess: ({ runId }) => navigate(`/runs/${encodeURIComponent(runId)}`) });
       }}>
-        <h2 className="panel-title">Run {props.name}</h2>
-        {props.version === null ? <p className="warn-text">No version is active. Promote one first.</p> : null}
+        {props.version === null ? <p className="note" data-tone="warn">No version is active. Promote one first.</p> : null}
         <label className="field">
           <span className="legend">Phone</span>
           <select value={rigId} onChange={(e) => setRigId(e.target.value)} required>
@@ -150,12 +150,12 @@ function RunDialog(props: { recipeId: string; name: string; version: number | nu
           <ParamField key={p.name} param={p} value={values[p.name] ?? ""} onChange={(v) => setValues({ ...values, [p.name]: v })} required />
         ))}
         <ErrorNote error={run.error} action="Starting the routine" />
-        <div className="row">
-          <button type="submit" className="btn" disabled={!complete || run.isPending}>Run v{props.version ?? "?"}</button>
-          <button type="button" className="btn-quiet" onClick={props.onClose}>Cancel</button>
+        <div className="actions">
+          <PrimaryButton type="submit" disabled={!complete || run.isPending}>Run v{props.version ?? "?"}</PrimaryButton>
+          <SecondaryButton onClick={props.onClose}>Cancel</SecondaryButton>
         </div>
       </form>
-    </section>
+    </Card>
   );
 }
 
@@ -164,26 +164,26 @@ function WebhookPanel({ recipeId, params }: { recipeId: string; params: Param[] 
   const origin = typeof location === "undefined" ? "" : location.origin;
   const body = JSON.stringify({ params: Object.fromEntries(params.map((p) => [p.name, "…"])) });
   return (
-    <section className="panel stack" aria-label="Webhook">
-      <h2 className="panel-title">Webhook</h2>
+    <Card className="stack" aria-label="Webhook" title="Webhook">
       {create.data ? (
         <section className="reveal stack" role="region" aria-label="Webhook token">
-          <p className="warn-text">Shown once. Only its hash is stored.</p>
-          <div className="secret">
+          <p className="note" data-tone="warn">Shown once. Only its hash is stored.</p>
+          <div className="secret-line">
             <code aria-label="Token" className="secret-value">{create.data.token}</code>
+            <CopyButton value={create.data.token} label="Copy token" />
           </div>
-          <pre className="code small">{`curl -X POST ${origin}/hooks/recipes/${recipeId}/run \\\n  -H "Authorization: Bearer ${create.data.token}" \\\n  -H "content-type: application/json" \\\n  -d '${body}'`}</pre>
-          <button type="button" className="btn" onClick={() => create.reset()}>I saved it</button>
+          <pre className="code">{`curl -X POST ${origin}/hooks/recipes/${recipeId}/run \\\n  -H "Authorization: Bearer ${create.data.token}" \\\n  -H "content-type: application/json" \\\n  -d '${body}'`}</pre>
+          <SecondaryButton onClick={() => create.reset()}>I saved it</SecondaryButton>
         </section>
       ) : (
         <>
-          <p className="small muted">Start this routine from another service with a POST. Creating a token replaces any earlier one.</p>
+          <p className="muted">Start this routine from another service with a POST. Creating a token replaces any earlier one.</p>
           <ErrorNote error={create.error} action="Creating the token" />
-          <div className="row">
-            <button type="button" className="btn-quiet" onClick={() => create.mutate()} disabled={create.isPending}>Create webhook token</button>
+          <div className="actions">
+            <SecondaryButton onClick={() => create.mutate()} disabled={create.isPending}>Create webhook token</SecondaryButton>
           </div>
         </>
       )}
-    </section>
+    </Card>
   );
 }

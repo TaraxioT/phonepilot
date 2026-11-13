@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { SecondaryButton } from "./SecondaryButton";
 
 type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
 
@@ -20,12 +21,12 @@ export function InstallButton() {
   }, []);
   if (!offer) return null;
   return (
-    <button type="button" className="btn-quiet btn-small install" onClick={async () => {
+    <SecondaryButton compact className="install" onClick={async () => {
       await offer.prompt();
       await offer.userChoice;
       setOffer(null);
     }}>
       Install app
-    </button>
+    </SecondaryButton>
   );
 }

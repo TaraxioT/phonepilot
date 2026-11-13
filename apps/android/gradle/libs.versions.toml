@@ -17,6 +17,7 @@ androidx-core = { module = "androidx.core:core-ktx", version = "1.17.0" }
 mlkit-text = { module = "com.google.mlkit:text-recognition", version = "16.0.1" }
 compose-bom = { module = "androidx.compose:compose-bom", version = "2026.06.01" }
 compose-ui = { module = "androidx.compose.ui:ui" }
+compose-google-fonts = { module = "androidx.compose.ui:ui-text-google-fonts" }
 compose-foundation = { module = "androidx.compose.foundation:foundation" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
 compose-icons = { module = "androidx.compose.material:material-icons-core", version = "1.7.8" }

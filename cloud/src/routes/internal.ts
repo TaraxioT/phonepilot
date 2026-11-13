@@ -1,7 +1,7 @@
 // Lane C. /internal/* (INTERNAL_TOKEN) except /internal/recipes.
 import {
-  ClipboardRequest, CommandInput, CreateApprovalRequest, type FrameOptions, HubError, type InternalFrameResponse, RunEvent, type SaveScreenshotResponse,
-  TreeOptions,
+  ClipboardRequest, CommandInput, CreateApprovalRequest, type FrameOptions, HubError, type InternalFrameResponse, LaunchAppRequest,
+  type LaunchAppResponse, RunEvent, type SaveScreenshotResponse, TreeOptions,
 } from "@esp-auto/contracts";
 import { requireInternal } from "../auth.js";
 import { getApproval, getRig, getRun, setRunStatus } from "../db.js";
@@ -49,7 +49,7 @@ export const handleInternal: Handler = async (req, env) => {
     const res: InternalFrameResponse = { frame: frameMeta(frame), jpegB64: encodeBase64(frame.jpeg) };
     return json(res);
   }
-  // tree / wait / screenshot hold the request open while the DO waits on the phone (a wait can take 60 s + settle);
+  // tree / wait / screenshot / launch hold the request open while the DO waits on the phone (a wait can take 60 s + settle);
   // Workers don't cap wall time while a request awaits a DO RPC, and nothing here adds a timeout of its own.
   if ((p = match("/internal/rigs/:rigId/tree", pathname)) && m === "POST") {
     const opts = await body(req, TreeBody);
@@ -62,6 +62,11 @@ export const handleInternal: Handler = async (req, env) => {
   if ((p = match("/internal/rigs/:rigId/screenshot", pathname)) && m === "POST") {
     const input = await body(req, ScreenshotBody);
     const res: SaveScreenshotResponse = await (await rigHub(env, p.rigId!)).saveScreenshot(input);
+    return json(res);
+  }
+  if ((p = match("/internal/rigs/:rigId/launch", pathname)) && m === "POST") {
+    const input = await body(req, LaunchAppRequest);
+    const res: LaunchAppResponse = await (await rigHub(env, p.rigId!)).launchApp(input);
     return json(res);
   }
   if ((p = match("/internal/rigs/:rigId/clipboard", pathname)) && m === "POST") {

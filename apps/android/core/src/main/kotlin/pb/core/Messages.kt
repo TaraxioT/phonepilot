@@ -26,6 +26,14 @@ data class A11yNode(
     val clickable: Boolean,
     val editable: Boolean,
     val x: Double, val y: Double, val w: Double, val h: Double,
+    /** Present only on checkable nodes (checkboxes, switches, selectable photos): its checked state. */
+    val checked: Boolean? = null,
+    /** true when selected (tabs, chips, picked items); absent otherwise. */
+    val selected: Boolean? = null,
+    /** true when the node has input focus; absent otherwise. */
+    val focused: Boolean? = null,
+    /** true when the node is disabled; absent otherwise. */
+    val disabled: Boolean? = null,
 )
 
 @Serializable data class Screen(val w: Int, val h: Int)
@@ -39,6 +47,8 @@ data class Caps(
     val events: Boolean = false,
     /** Answers save_image_req. */
     val saveImage: Boolean = false,
+    /** Answers launch_req: opens an app by name itself. */
+    val launch: Boolean = false,
 )
 
 @Serializable
@@ -174,6 +184,28 @@ data class SaveImageResponse(
     val err: SaveImageErrorCode? = null,
 )
 
+// ── Opening apps directly (caps.launch) ──
+
+/** Opens an app by its launcher label (case-insensitive; exact, then prefix, then contains) or by package name. */
+@Serializable data class LaunchRequest(val t: String = "launch_req", val id: String, val name: String)
+
+@Serializable data class LaunchCandidate(val label: String, val pkg: String)
+
+/** not_found: no launcher app matches · ambiguous: several match equally well (see candidates) · internal. */
+@Serializable enum class LaunchErrorCode { not_found, ambiguous, internal }
+
+@Serializable
+data class LaunchResponse(
+    val t: String = "launch",
+    val id: String,
+    val ok: Boolean,
+    /** The app that was opened, when ok. */
+    val pkg: String? = null,
+    val label: String? = null,
+    val err: LaunchErrorCode? = null,
+    val candidates: List<LaunchCandidate>? = null,
+)
+
 object Messages {
     /** Max JPEG payload in bytes (MAX_JPEG_BYTES). */
     const val MAX_JPEG_BYTES = 512 * 1024
@@ -181,6 +213,10 @@ object Messages {
     const val WAIT_TEXT_MAX = 200
     const val WAIT_TIMEOUT_MAX = 60_000
     const val FG_MAX = 200
+    const val LAUNCH_NAME_MAX = 100
+    const val LABEL_MAX = 100
+    const val PKG_MAX = 200
+    const val CANDIDATES_MAX = 8
     /** Keep-alive text the phone sends every 20 s; the DeviceHub auto-replies "pong". */
     const val PING = "ping"
     const val PONG = "pong"
@@ -203,6 +239,7 @@ object Messages {
             "tree_req" -> json.decodeFromJsonElement(TreeRequest.serializer(), obj)
             "wait_req" -> json.decodeFromJsonElement(WaitRequest.serializer(), obj)
             "save_image_req" -> json.decodeFromJsonElement(SaveImageRequest.serializer(), obj)
+            "launch_req" -> json.decodeFromJsonElement(LaunchRequest.serializer(), obj)
             else -> null
         }?.also(::validate)
     }.getOrNull()
@@ -215,6 +252,7 @@ object Messages {
     fun encode(msg: WaitResponse) = enc(WaitResponse.serializer(), validate(msg))
     fun encode(msg: TreeError) = enc(TreeError.serializer(), msg)
     fun encode(msg: SaveImageResponse) = enc(SaveImageResponse.serializer(), validate(msg))
+    fun encode(msg: LaunchResponse) = enc(LaunchResponse.serializer(), validate(msg))
 
     private fun <T> enc(s: KSerializer<T>, v: T) = json.encodeToString(s, v)
 
@@ -260,6 +298,19 @@ object Messages {
             is SaveImageResponse -> {
                 require(m.t == "save_image")
                 m.name?.let { require(it.length <= 200) { "name too long" } }
+            }
+            is LaunchRequest -> {
+                require(m.t == "launch_req")
+                require(m.name.length in 1..LAUNCH_NAME_MAX) { "name" }
+            }
+            is LaunchResponse -> {
+                require(m.t == "launch")
+                m.pkg?.let { require(it.length <= PKG_MAX) { "pkg too long" } }
+                m.label?.let { require(it.length <= LABEL_MAX) { "label too long" } }
+                m.candidates?.let { c ->
+                    require(c.size <= CANDIDATES_MAX) { "too many candidates" }
+                    c.forEach { require(it.label.length <= LABEL_MAX && it.pkg.length <= PKG_MAX) { "candidate too long" } }
+                }
             }
             is PhoneHello -> require(m.t == "hello" && m.role == "phone")
             is FrameResponse -> {

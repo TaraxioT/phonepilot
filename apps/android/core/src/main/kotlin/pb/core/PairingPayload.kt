@@ -8,8 +8,11 @@ import java.net.URLEncoder
 class PairingException(message: String) : IllegalArgumentException(message)
 
 /**
- * Parsed phone pairing URI: `phonebridge://pair?u=<urlencoded worker origin>&r=<rigId>&t=<phoneToken>`
- * (contracts/src/api.ts). The origin must be https: frames of the user's screen go there.
+ * Parsed phone pairing link (contracts/src/api.ts), in either form:
+ *  - `https://<worker origin>/pair#r=<rigId>&t=<phoneToken>`: the website's QR, opened from the camera app as an App
+ *    Link. The origin is the link's own; r and t sit in the fragment, so the token never reaches a server.
+ *  - `phonebridge://pair?u=<urlencoded worker origin>&r=<rigId>&t=<phoneToken>`: the older custom-scheme form.
+ * The origin must be https: frames of the user's screen go there.
  */
 data class PairingPayload(val origin: String, val rigId: String, val token: String) {
 
@@ -18,9 +21,13 @@ data class PairingPayload(val origin: String, val rigId: String, val token: Stri
 
     override fun toString(): String = "PairingPayload(origin=$origin, rigId=$rigId, token=***)"
 
+    /** Whether this link points at [knownOrigin] (the app's built-in website), so it can pair without a confirm step. */
+    fun isFrom(knownOrigin: String): Boolean = runCatching { origin == normalizeOrigin(knownOrigin, false) }.getOrDefault(false)
+
     companion object {
         const val SCHEME = "phonebridge"
         const val HOST = "pair"
+        const val PATH = "/pair"
 
         private val LOOPBACK = setOf("127.0.0.1", "localhost", "[::1]")
 
@@ -30,11 +37,26 @@ data class PairingPayload(val origin: String, val rigId: String, val token: Stri
          */
         fun parse(uri: String, allowLoopbackHttp: Boolean = false): PairingPayload {
             val u = try { URI(uri.trim()) } catch (e: URISyntaxException) { throw PairingException("not a URI") }
-            if (!SCHEME.equals(u.scheme, ignoreCase = true) || !HOST.equals(u.host, ignoreCase = true)) {
-                throw PairingException("not a $SCHEME://$HOST link")
+            val scheme = u.scheme?.lowercase()
+            if (scheme == "https" || scheme == "http") return parseLink(u, allowLoopbackHttp)
+            if (SCHEME != scheme || !HOST.equals(u.host, ignoreCase = true)) {
+                throw PairingException("not a pairing link")
             }
-            val q = query(u.rawQuery ?: "")
+            val q = params(u.rawQuery ?: "")
             val origin = normalizeOrigin(q["u"] ?: throw PairingException("missing u"), allowLoopbackHttp)
+            return payload(origin, q)
+        }
+
+        /** `https://<origin>/pair#r=…&t=…`: the origin is everything before the path. */
+        private fun parseLink(u: URI, allowLoopbackHttp: Boolean): PairingPayload {
+            val path = u.rawPath ?: ""
+            if (path != PATH && path != "$PATH/") throw PairingException("not a $PATH link")
+            if (u.rawAuthority == null) throw PairingException("link has no host")
+            val origin = normalizeOrigin("${u.scheme}://${u.rawAuthority}", allowLoopbackHttp)
+            return payload(origin, params(u.rawFragment ?: ""))
+        }
+
+        private fun payload(origin: String, q: Map<String, String>): PairingPayload {
             val rig = q["r"]?.takeIf { it.isNotBlank() } ?: throw PairingException("missing r")
             val token = q["t"]?.takeIf { it.isNotBlank() } ?: throw PairingException("missing t")
             return PairingPayload(origin, rig, token)
@@ -54,7 +76,7 @@ data class PairingPayload(val origin: String, val rigId: String, val token: Stri
             return "$scheme://${o.host.lowercase()}$port"
         }
 
-        private fun query(raw: String): Map<String, String> = raw.split('&').filter { it.isNotEmpty() }.associate { part ->
+        private fun params(raw: String): Map<String, String> = raw.split('&').filter { it.isNotEmpty() }.associate { part ->
             val i = part.indexOf('=')
             val k = if (i < 0) part else part.substring(0, i)
             val v = if (i < 0) "" else part.substring(i + 1)

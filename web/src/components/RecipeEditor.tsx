@@ -2,6 +2,8 @@ import { type Action, RecipeDraft } from "@esp-auto/contracts";
 import { useMemo, useState } from "react";
 import { describeAction } from "../timeline";
 import { ErrorNote } from "./ErrorNote";
+import { PrimaryButton } from "./PrimaryButton";
+import { SecondaryButton } from "./SecondaryButton";
 
 export type Problem = { path: string; message: string };
 
@@ -68,9 +70,9 @@ export function RecipeEditor(props: { initial: string; saveLabel: string; pendin
         </div>
       </div>
       <ErrorNote error={props.error} action="Saving" />
-      <div className="row">
-        <button type="submit" className="btn" disabled={!result.draft || props.pending}>{props.saveLabel}</button>
-        {props.onCancel ? <button type="button" className="btn-quiet" onClick={props.onCancel}>Cancel</button> : null}
+      <div className="actions">
+        <PrimaryButton type="submit" disabled={!result.draft || props.pending}>{props.saveLabel}</PrimaryButton>
+        {props.onCancel ? <SecondaryButton onClick={props.onCancel}>Cancel</SecondaryButton> : null}
       </div>
     </form>
   );
@@ -82,7 +84,7 @@ export function StepList({ steps }: { steps: Action[] }) {
     <ol className="steps">
       {steps.map((s, i) => (
         <li key={i} data-op={s.op}>
-          <span className="tl-op mono">{s.op}</span> {describeAction(s)}
+          <span className="op-tag">{s.op}</span> {describeAction(s)}
         </li>
       ))}
     </ol>

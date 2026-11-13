@@ -23,7 +23,7 @@ sealed interface SaveImageResult {
  * Turns one inbound socket text message into the reply text (or null for nothing to send).
  *
  * [handle] may be called concurrently, one coroutine per message: image work (frames, saving an image) runs one at
- * a time in arrival order, while tree reads, waits and clipboard writes run alongside it, so a long wait_req never
+ * a time in arrival order, while tree reads, waits, app launches and clipboard writes run alongside it, so a long wait_req never
  * holds up a frame. Cancelling a [handle] call (the socket closed) cancels its wait.
  *
  * [now] is a monotonic clock in ms; [wallClock] stamps `ts`.
@@ -42,6 +42,10 @@ class PhoneProtocol(
         fun tree(): TreeSource? = null
         /** Saves the newest full-resolution screen image to the gallery. */
         suspend fun saveImage(): SaveImageResult = SaveImageResult.Err(SaveImageErrorCode.internal)
+        /** The launcher's apps (MAIN/LAUNCHER activities). */
+        suspend fun launcherApps(): List<LaunchApp> = emptyList()
+        /** Starts [pkg]'s launch activity. False (or a throw) when Android had no launch intent or refused. */
+        suspend fun startApp(pkg: String): Boolean = false
     }
 
     private val imageWork = Mutex() // one frame / saved image at a time: each holds a full-screen bitmap
@@ -53,8 +57,29 @@ class PhoneProtocol(
         is TreeRequest -> tree(msg)
         is WaitRequest -> wait(msg)
         is SaveImageRequest -> imageWork.withLock { saveImage(msg) }
+        is LaunchRequest -> launch(msg)
         else -> null
     }
+
+    private suspend fun launch(req: LaunchRequest): String {
+        val t0 = now()
+        val apps = guard { port.launcherApps() } ?: return launchErr(req.id, LaunchErrorCode.internal)
+        val msg = when (val m = AppMatch.match(req.name, apps)) {
+            is AppMatchResult.Found -> {
+                val started = guard { port.startApp(m.app.pkg) } ?: false
+                if (started) LaunchResponse(id = req.id, ok = true, pkg = m.app.pkg.take(Messages.PKG_MAX), label = m.app.label.take(Messages.LABEL_MAX))
+                else LaunchResponse(id = req.id, ok = false, err = LaunchErrorCode.internal)
+            }
+            is AppMatchResult.Ambiguous -> LaunchResponse(id = req.id, ok = false, err = LaunchErrorCode.ambiguous,
+                candidates = m.candidates.map { LaunchCandidate(it.label.take(Messages.LABEL_MAX), it.pkg.take(Messages.PKG_MAX)) })
+            AppMatchResult.NotFound -> LaunchResponse(id = req.id, ok = false, err = LaunchErrorCode.not_found)
+        }
+        log("launch ${req.id} name=\"${req.name}\" apps=${apps.size} ok=${msg.ok} pkg=${msg.pkg} err=${msg.err} " +
+            "candidates=${msg.candidates?.size ?: 0} total=${now() - t0}ms")
+        return runCatching { Messages.encode(msg) }.getOrElse { launchErr(req.id, LaunchErrorCode.internal) }
+    }
+
+    private fun launchErr(id: String, code: LaunchErrorCode) = Messages.encode(LaunchResponse(id = id, ok = false, err = code))
 
     private suspend fun frame(req: FrameRequest): String {
         val result = guard { port.frame(req) } ?: FrameResult.Err(FrameErrorCode.internal)

@@ -13,6 +13,13 @@ interface TreeNode {
     val editable: Boolean
     val visible: Boolean
     val children: List<TreeNode>
+    /** State flags; defaults describe a plain, enabled, unchecked node. */
+    val checkable: Boolean get() = false
+    val checked: Boolean get() = false
+    val selected: Boolean get() = false
+    /** Input focus (not accessibility focus). */
+    val focused: Boolean get() = false
+    val enabled: Boolean get() = true
 }
 
 data class NormRect(val x: Double, val y: Double, val w: Double, val h: Double)
@@ -39,7 +46,11 @@ object Normalize {
 
     /**
      * Depth-first, in order, over [roots] (topmost window first). Keeps visible nodes that have text or a
-     * description or are clickable/editable; skips invisible subtrees; stops at [max] nodes.
+     * description or are clickable/editable/checkable (an unlabeled photo tile's checkbox still shows whether it is
+     * picked); skips invisible subtrees; stops at [max] nodes.
+     *
+     * State flags stay off the wire unless they say something: `checked` only on checkable nodes, `selected`,
+     * `focused` and `disabled` only when true.
      */
     fun flatten(roots: List<TreeNode>, screenW: Int, screenH: Int, max: Int = MAX_NODES): List<A11yNode> {
         val out = ArrayList<A11yNode>(minOf(max, 64))
@@ -47,9 +58,13 @@ object Normalize {
             if (out.size >= max || !n.visible) return
             val text = n.text?.takeIf { it.isNotBlank() }?.take(MAX_TEXT)
             val desc = n.desc?.takeIf { it.isNotBlank() }?.take(MAX_TEXT)
-            if (text != null || desc != null || n.clickable || n.editable) {
+            if (text != null || desc != null || n.clickable || n.editable || n.checkable) {
                 rect(n.left, n.top, n.right, n.bottom, screenW, screenH)?.let { r ->
-                    out += A11yNode("n${out.size}", text, desc, n.cls, n.clickable, n.editable, r.x, r.y, r.w, r.h)
+                    out += A11yNode("n${out.size}", text, desc, n.cls, n.clickable, n.editable, r.x, r.y, r.w, r.h,
+                        checked = if (n.checkable) n.checked else null,
+                        selected = true.takeIf { n.selected },
+                        focused = true.takeIf { n.focused },
+                        disabled = true.takeIf { !n.enabled })
                 }
             }
             for (c in n.children) { if (out.size >= max) return; visit(c) }
