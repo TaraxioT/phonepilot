@@ -115,15 +115,72 @@ describe("shortcuts and apps", () => {
     expect(clock.slept).toEqual([500, 700]);
   });
 
-  test("open_app on android uses the search key", async () => {
-    const { hub, clock, env } = setup({ platform: "android" });
-    await performAction(act({ op: "open_app", name: "Chrome" }), env);
-    expect(hub.commands).toEqual([
-      { op: "consumer", usage: "SEARCH" },
-      { op: "type", text: "Chrome", charDelayMs: 25 },
-      { op: "key", key: "ENTER", mods: [] },
+  // Android launchers have no search key (spike S5): HOME, swipe up to the app drawer, tap "Search apps", type, tap the result.
+  const searchBox = box("Search apps", 0.08, 0.1, 0.84, 0.04);
+  const drawer = { ocr: [box("Calendar", 0.1, 0.3), box("Chrome", 0.4, 0.3), searchBox] };
+  // After typing, the query is echoed in the search box (same place) and the result appears below it.
+  const results = (name: string) => ({ ocr: [box(name, 0.08, 0.1, 0.84, 0.04), box(name, 0.4, 0.25, 0.2, 0.03)] });
+  const tapAt = (c: { op: string; x?: number; y?: number } | undefined) => (c?.op === "tap" ? [c.x!, c.y!] : c);
+
+  test("open_app on android: HOME, swipe up to the drawer, tap Search apps, type, tap the result", async () => {
+    const hub = new FakeHub([drawer, results("Chrome")]);
+    const { clock, env } = setup({ platform: "android", pointerMode: "touch", hub });
+    expect(await performAction(act({ op: "open_app", name: "Chrome" }), env)).toEqual({ ok: true });
+    const cmds = hub.commands;
+    expect(cmds.slice(0, 2)).toEqual([
+      { op: "consumer", usage: "HOME" },
+      { op: "swipe", x1: 0.5, y1: 0.7, x2: 0.5, y2: 0.35, durationMs: 250, steps: 20 },
     ]);
-    expect(clock.slept).toEqual([700, 700]);
+    expect(tapAt(cmds[2])).toEqual([expect.closeTo(0.5), expect.closeTo(0.12)]);
+    expect(cmds[3]).toEqual({ op: "type", text: "Chrome", charDelayMs: 25 });
+    // The result below the search box is tapped, not the query echoed in the box.
+    expect(tapAt(cmds[4])).toEqual([expect.closeTo(0.5), expect.closeTo(0.265)]);
+    expect(cmds).toHaveLength(5);
+    expect(clock.slept).toEqual([800, 700, 500]);
+  });
+
+  test("open_app on android waits for a slow drawer", async () => {
+    const hub = new FakeHub([{ ocr: [box("Clock", 0.4, 0.5)] }, drawer, results("Chrome")]);
+    const { clock, env } = setup({ platform: "android", pointerMode: "touch", hub });
+    expect(await performAction(act({ op: "open_app", name: "Chrome" }), env)).toEqual({ ok: true });
+    expect(clock.slept).toEqual([800, 700, 700, 500]);
+  });
+
+  test("open_app on android without a Search apps box → text_not_found, nothing typed", async () => {
+    const hub = new FakeHub([{ ocr: [box("Clock", 0.4, 0.5)] }]);
+    const { clock, env } = setup({ platform: "android", pointerMode: "touch", hub });
+    const r = await performAction(act({ op: "open_app", name: "Chrome" }), env);
+    expect(r).toMatchObject({ ok: false, error: "text_not_found" });
+    if (r.ok) throw new Error();
+    expect(r.detail).toContain("Search apps");
+    expect(r.frame?.ocr[0]?.text).toBe("Clock");
+    expect(hub.commands.map((c) => c.op)).toEqual(["consumer", "swipe"]);
+    expect(clock.total()).toBe(800 + 700 + 3000);
+  });
+
+  test("open_app on android with no matching result → text_not_found; the echoed query is never tapped", async () => {
+    const hub = new FakeHub([drawer, { ocr: [box("Chrome", 0.08, 0.1, 0.84, 0.04), box("No apps found", 0.3, 0.25)] }]);
+    const { env } = setup({ platform: "android", pointerMode: "touch", hub });
+    const r = await performAction(act({ op: "open_app", name: "Chrome" }), env);
+    expect(r).toMatchObject({ ok: false, error: "text_not_found" });
+    if (r.ok) throw new Error();
+    expect(r.detail).toContain("Chrome");
+    expect(hub.commands.map((c) => c.op)).toEqual(["consumer", "swipe", "tap", "type"]);
+  });
+
+  test("open_app on android pastes a non-ASCII name into the search box", async () => {
+    const hub = new FakeHub([drawer, results("Café")]);
+    const { env } = setup({ platform: "android", pointerMode: "touch", hub });
+    expect(await performAction(act({ op: "open_app", name: "Café" }), env)).toEqual({ ok: true });
+    expect(hub.calls.filter((c) => c.kind === "clipboard")).toEqual([{ kind: "clipboard", text: "Café" }]);
+    expect(hub.commands.map((c) => c.op)).toEqual(["consumer", "swipe", "tap", "key", "tap"]);
+  });
+
+  test("open_app on android on a landscape frame → landscape_unsupported before tapping", async () => {
+    const hub = new FakeHub([{ w: 2340, h: 1080, ...drawer }]);
+    const { hub: h, env } = setup({ platform: "android", pointerMode: "touch", hub });
+    expect(await performAction(act({ op: "open_app", name: "Chrome" }), env)).toMatchObject({ ok: false, error: "landscape_unsupported" });
+    expect(h.commands.map((c) => c.op)).toEqual(["consumer", "swipe"]);
   });
 
   test("a failed ack stops the sequence → bridge_error", async () => {
@@ -207,6 +264,12 @@ describe("keys, system, wait", () => {
   test("system action missing on the platform → unsupported_on_platform", async () => {
     const { hub, env } = setup({ platform: "ios" });
     expect(await performAction(act({ op: "system", action: "back" }), env)).toMatchObject({ ok: false, error: "unsupported_on_platform" });
+    expect(hub.commands).toEqual([]);
+  });
+
+  test("android has no search key (spike S5) → system search is unsupported_on_platform", async () => {
+    const { hub, env } = setup({ platform: "android" });
+    expect(await performAction(act({ op: "system", action: "search" }), env)).toMatchObject({ ok: false, error: "unsupported_on_platform" });
     expect(hub.commands).toEqual([]);
   });
 

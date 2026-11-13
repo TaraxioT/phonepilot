@@ -52,11 +52,14 @@ const smsSteps: RecipeDraft["steps"] = [
 
 describe("runRecipe", () => {
   it("workflow runs every step via performAction and emits recipe_step events", async () => {
-    const h = harness(recipe({ steps: smsSteps, params: { text: { secret: false } } }), { hub: new FakeHub([{ ocr: [box("Start chat"), box("Send", 0.8, 0.9, 0.1, 0.04)] }]) });
+    // One frame serves every step: the app drawer's search box, the "Messages" result below it, then the chat screen.
+    const ocr = [box("Search apps", 0.08, 0.05, 0.84, 0.03), box("Messages", 0.4, 0.12), box("Start chat"), box("Send", 0.8, 0.9, 0.1, 0.04)];
+    const h = harness(recipe({ steps: smsSteps, params: { text: { secret: false } } }), { hub: new FakeHub([{ ocr }]) });
     expect(await h.run()).toMatchObject({ outcome: "succeeded" });
 
-    expect(h.hub.commands.map((c) => c.op)).toEqual(["consumer", "type", "key", "type", "tap"]);
-    expect(h.hub.commands[3]).toMatchObject({ op: "type", text: "hi there" });
+    // open_app on Android: HOME, swipe to the drawer, tap Search apps, type, tap the result; then type and tap Send.
+    expect(h.hub.commands.map((c) => c.op)).toEqual(["consumer", "swipe", "tap", "type", "tap", "type", "tap"]);
+    expect(h.hub.commands[5]).toMatchObject({ op: "type", text: "hi there" });
     expect(h.hub.calls.filter((c) => c.kind === "cmd").every((c) => c.kind === "cmd" && c.runId === "run1")).toBe(true);
 
     const stepEvents = h.events.filter((e) => e.type === "recipe_step");

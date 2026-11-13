@@ -1,5 +1,6 @@
 import {
-  Action, type ActionError, type DeviceCommandInput, type Frame, type HubClient, type Platform, type PointerMode, SYSTEM_KEYS, TYPE_CHUNK_MAX,
+  Action, type ActionError, type DeviceCommandInput, type Frame, type HubClient, type OcrBox, type Platform, type PointerMode, SYSTEM_KEYS,
+  TYPE_CHUNK_MAX,
   hubErrorCode,
 } from "@esp-auto/contracts";
 import { boxCenter, findText } from "./findText.js";
@@ -24,8 +25,19 @@ export type ActionResult =
 /** Interval between expect polls. */
 export const EXPECT_POLL_MS = 700;
 const SPOTLIGHT_OPEN_MS = 500;
-const ANDROID_SEARCH_OPEN_MS = 700;
 const BEFORE_ENTER_MS = 700;
+
+/**
+ * Android open_app (spike S5): launchers have no search key, so HOME, swipe up to the app drawer, tap its search box,
+ * type the name and tap the result (ENTER only closes the keyboard).
+ */
+const DRAWER_SWIPE = { op: "swipe", x1: 0.5, y1: 0.7, x2: 0.5, y2: 0.35, durationMs: 250 } as const;
+const DRAWER_SEARCH_LABEL = "Search apps";
+const HOME_SETTLE_MS = 800;
+const DRAWER_OPEN_MS = 700;
+const KEYBOARD_OPEN_MS = 500;
+const DRAWER_TIMEOUT_MS = 3000;
+const RESULTS_TIMEOUT_MS = 3000;
 
 /** Characters the bridge can type over HID: US-ASCII 0x20–0x7E plus \n. */
 const HID_TYPABLE = /^[\x20-\x7E\n]*$/;
@@ -76,32 +88,66 @@ async function typeText(env: ActionEnv, text: string): Promise<void> {
   }
 }
 
-async function launchBySearch(env: ActionEnv, name: string): Promise<void> {
+/**
+ * Fetches OCR frames every EXPECT_POLL_MS until `done(frame)` is true or `timeoutMs` has passed. Returns the last frame
+ * and whether `done` held for it. Elapsed time is max(virtual sleep total, wall clock).
+ */
+async function pollFrames(env: ActionEnv, timeoutMs: number, done: (f: Frame) => boolean): Promise<{ f: Frame; hit: boolean }> {
+  const start = Date.now();
+  let slept = 0;
+  for (;;) {
+    const f = await frame(env);
+    if (done(f)) return { f, hit: true };
+    // Fake sleeps advance `slept`; real ones also advance the wall clock, which includes frame latency.
+    const elapsed = Math.max(slept, Date.now() - start);
+    if (elapsed >= timeoutMs) return { f, hit: false };
+    const wait = Math.min(EXPECT_POLL_MS, timeoutMs - elapsed);
+    await env.sleep(wait);
+    slept += wait;
+  }
+}
+
+/** Polls until `pick` finds a box, then taps its center. Portrait only. */
+async function waitAndTap(env: ActionEnv, timeoutMs: number, pick: (ocr: OcrBox[]) => OcrBox | null, missing: string): Promise<OcrBox> {
+  let b: OcrBox | null = null;
+  const { f, hit } = await pollFrames(env, timeoutMs, (fr) => (b = pick(fr.ocr)) !== null);
+  if (!hit || !b) throw new Fail("text_not_found", `${missing} after ${timeoutMs} ms`, f);
+  assertPortrait(f);
+  const c = boxCenter(b);
+  await send(env, { op: "tap", x: c.x, y: c.y });
+  return b;
+}
+
+/** iOS: Spotlight (GUI+SPACE), type the name, ENTER. */
+async function launchBySpotlight(env: ActionEnv, name: string): Promise<void> {
   assertTypable(env, name);
-  const searchCmds = SYSTEM_KEYS[env.platform].search ?? [];
-  for (const c of searchCmds) await send(env, c);
-  await env.sleep(env.platform === "ios" ? SPOTLIGHT_OPEN_MS : ANDROID_SEARCH_OPEN_MS);
+  for (const c of SYSTEM_KEYS.ios.search ?? []) await send(env, c);
+  await env.sleep(SPOTLIGHT_OPEN_MS);
   await typeText(env, name);
   await env.sleep(BEFORE_ENTER_MS);
   await send(env, { op: "key", key: "ENTER", mods: [] });
 }
 
+/** Android: HOME, swipe up to the app drawer, tap "Search apps", type the name, tap the result below the search box. */
+async function launchFromDrawer(env: ActionEnv, name: string): Promise<void> {
+  for (const c of SYSTEM_KEYS.android.home ?? []) await send(env, c);
+  await env.sleep(HOME_SETTLE_MS);
+  await send(env, DRAWER_SWIPE);
+  await env.sleep(DRAWER_OPEN_MS);
+  const searchBox = await waitAndTap(env, DRAWER_TIMEOUT_MS, (ocr) => findText(ocr, DRAWER_SEARCH_LABEL),
+    `"${DRAWER_SEARCH_LABEL}" not on screen after opening the app drawer`);
+  await env.sleep(KEYBOARD_OPEN_MS);
+  await typeText(env, name);
+  // The query is echoed inside the search box; only boxes below it are results.
+  const below = searchBox.y + searchBox.h;
+  await waitAndTap(env, RESULTS_TIMEOUT_MS, (ocr) => findText(ocr.filter((b) => b.y >= below), name),
+    `app "${name}" not in the app drawer search results`);
+}
+
 async function expectText(env: ActionEnv, text: string, timeoutMs: number, absent: boolean): Promise<Frame> {
-  const start = Date.now();
-  let slept = 0;
-  for (;;) {
-    const f = await frame(env);
-    const present = findText(f.ocr, text) !== null;
-    if (present !== absent) return f;
-    // Fake sleeps advance `slept`; real ones also advance the wall clock, which includes frame latency.
-    const elapsed = Math.max(slept, Date.now() - start);
-    if (elapsed >= timeoutMs) {
-      throw new Fail("expect_timeout", `"${text}" still ${absent ? "present" : "absent"} after ${timeoutMs} ms`, f);
-    }
-    const wait = Math.min(EXPECT_POLL_MS, timeoutMs - elapsed);
-    await env.sleep(wait);
-    slept += wait;
-  }
+  const { f, hit } = await pollFrames(env, timeoutMs, (fr) => (findText(fr.ocr, text) !== null) !== absent);
+  if (!hit) throw new Fail("expect_timeout", `"${text}" still ${absent ? "present" : "absent"} after ${timeoutMs} ms`, f);
+  return f;
 }
 
 async function run(a: Action, env: ActionEnv): Promise<Frame | undefined> {
@@ -146,10 +192,11 @@ async function run(a: Action, env: ActionEnv): Promise<Frame | undefined> {
     }
     case "run_shortcut":
       if (env.platform !== "ios") throw new Fail("unsupported_on_platform", "run_shortcut is iOS only");
-      await launchBySearch(env, a.name);
+      await launchBySpotlight(env, a.name);
       return;
     case "open_app":
-      await launchBySearch(env, a.name);
+      if (env.platform === "ios") await launchBySpotlight(env, a.name);
+      else await launchFromDrawer(env, a.name);
       return;
     case "expect":
       return expectText(env, a.text, a.timeoutMs, a.absent);
