@@ -3,6 +3,7 @@ import { type Env, withJsonErrors } from "./env.js";
 import { handleRecipes } from "./recipes/routes.js";
 import { handleScheduled } from "./recipes/scheduler.js";
 import { handleApi } from "./routes/api.js";
+import { handleApp } from "./routes/app.js";
 import { handleInternal } from "./routes/internal.js";
 import { handleWs } from "./routes/ws.js";
 
@@ -20,6 +21,8 @@ const route = withJsonErrors(async (req, env, ctx) => {
   }
   if (pathname.startsWith("/internal/")) return handleInternal(req, env, ctx);
   if (pathname.startsWith("/api/")) return handleApi(req, env, ctx);
+  // Phone app API: phone-token auth, outside Cloudflare Access (contracts/src/setup.ts APP_ROUTES).
+  if (pathname.startsWith("/app/")) return handleApp(req, env, ctx);
   return env.ASSETS.fetch(req);
 });
 

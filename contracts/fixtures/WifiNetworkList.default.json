@@ -1,0 +1,1 @@
+{ "networks": [ { "ssid": "HomeNet", "rssi": -48, "secure": true }, { "ssid": "HomeNet-5G", "rssi": -61, "secure": true }, { "ssid": "Cafe Guest", "rssi": -80, "secure": false } ] }

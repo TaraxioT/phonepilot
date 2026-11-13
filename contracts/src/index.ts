@@ -6,3 +6,4 @@ export * from "./api.js";
 export * from "./platformKeys.js";
 export * from "./errors.js";
 export * from "./http.js";
+export * from "./setup.js";
