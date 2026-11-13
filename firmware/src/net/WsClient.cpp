@@ -23,6 +23,9 @@ void WsClient::begin(const Settings& s) {
     hostname = host.substr(0, colon);
     port = (uint16_t)atoi(host.substr(colon + 1).c_str());
   }
+  host_ = hostname;
+  port_ = port;
+  secure_ = s.secure();
   const std::string path = "/ws/bridge?rig=" + s.rig();
   headers_ = "Authorization: Bearer " + s.tok();
   ws.setExtraHeaders(headers_.c_str());
@@ -34,6 +37,7 @@ void WsClient::begin(const Settings& s) {
   else
     ws.begin(hostname.c_str(), port, path.c_str(), "");
   started_ = true;
+  tracker_.start(millis());
   log_i("ws %s://%s:%u%s", s.secure() ? "wss" : "ws", hostname.c_str(), port, path.c_str());
 }
 
@@ -43,15 +47,18 @@ void WsClient::handleEvent(int type, uint8_t* payload, size_t length) {
     case WStype_CONNECTED:
       log_i("ws open");
       open_ = true;
+      tracker_.opened();
       backoff_.reset();
       watchdog_.onRx(now);
       lastPing_ = now;
       if (hello) ws.sendTXT(hello().c_str());
       if (onOpen) onOpen();
       break;
-    case WStype_DISCONNECTED:
-      closed();
+    case WStype_DISCONNECTED: {
+      const std::string reason = payload && length ? std::string((const char*)payload, length) : std::string();
+      closed(reason.c_str());
       break;
+    }
     case WStype_TEXT:
       watchdog_.onRx(now);
       if (length == 4 && memcmp(payload, "pong", 4) == 0) break;
@@ -66,15 +73,37 @@ void WsClient::handleEvent(int type, uint8_t* payload, size_t length) {
   }
 }
 
-void WsClient::closed() {
+void WsClient::closed(const char* reason) {
   const uint32_t wait = backoff_.next();
   ws.setReconnectInterval(wait);
+  tracker_.closed(open_, reason, millis());
   if (open_) {
     open_ = false;
     reconnects_++;
     log_w("ws closed; retry in %u ms", (unsigned)wait);
     if (onClose) onClose();
   }
+}
+
+void WsClient::reconfigure(const Settings& s) {
+  if (!started_) return;
+  if (open_) ws.disconnect();  // fires WStype_DISCONNECTED → closed(): link-down runs once
+  if (open_) closed();
+  begin(s);
+}
+
+// No open for 20 s and no HTTP status to explain it: find out which step fails.
+void WsClient::diagnose() {
+  IPAddress ip;
+  if (!WiFi.hostByName(host_.c_str(), ip)) {
+    tracker_.unreachable("dns");
+  } else {
+    NetworkClient tcp;
+    const bool up = tcp.connect(ip, port_, 3000);
+    tcp.stop();
+    tracker_.unreachable(!up ? "connect" : secure_ ? "tls" : "handshake");
+  }
+  log_w("server unreachable: %s", tracker_.err().c_str());
 }
 
 void WsClient::drop() {
@@ -86,10 +115,14 @@ void WsClient::loop(uint32_t now) {
   if (!started_) return;
   if (WiFi.status() != WL_CONNECTED) {
     if (open_) drop();
+    tracker_.start(now);  // no Wi-Fi: "connecting", and the unreachable clock starts when Wi-Fi is back
     return;
   }
   ws.loop();
-  if (!open_) return;
+  if (!open_) {
+    if (tracker_.needsDiagnosis(millis())) diagnose();
+    return;
+  }
   now = millis();  // events inside ws.loop() are stamped with millis(), later than the caller's `now`
   if ((int32_t)(now - lastPing_) >= (int32_t)kPingMs) {
     lastPing_ = now;

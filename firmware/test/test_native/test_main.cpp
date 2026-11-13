@@ -7,6 +7,7 @@ void run_command_tests();
 void run_exec_tests();
 void run_backoff_tests();
 void run_ota_tests();
+void run_setup_tests();
 
 void setUp() {}
 void tearDown() {}
@@ -19,5 +20,6 @@ int main(int, char**) {
   run_exec_tests();
   run_backoff_tests();
   run_ota_tests();
+  run_setup_tests();
   return UNITY_END();
 }
