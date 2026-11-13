@@ -121,12 +121,12 @@ echoed query. Neither the label nor the timings needed a change; both polls hit 
   OriginOS did not kill it. The OriginOS background settings were **not** on yet (no battery exemption).
 - **Locking ends sharing.** The projection's stop callback fired 6 ms before the keyguard was shown; the service
   stopped, the notification went away and the socket closed (`1000 stopped`), as ruling 5 intends. After a lock,
-  sharing needs a new consent dialog and a 👤 tap.
+  sharing needs a new consent dialog and a 👤 tap. (Trigger: a manual power-button lock at 23:04:27.)
 - **Idle test.** Sharing restarted, PhoneBridge in front, no input for 68 s (`lastUserActivityTime`), watched every
   3.5 s over adb: screen awake, no keyguard, projection on, and a frame afterwards came back in 0.6 s. The phone
   was charging over USB with Developer options "Stay awake" on (`stay_on_while_plugged_in` 15), so the 15 s screen
-  timeout does not lock it. The 23:04 lock therefore wasn't the timeout; probably the power button (not yet
-  confirmed by the user). On battery, the 15 s timeout would turn the screen off and lock, which ends sharing
+  timeout does not lock it. The 23:04 lock was the user pressing the power button (confirmed by the user),
+  not the timeout. On battery, the 15 s timeout would turn the screen off and lock, which ends sharing
   (not tested: the phone stays on USB for adb).
 - **OriginOS background settings** after the user's pass: battery unrestricted is confirmed (deviceidle user
   whitelist, standby bucket 5). On OriginOS 6, Autostart and high background power use are one switch, under
