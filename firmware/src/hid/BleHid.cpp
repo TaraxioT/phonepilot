@@ -50,6 +50,7 @@ bool BleHid::begin(PointerMode m) {
   NimBLEDevice::setSecurityAuth(true, false, true);  // bonding, no MITM (Just Works), secure connections
   NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
   NimBLEDevice::setPower(9);
+  NimBLEDevice::setMTU(517);  // setup values are JSON up to 512 bytes (contracts/src/setup.ts)
 
   server_ = NimBLEDevice::createServer();
   server_->setCallbacks(new ServerCallbacks(*this), true);
@@ -73,13 +74,22 @@ bool BleHid::begin(PointerMode m) {
   cons_ = dev->getInputReport(hid::kReportConsumer);
   ptr_ = dev->getInputReport(ptrId);
   dev->setBatteryLevel(100);
+  if (addServices) addServices(server_);
   server_->start();
 
   auto* adv = NimBLEDevice::getAdvertising();
   adv->setAppearance(m == PointerMode::Touch ? kAppearanceKeyboard : kAppearanceMouse);
   adv->addServiceUUID(dev->getHidService()->getUUID());
   adv->setName(name_);
-  adv->enableScanResponse(false);
+  // flags + appearance + HID UUID + name fill the 31-byte advert; the setup UUID goes in the scan response.
+  if (!scanResponseUuid.empty()) {
+    NimBLEAdvertisementData sr;  // after setName(): with scan responses on, setName would write the name here instead
+    sr.setCompleteServices(NimBLEUUID(scanResponseUuid));
+    adv->enableScanResponse(true);
+    adv->setScanResponseData(sr);
+  } else {
+    adv->enableScanResponse(false);
+  }
   const bool ok = adv->start();
   log_i("BLE HID %s mode=%s adv=%d", name_.c_str(), modeName(m), ok);
   return ok;

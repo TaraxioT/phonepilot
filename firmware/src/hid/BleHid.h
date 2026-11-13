@@ -32,6 +32,11 @@ class BleHid : public IHid {
   std::string peer() const;
 
   std::function<void(bool)> onConnChange;
+  /** Set before begin(): adds more GATT services (the setup service) before the server starts. */
+  std::function<void(NimBLEServer*)> addServices;
+  /** Set before begin(): a 128-bit service UUID to put in the scan response (the advert itself is full). */
+  std::string scanResponseUuid;
+  NimBLEServer* server() const { return server_; }
 
   // Called from NimBLE callbacks (host task).
   void setLink(bool up, const std::string& peer);

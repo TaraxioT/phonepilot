@@ -65,8 +65,7 @@ void loop(uint32_t now) {
     if (!pressedAt) pressedAt = now ? now : 1;
     else if (now - pressedAt >= kResetHoldMs) {
       log_w("BOOT held %u ms: erasing Wi-Fi and server settings", (unsigned)kResetHoldMs);
-      settings->clearServer();
-      wm.resetSettings();
+      forget();
       delay(200);
       ESP.restart();
     }
@@ -76,4 +75,17 @@ void loop(uint32_t now) {
 }
 
 bool portalActive() { return active; }
+
+void stopPortal() {
+  if (!active) return;
+  log_i("closing portal %s", kApName);
+  wm.stopConfigPortal();
+  WiFi.mode(WIFI_STA);
+  active = false;
+}
+
+void forget() {
+  settings->clearServer();
+  wm.resetSettings();  // WiFi.disconnect(true, true): erases the driver's saved network; NimBLE bonds are elsewhere
+}
 }  // namespace provisioning

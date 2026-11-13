@@ -1,4 +1,5 @@
-// Bridge firmware: BLE HID (hands) + executor, driven over WSS by the Worker's DeviceHub.
+// Bridge firmware: BLE HID (hands) + executor, driven over WSS by the Worker's DeviceHub. The Bluetooth setup
+// service (src/setup) lets the PhoneBridge app set Wi-Fi and the server; the captive portal is the fallback.
 // Bench: CmdEnvelope JSON lines on the serial console are executed too (acks printed back); `info` prints state;
 // `srv <origin> <rig> <token>` stores the server without the portal; `reboot`.
 #include <Arduino.h>
@@ -9,6 +10,7 @@
 #include "net/WsClient.h"
 #include "ota/Ota.h"
 #include "proto/Command.h"
+#include "setup/BleSetup.h"
 #include "store/NvsKv.h"
 
 static NvsKv kv;
@@ -81,11 +83,19 @@ void setup() {
     exec.onBleChange(up);
     toServer(eventJson(up ? "ble_connected" : "ble_disconnected", up ? ("peer " + hid.peer()).c_str() : nullptr));
   };
+  hid.addServices = blesetup::attach;
+  hid.scanResponseUuid = blesetup::kServiceUuid;
   hid.begin(settings.mode());
   Serial.printf("PhoneBridge fw %s %s\n", FW_VERSION, hid.name().c_str());
   ws.hello = hello;
   ws.onText = [](const char* text, size_t len) { exec.submit(text, len, wsSink); };
   ws.onClose = [] { exec.onLinkDown(); };
+  blesetup::Deps sd;
+  sd.settings = &settings;
+  sd.hid = &hid;
+  sd.ws = &ws;
+  sd.restart = [](uint32_t ms) { restartAt = (millis() + ms) | 1; };
+  blesetup::begin(sd);
   provisioning::begin(settings);
 }
 
@@ -94,12 +104,9 @@ void loop() {
   hid.loop();
   exec.loop(now);
   provisioning::loop(now);
-  static bool wsStarted = false;
-  if (!wsStarted && settings.provisioned() && WiFi.status() == WL_CONNECTED) {
-    ws.begin(settings);
-    wsStarted = true;
-  }
+  if (!ws.started() && settings.provisioned() && WiFi.status() == WL_CONNECTED) ws.begin(settings);
   ws.loop(now);
+  blesetup::loop(millis());
   static String buf;
   while (Serial.available()) {
     const char c = (char)Serial.read();
