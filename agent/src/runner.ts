@@ -7,7 +7,9 @@ import { buildSystemPrompt } from "./prompt.js";
 import { createPhoneServer } from "./tools/phoneServer.js";
 import { RunState } from "./tools/state.js";
 
-export const MODEL = "claude-opus-5-5";
+/** A model suited to everyday phone tasks; AGENT_MODEL (container env) overrides it. */
+export const DEFAULT_MODEL = "claude-sonnet-5-5";
+export const agentModel = (env: NodeJS.ProcessEnv = process.env): string => env.AGENT_MODEL?.trim() || DEFAULT_MODEL;
 /** Agent SDK cwd: skills live in .claude/skills here. The container image copies agent/workspace to the default. */
 export const workspaceDir = (): string => process.env.AGENT_WORKSPACE ?? "/home/node/workspace";
 export const MAX_TURNS = 60;
@@ -68,7 +70,7 @@ export function pointerModeFor(input: StartAgentRun, status?: RigStatus): Pointe
   return status?.bridge.mode ?? (input.platform === "android" ? "touch" : "abs_mouse");
 }
 
-export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ outcome: Outcome; summary: string }> {
+export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ outcome: Outcome; summary: string; costUsd?: number }> {
   const emit = async (ev: RunEvent) => {
     try {
       await deps.events(ev);
@@ -82,6 +84,7 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
 
   let outcome: Outcome = "failed";
   let summary = "the agent ended without a result";
+  let costUsd: number | undefined;
   try {
     await emit({ type: "status", status: "running" });
     const state = deps.state ?? new RunState();
@@ -94,7 +97,7 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
       })],
     });
     const options: Options = {
-      model: MODEL,
+      model: agentModel(),
       systemPrompt: buildSystemPrompt(input, deps.status),
       tools: [],
       mcpServers: { phone },
@@ -115,6 +118,8 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
         const text = m.message.content.flatMap((b) => (b.type === "text" && b.text.trim() ? [b.text] : [])).join("\n");
         if (text) await emit({ type: "agent_text", text });
       } else if (m.type === "result") {
+        costUsd = m.total_cost_usd;
+        console.log("run", input.runId, "result", m.subtype, "turns", m.num_turns, "cost_usd", m.total_cost_usd);
         if (m.subtype === "success") {
           outcome = "succeeded";
           summary = m.result;
@@ -138,5 +143,5 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
     summary = `${summary} [${note}]`;
   }
   await emit({ type: "done", outcome, summary });
-  return { outcome, summary };
+  return costUsd === undefined ? { outcome, summary } : { outcome, summary, costUsd };
 }

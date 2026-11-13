@@ -1,5 +1,5 @@
-// Container entry point. Env: ANTHROPIC_API_KEY (read by the Agent SDK), optional ANTHROPIC_WORKSPACE_ID, INTERNAL_TOKEN,
-// HUB_BASE_URL, PORT.
+// Container entry point. Env: ANTHROPIC_API_KEY (read by the Agent SDK), optional ANTHROPIC_WORKSPACE_ID and AGENT_MODEL,
+// INTERNAL_TOKEN, HUB_BASE_URL, PORT.
 import type { RigStatus } from "@esp-auto/contracts";
 import { HttpHubClient } from "./hubHttp.js";
 import { InternalApi } from "./internalApi.js";

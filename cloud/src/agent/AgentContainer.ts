@@ -2,13 +2,14 @@
 import { Container } from "@cloudflare/containers";
 import type { Env } from "../env.js";
 
-/** Optional secret for an API key not scoped to a workspace (the API then wants an anthropic-workspace-id header). */
-type AgentEnv = Env & { ANTHROPIC_WORKSPACE_ID?: string };
+/** Optional: AGENT_MODEL overrides the agent's default model (Sonnet 5.5). */
+type AgentEnv = Env & { AGENT_MODEL?: string };
 
 /** The only Worker values the container sees. */
 export function agentEnvVars(env: AgentEnv): Record<string, string> {
   const vars: Record<string, string> = { ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY, INTERNAL_TOKEN: env.INTERNAL_TOKEN, HUB_BASE_URL: env.HUB_BASE_URL };
   if (env.ANTHROPIC_WORKSPACE_ID) vars.ANTHROPIC_WORKSPACE_ID = env.ANTHROPIC_WORKSPACE_ID;
+  if (env.AGENT_MODEL) vars.AGENT_MODEL = env.AGENT_MODEL;
   return vars;
 }
 

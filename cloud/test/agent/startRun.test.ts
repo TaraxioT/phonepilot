@@ -51,6 +51,11 @@ describe("AgentContainer", () => {
     expect(agentEnvVars(env)).toEqual({ ANTHROPIC_API_KEY: "k", INTERNAL_TOKEN: "t", HUB_BASE_URL: "https://hub.test" });
   });
 
+  it("adds AGENT_MODEL only when it is set", () => {
+    const env = { ANTHROPIC_API_KEY: "k", INTERNAL_TOKEN: "t", HUB_BASE_URL: "https://hub.test", AGENT_MODEL: "claude-opus-5-5" } as unknown as Env;
+    expect(agentEnvVars(env)).toEqual({ ANTHROPIC_API_KEY: "k", INTERNAL_TOKEN: "t", HUB_BASE_URL: "https://hub.test", AGENT_MODEL: "claude-opus-5-5" });
+  });
+
   it("adds ANTHROPIC_WORKSPACE_ID when the secret is set", () => {
     const env = { ANTHROPIC_API_KEY: "k", INTERNAL_TOKEN: "t", HUB_BASE_URL: "https://hub.test", ANTHROPIC_WORKSPACE_ID: "wrkspc_01abc" } as unknown as Env;
     expect(agentEnvVars(env)).toEqual({ ANTHROPIC_API_KEY: "k", INTERNAL_TOKEN: "t", HUB_BASE_URL: "https://hub.test", ANTHROPIC_WORKSPACE_ID: "wrkspc_01abc" });

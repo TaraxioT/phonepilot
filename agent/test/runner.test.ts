@@ -2,14 +2,14 @@ import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { RunEvent, StartAgentRun } from "@esp-auto/contracts";
 import { FakeHub } from "@esp-auto/core/testing";
 import { describe, expect, it } from "vitest";
-import { placementNote, type QueryFn, runAgent, sdkEnv } from "../src/runner.js";
+import { agentModel, placementNote, type QueryFn, runAgent, sdkEnv } from "../src/runner.js";
 import { RunState } from "../src/tools/state.js";
 
 const input: StartAgentRun = { runId: "run_01", rigId: "rig_01", kind: "agent", prompt: "Open Settings", platform: "ios" };
 
 const assistant = (text: string) => ({ type: "assistant", message: { content: [{ type: "text", text }] }, parent_tool_use_id: null }) as unknown as SDKMessage;
-const result = (subtype: "success" | "error_max_turns", text = "done") =>
-  ({ type: "result", subtype, result: text, is_error: subtype !== "success", num_turns: 1, errors: [] }) as unknown as SDKMessage;
+const result = (subtype: "success" | "error_max_turns", text = "done", total_cost_usd = 0.0123) =>
+  ({ type: "result", subtype, result: text, is_error: subtype !== "success", num_turns: 1, errors: [], total_cost_usd }) as unknown as SDKMessage;
 
 function fakeQuery(script: (opts: Options) => AsyncGenerator<SDKMessage>) {
   const seen: { prompt: string; options: Options }[] = [];
@@ -33,7 +33,7 @@ describe("runAgent", () => {
     });
     const { events, sink } = collect();
     const out = await runAgent(input, { hub: new FakeHub(), events: sink, signal: new AbortController().signal, queryImpl: q });
-    expect(out).toEqual({ outcome: "succeeded", summary: "Settings is open." });
+    expect(out).toEqual({ outcome: "succeeded", summary: "Settings is open.", costUsd: 0.0123 });
     expect(events).toEqual([
       { type: "status", status: "running" },
       { type: "agent_text", text: "Looking at the screen." },
@@ -47,7 +47,7 @@ describe("runAgent", () => {
     });
     await runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q });
     const o = seen[0]!.options;
-    expect(o.model).toBe("claude-opus-5-5");
+    expect(o.model).toBe("claude-sonnet-5-5");
     expect(o.tools).toEqual([]);
     expect(Object.keys(o.mcpServers ?? {})).toEqual(["phone"]);
     expect(o.allowedTools).toEqual(["mcp__phone__*"]);
@@ -77,7 +77,7 @@ describe("runAgent", () => {
     });
     const { events, sink } = collect();
     const out = await runAgent(input, { hub: new FakeHub(), events: sink, signal: new AbortController().signal, queryImpl: q });
-    expect(out).toEqual({ outcome: "failed", summary: "boom" });
+    expect(out).toMatchObject({ outcome: "failed", summary: "boom" });
     expect(events.at(-1)).toEqual({ type: "done", outcome: "failed", summary: "boom" });
   });
 
@@ -116,7 +116,7 @@ describe("runAgent", () => {
     });
     const { events, sink } = collect();
     const out = await runAgent(input, { hub: new FakeHub(), events: sink, signal: new AbortController().signal, queryImpl: q, state });
-    expect(out).toEqual({ outcome: "failed", summary: "Settings is not installed" });
+    expect(out).toMatchObject({ outcome: "failed", summary: "Settings is not installed" });
     expect(events.at(-1)).toEqual({ type: "done", outcome: "failed", summary: "Settings is not installed" });
   });
 
@@ -174,6 +174,27 @@ describe("runAgent", () => {
       .toBe("container lhr01 WEUR GB, egress colo=LHR loc=GB");
     const down = (async () => { throw new Error("offline"); }) as typeof fetch;
     expect(await placementNote({}, down)).toBe("container unknown, egress unknown");
+  });
+
+  it("the model defaults to Sonnet 5.5 and AGENT_MODEL overrides it", () => {
+    expect(agentModel({})).toBe("claude-sonnet-5-5");
+    expect(agentModel({ AGENT_MODEL: "  " })).toBe("claude-sonnet-5-5");
+    expect(agentModel({ AGENT_MODEL: "claude-opus-5-5" })).toBe("claude-opus-5-5");
+  });
+
+  it("passes AGENT_MODEL to the query", async () => {
+    const { q, seen } = fakeQuery(async function* () {
+      yield result("success");
+    });
+    const before = process.env.AGENT_MODEL;
+    process.env.AGENT_MODEL = "claude-opus-5-5";
+    try {
+      await runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q });
+    } finally {
+      if (before === undefined) delete process.env.AGENT_MODEL;
+      else process.env.AGENT_MODEL = before;
+    }
+    expect(seen[0]!.options.model).toBe("claude-opus-5-5");
   });
 
   it("sdkEnv turns ANTHROPIC_WORKSPACE_ID into the anthropic-workspace-id header for keys not scoped to a workspace", () => {
