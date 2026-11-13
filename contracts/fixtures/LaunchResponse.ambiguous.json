@@ -1,0 +1,16 @@
+{
+  "t": "launch",
+  "id": "01JCF8Z5Q7H3K9M2N4P6R8T0VW",
+  "ok": false,
+  "err": "ambiguous",
+  "candidates": [
+    {
+      "label": "WhatsApp",
+      "pkg": "com.whatsapp"
+    },
+    {
+      "label": "WhatsApp Business",
+      "pkg": "com.whatsapp.w4b"
+    }
+  ]
+}

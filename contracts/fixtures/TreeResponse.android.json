@@ -15,6 +15,19 @@
       "y": 0.9,
       "w": 0.1,
       "h": 0.05
+    },
+    {
+      "id": "n2",
+      "desc": "Photo, 04:06",
+      "cls": "android.widget.CheckBox",
+      "clickable": true,
+      "editable": false,
+      "x": 0.1,
+      "y": 0.3,
+      "w": 0.3,
+      "h": 0.15,
+      "checked": true,
+      "selected": true
     }
   ],
   "fg": "com.whatsapp",

@@ -19,10 +19,14 @@ const Ts = z.number().int(); // epoch ms
 // Rigs
 export const Rig = z.object({ id: z.string(), name: z.string().min(1).max(80), platform: Platform, createdAt: Ts });
 export const RigListResponse = z.object({ rigs: z.array(Rig.extend({ status: RigStatus })) });
-export const CreateRigRequest = z.object({ name: z.string().min(1).max(80), platform: Platform });
+/** Both optional for one-click "Add phone": name defaults to "Phone N"; platform defaults to android and is corrected
+ * from the phone's hello when it first connects. */
+export const CreateRigRequest = z.object({ name: z.string().min(1).max(80).optional(), platform: Platform.optional() });
 /** Tokens are shown once; only SHA-256 hashes are stored. */
 export const CreateRigResponse = z.object({ rigId: z.string(), bridgeToken: z.string(), phoneToken: z.string(),
-  phonePairingUri: z.string().startsWith("phonebridge://pair?") });
+  phonePairingUri: z.string().startsWith("phonebridge://pair?"),
+  /** https://<origin>/pair#r=<rigId>&t=<phoneToken>: what the website's QR encodes (contracts/src/api.ts). */
+  pairingLink: z.string().url() });
 
 // Frames
 /** A Frame without its bytes; fetch the JPEG from GET /api/frames/:frameKey. */
@@ -35,6 +39,9 @@ export const SnapshotResponse = z.object({ frame: FrameMeta });
 export const ClipboardRequest = z.object({ text: z.string().max(4000) });
 /** POST /internal/rigs/:rigId/screenshot. */
 export const SaveScreenshotResponse = z.object({ name: z.string() });
+/** POST /internal/rigs/:rigId/launch. */
+export const LaunchAppRequest = z.object({ name: z.string().min(1).max(100), runId: z.string().optional() });
+export const LaunchAppResponse = z.object({ pkg: z.string(), label: z.string() });
 
 // Runs
 export const Run = z.object({ id: z.string(), rigId: z.string(), kind: RunKind, status: RunStatus, prompt: z.string().nullable(),
@@ -100,6 +107,8 @@ export type InternalFrameResponse = z.infer<typeof InternalFrameResponse>;
 export type SnapshotResponse = z.infer<typeof SnapshotResponse>;
 export type ClipboardRequest = z.infer<typeof ClipboardRequest>;
 export type SaveScreenshotResponse = z.infer<typeof SaveScreenshotResponse>;
+export type LaunchAppRequest = z.infer<typeof LaunchAppRequest>;
+export type LaunchAppResponse = z.infer<typeof LaunchAppResponse>;
 export type Run = z.infer<typeof Run>;
 export type StartRunRequest = z.infer<typeof StartRunRequest>;
 export type StartRunResponse = z.infer<typeof StartRunResponse>;

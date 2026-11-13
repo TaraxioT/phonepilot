@@ -5,13 +5,24 @@ import { Norm } from "./device.js";
 export const Platform = z.enum(["ios", "android"]);
 export const OcrBox = z.object({ text: z.string(), x: Norm, y: Norm, w: Norm, h: Norm, conf: z.number().min(0).max(1) });
 export const A11yNode = z.object({ id: z.string(), text: z.string().optional(), desc: z.string().optional(), cls: z.string(),
-  clickable: z.boolean(), editable: z.boolean(), x: Norm, y: Norm, w: Norm, h: Norm });
+  clickable: z.boolean(), editable: z.boolean(), x: Norm, y: Norm, w: Norm, h: Norm,
+  // State flags (Android). Absent = not applicable / false, so older phones and iOS stay valid.
+  /** Present only on checkable nodes (checkboxes, switches, selectable photos): its checked state. */
+  checked: z.boolean().optional(),
+  /** true when the node is selected (tabs, chips, picked items). */
+  selected: z.boolean().optional(),
+  /** true when the node has input focus. */
+  focused: z.boolean().optional(),
+  /** true when the node is disabled (greyed out, not tappable). */
+  disabled: z.boolean().optional() });
 export const PhoneHello = z.object({ t: z.literal("hello"), role: z.literal("phone"), platform: Platform, appVer: z.string(), osVer: z.string(),
   screen: z.object({ w: z.number().int(), h: z.number().int() }), caps: z.object({ ocr: z.boolean(), a11y: z.boolean(), findPointer: z.boolean(), clipboard: z.boolean(),
     /** Android with the accessibility service: answers tree_req and wait_req, and settles frames on UI events (quietMs). */
     events: z.boolean().default(false),
     /** Can save the current screen to the phone's gallery (save_image_req). */
-    saveImage: z.boolean().default(false) }) });
+    saveImage: z.boolean().default(false),
+    /** Can open an app by name itself (launch_req), no keyboard or app drawer needed. */
+    launch: z.boolean().default(false) }) });
 export const FrameOptions = z.object({ maxSide: z.number().int().min(256).max(1600).default(1024), quality: z.number().min(0.3).max(0.95).default(0.7),
   ocr: z.boolean().default(true), a11y: z.boolean().default(true), settleMs: z.number().int().min(0).max(3000).default(300),
   /**
@@ -60,6 +71,17 @@ export const SaveImageResponse = z.object({ t: z.literal("save_image"), id: z.st
   name: z.string().max(200).optional(),
   err: z.enum(["not_broadcasting", "internal"]).optional() });
 
+// ── Opening apps directly (Android, caps.launch) ──
+/** Opens an app by its launcher label (case-insensitive; exact, then prefix, then contains) or by package name. */
+export const LaunchRequest = z.object({ t: z.literal("launch_req"), id: z.string(), name: z.string().min(1).max(100) });
+export const LaunchCandidate = z.object({ label: z.string().max(100), pkg: z.string().max(200) });
+export const LaunchResponse = z.object({ t: z.literal("launch"), id: z.string(), ok: z.boolean(),
+  /** The app that was opened, when ok. */
+  pkg: z.string().max(200).optional(), label: z.string().max(100).optional(),
+  /** not_found: no launcher app matches · ambiguous: several match equally well (see candidates) · internal. */
+  err: z.enum(["not_found", "ambiguous", "internal"]).optional(),
+  candidates: z.array(LaunchCandidate).max(8).optional() });
+
 /** Max JPEG payload in bytes (stays under the 1 MiB Workers WebSocket message limit after base64). */
 export const MAX_JPEG_BYTES = 512 * 1024;
 
@@ -82,4 +104,7 @@ export type WaitResponse = z.infer<typeof WaitResponse>;
 export type TreeError = z.infer<typeof TreeError>;
 export type SaveImageRequest = z.infer<typeof SaveImageRequest>;
 export type SaveImageResponse = z.infer<typeof SaveImageResponse>;
+export type LaunchRequest = z.infer<typeof LaunchRequest>;
+export type LaunchCandidate = z.infer<typeof LaunchCandidate>;
+export type LaunchResponse = z.infer<typeof LaunchResponse>;
 export type Frame = Omit<z.infer<typeof FrameResponse>, "t" | "id" | "jpegB64"> & { frameKey: string; jpeg: Uint8Array };

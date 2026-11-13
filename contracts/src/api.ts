@@ -47,6 +47,11 @@ export interface HubClient {
   waitText?(req: WaitTextInput): Promise<WaitTextResult>;
   /** Saves the current screen to the phone's gallery; resolves with the file name. unsupported_on_platform without caps.saveImage. */
   saveScreenshot?(opts?: { runId?: string }): Promise<{ name: string }>;
+  /**
+   * Opens an app by name on the phone itself (caps.launch). Throws not_found (no such app), bad_request (ambiguous: the
+   * detail lists the candidates as "Label (pkg)"), unsupported_on_platform without caps.launch: fall back to the UI flow.
+   */
+  launchApp?(input: { name: string; runId?: string }): Promise<{ pkg: string; label: string }>;
 }
 
 export interface WaitTextInput { text: string; absent?: boolean; timeoutMs?: number; quietMs?: number; maxSettleMs?: number; runId?: string }
@@ -71,9 +76,14 @@ export interface WaitTextResult { hit: boolean; tree: TreeSnapshot }
 //  POST /internal/rigs/:rigId/tree TreeOptions&{runId?} → TreeSnapshot (nothing stored in R2)
 //  POST /internal/rigs/:rigId/wait WaitTextInput → WaitTextResult
 //  POST /internal/rigs/:rigId/screenshot {runId?} → SaveScreenshotResponse
+//  POST /internal/rigs/:rigId/launch {name, runId?} → LaunchAppResponse
 //  POST /internal/rigs/:rigId/clipboard {text} · GET /internal/rigs/:rigId/status
 //  POST /internal/approvals {runId,rigId,summary,frameKey} → {approvalId}
 //  GET  /internal/approvals/:id?waitMs=25000 → {status}
 //  POST /internal/runs/:runId/events RunEvent → 204
 //  POST /internal/recipes {runId, draft: RecipeDraft, recipeId?} → {recipeId, version}
 // Phone pairing URI: phonebridge://pair?u=<urlencoded worker origin>&r=<rigId>&t=<phoneToken>
+// Pairing link (preferred, one scan with the phone's camera): https://<worker origin>/pair#r=<rigId>&t=<phoneToken>
+//   Android App Link / iOS Universal Link: opens PhoneBridge directly; the origin is the link's own origin, so a link
+//   from a verified origin needs no confirmation. The token sits in the fragment, so it never reaches the server; if
+//   the app isn't installed the /pair page (public, outside Access) explains how to get it.
