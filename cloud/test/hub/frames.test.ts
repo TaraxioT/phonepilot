@@ -1,11 +1,11 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
-import { CmdEnvelope, FrameRequest, hubErrorCode, InternalFrameResponse, StoredRunEvent, UiMessage } from "@esp-auto/contracts";
+import { CmdEnvelope, FrameRequest, hubErrorCode, InternalFrameResponse, MAX_JPEG_BYTES, SnapshotResponse, StoredRunEvent, UiMessage } from "@esp-auto/contracts";
 import { describe, expect, it } from "vitest";
 import { hubFor } from "../../src/hub/client.js";
 import type { DeviceHub } from "../../src/hub/DeviceHub.js";
 import { decodeBase64, encodeBase64, frameKey, isLandscape } from "../../src/hub/frames.js";
-import { createRig, internal } from "../routes/helpers.js";
+import { api, createRig, internal } from "../routes/helpers.js";
 import { openBridge, openPhone, openUi, sleep, type TestSocket } from "./sockets.js";
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 0xff, 0xd9]);
@@ -134,6 +134,66 @@ describe("frames", () => {
     expect(decodeBase64(body.jpegB64)).toEqual(JPEG);
     expect(body.frame).toMatchObject({ w: 1206, h: 2622, ocr });
     expect(body.frame).not.toHaveProperty("jpeg");
+  });
+
+  /** 400 Android-sized accessibility nodes, about 200 bytes each as JSON. */
+  const nodes = Array.from({ length: 400 }, (_, i) => ({ id: `n${i}`, text: `Row ${i}: a fairly long list item label`, desc: `button ${i}`,
+    cls: "android.widget.TextView", clickable: i % 3 === 0, editable: i % 50 === 0, x: (i % 10) / 10, y: (i % 40) / 40, w: 0.1, h: 0.025 }));
+  const richFrame = (id: string, jpeg = JPEG) =>
+    ({ t: "frame", id, ts: Date.now(), w: 1206, h: 2622, jpegB64: encodeBase64(jpeg), ocr: [], a11y: nodes, fg: "com.example.bank", hidden: true });
+
+  it("frame_req asks for the accessibility tree by default", async () => {
+    const { phone, hub } = await rigWithPhone();
+    autoFrame(phone);
+    await hub.getFrame({ settleMs: 0 });
+    expect(FrameRequest.parse(phone.all(isFrameReq)[0]).a11y).toBe(true);
+  });
+
+  it("fg, hidden and 400 a11y nodes reach getFrame, /internal frame and the UI snapshot", async () => {
+    const { rig, phone, hub } = await rigWithPhone("android");
+    autoFrame(phone, (id) => richFrame(id));
+
+    const frame = await hub.getFrame({ settleMs: 0 });
+    expect(frame.fg).toBe("com.example.bank");
+    expect(frame.hidden).toBe(true);
+    expect(frame.a11y).toEqual(nodes);
+
+    const res = await internal(`/internal/rigs/${rig.rigId}/frame`, { method: "POST", body: JSON.stringify({ settleMs: 0 }) });
+    expect(res.status).toBe(200);
+    const body = InternalFrameResponse.parse(await res.json());
+    expect(body.frame).toMatchObject({ fg: "com.example.bank", hidden: true });
+    expect(body.frame.a11y).toEqual(nodes);
+
+    const snap = await api(`/api/rigs/${rig.rigId}/snapshot`, { method: "POST" });
+    expect(snap.status).toBe(200);
+    const { frame: meta } = SnapshotResponse.parse(await snap.json());
+    expect(meta).toMatchObject({ fg: "com.example.bank", hidden: true });
+    expect(meta.a11y).toHaveLength(400);
+  });
+
+  it("fg and hidden are left out when the phone doesn't send them", async () => {
+    const { phone, hub } = await rigWithPhone();
+    autoFrame(phone);
+    const frame = await hub.getFrame({ settleMs: 0 });
+    expect(frame).not.toHaveProperty("fg");
+    expect(frame).not.toHaveProperty("hidden");
+    expect(frame).not.toHaveProperty("a11y");
+  });
+
+  it("a max-size JPEG with 400 a11y nodes fits through the phone socket and RPC", async () => {
+    const { rig, phone, hub } = await rigWithPhone("android");
+    const big = new Uint8Array(MAX_JPEG_BYTES);
+    big.set([0xff, 0xd8]);
+    big.set([0xff, 0xd9], big.length - 2);
+    const msg = richFrame("x", big);
+    // The phone → hub message stays far below the 32 MiB WebSocket and RPC limits.
+    expect(JSON.stringify(msg).length).toBeLessThan(1024 * 1024);
+    autoFrame(phone, (id) => richFrame(id, big));
+    const frame = await hub.getFrame({ settleMs: 0 });
+    expect(frame.jpeg.byteLength).toBe(MAX_JPEG_BYTES);
+    expect(frame.a11y).toHaveLength(400);
+    const res = await internal(`/internal/rigs/${rig.rigId}/frame`, { method: "POST", body: JSON.stringify({ settleMs: 0 }) });
+    expect(InternalFrameResponse.parse(await res.json()).frame.a11y).toHaveLength(400);
   });
 });
 

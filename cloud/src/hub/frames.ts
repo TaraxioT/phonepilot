@@ -39,6 +39,8 @@ export async function storeFrame(bucket: R2Bucket, rigId: string, res: FrameResp
   const frame: Frame = { ts: res.ts, w: res.w, h: res.h, ocr: res.ocr, frameKey: key, jpeg };
   if (res.a11y !== undefined) frame.a11y = res.a11y;
   if (res.pointer !== undefined) frame.pointer = res.pointer;
+  if (res.fg !== undefined) frame.fg = res.fg;
+  if (res.hidden !== undefined) frame.hidden = res.hidden;
   return frame;
 }
 
