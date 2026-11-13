@@ -29,6 +29,11 @@ data class Facts(
     val wifiConnected: Boolean = false,
     val cloudOnline: Boolean = false,
     val sharing: Boolean = false,
+    /**
+     * The accessibility service is on and can take screenshots (Android 11+): frames need no screen sharing, so the
+     * Screen sharing row disappears.
+     */
+    val a11yScreenshots: Boolean = false,
     val testTapPassed: Boolean = false,
     val testTapSkipped: Boolean = false,
 )
@@ -50,10 +55,19 @@ object Wizard {
         Step.BOARD -> f.boardBonded
         Step.WIFI -> f.boardBonded && f.wifiConnected
         Step.CLOUD -> f.boardBonded && f.wifiConnected && f.cloudOnline
-        Step.SHARING -> f.sharing
+        Step.SHARING -> f.sharing || f.a11yScreenshots
         Step.TEST_TAP -> f.testTapPassed || f.testTapSkipped
         Step.READY -> false
     }
+
+    /** Whether the row is on the checklist at all: Screen sharing only while screenshots need it. */
+    fun shown(step: Step, f: Facts): Boolean = when (step) {
+        Step.SHARING -> !f.a11yScreenshots
+        else -> true
+    }
+
+    /** The checklist's rows (everything shown before READY). */
+    fun rows(f: Facts): List<Step> = steps.filter { it != Step.READY && shown(it, f) }
 
     /** The row being worked on: the first that isn't done (READY once everything is). */
     fun current(f: Facts): Step = steps.first { !isDone(it, f) }
@@ -71,9 +85,9 @@ object Wizard {
     /** Whether the row finishes without the user touching the phone. */
     fun automatic(step: Step): Boolean = step.human == null
 
-    /** 0..1: done rows out of the rows before READY. */
+    /** 0..1: done rows out of the shown rows before READY. */
     fun progress(f: Facts): Float {
-        val rows = steps.filter { it != Step.READY }
+        val rows = rows(f)
         return rows.count { isDone(it, f) }.toFloat() / rows.size
     }
 }

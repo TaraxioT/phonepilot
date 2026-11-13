@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Compose draws everything; this only avoids a white flash before the first frame. Dark by default. -->
+    <!-- Compose draws everything; this only avoids a white flash before the first frame. Board purple. -->
     <style name="Theme.PhoneBridge" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/brand_navy</item>
+        <item name="android:windowBackground">@color/board</item>
         <item name="android:colorAccent">@color/brand_accent</item>
     </style>
 </resources>

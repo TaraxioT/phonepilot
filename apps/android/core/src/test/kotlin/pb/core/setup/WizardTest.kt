@@ -134,4 +134,19 @@ class WizardTest {
         assertFalse(TapCheck.hit(t, 0.5, 0.6, aspect))                 // 10% of the height is ~22% of the width
         assertFalse(TapCheck.hit(t, 0.75, 0.5, aspect))
     }
+
+    @Test fun `with accessibility screenshots the Screen sharing row disappears and counts as done`() {
+        val f = Facts(paired = true, requiredPermissions = true, optionalPermissions = true, boardChosen = true, boardBonded = true,
+            wifiConnected = true, cloudOnline = true, a11yScreenshots = true)
+        assertFalse(Wizard.shown(Step.SHARING, f))
+        assertFalse(Step.SHARING in Wizard.rows(f))
+        assertEquals(Step.TEST_TAP, Wizard.current(f))                // straight past sharing
+        assertEquals(6, Wizard.rows(f).size)
+        assertEquals(5f / 6, Wizard.progress(f), 1e-6f)
+        // The service turned off again: the row comes back and is the current one.
+        val off = f.copy(a11yScreenshots = false)
+        assertTrue(Wizard.shown(Step.SHARING, off))
+        assertEquals(Step.SHARING, Wizard.current(off))
+        assertEquals(7, Wizard.rows(off).size)
+    }
 }

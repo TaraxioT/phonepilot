@@ -12,7 +12,7 @@ export type StatusRowProps = {
   title?: string;
 };
 
-/** Console StatusRow: Lamp + label + value + an optional trailing one-tap fix. Renders an `<li>`; put it in a list. */
+/** Bench StatusRow: Lamp + label + value + an optional trailing one-tap fix. Renders an `<li>`; put it in a list. */
 export function StatusRow({ state, label, value, action, hint, title }: StatusRowProps) {
   return (
     <li className="status-row" data-state={state}>

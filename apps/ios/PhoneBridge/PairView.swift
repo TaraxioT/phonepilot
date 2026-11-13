@@ -13,10 +13,11 @@ struct PairView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
                 hero
-                Card(legend: "Or scan it here") {
+                Card(label: "Or scan it here") {
                     QRScannerView { model.open($0) }
                         .frame(height: 280)
                         .clipShape(RoundedRectangle(cornerRadius: Radius.md))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(Color.ink, lineWidth: Metrics.border))
                         .accessibilityLabel("Camera viewfinder for the pairing code")
                 }
                 if let err = model.pairError {
@@ -32,33 +33,36 @@ struct PairView: View {
         .toolbar(.hidden, for: .navigationBar)
     }
 
+    /// Straight on the board, like the silkscreen legend next to a connector.
     private var hero: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            Lamp(state: .working, legend: "PhoneBridge", value: "waiting for a pairing code")
-            Text("Pair this phone").type(.display).foregroundStyle(.ink)
+            Lamp(state: .working, label: "PhoneBridge", value: "waiting for a pairing code")
+            Text("Pair this phone").type(.display).foregroundStyle(.onBoard)
+                .fixedSize(horizontal: false, vertical: true)
             Text("On your computer, open esp-auto and choose Add phone. Point the Camera app at the code: PhoneBridge opens and pairs by itself.")
-                .type(.body).foregroundStyle(.ink2)
+                .type(.body).foregroundStyle(.onBoard2)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(Space.l)
+        .padding(.top, Space.l)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.brandGradient, in: RoundedRectangle(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Color.line, lineWidth: 1))
     }
 
     @ViewBuilder private var paste: some View {
         if showPaste {
-            Card(legend: "Paste the link") {
-                TextField("https://…/pair#r=…&t=…", text: $manual, axis: .vertical)
+            Card(label: "Paste the link") {
+                TextField("Pairing link", text: $manual,
+                          prompt: Text(verbatim: "https://…/pair#r=…&t=…").foregroundStyle(Color.ink2), axis: .vertical)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
                     .type(.mono)
                     .foregroundStyle(.ink)
-                    .consoleField()
+                    .tint(.ink)
+                    .boardField()
                 Button("Pair") { model.open(manual) }
-                    .buttonStyle(.secondary)
+                    .buttonStyle(.primary)
                     .disabled(manual.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .padding(.top, Space.xxs)
             }
         } else {
             Button("Paste a link instead") { withAnimation(Motion.base) { showPaste = true } }

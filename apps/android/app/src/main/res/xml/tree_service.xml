@@ -2,13 +2,15 @@
 <!-- Read-only: no gestures, no key filtering. Content is read only when a frame, tree or wait asks for it; events
      only timestamp UI changes (settling and waking waits), they never read the tree.
      isAccessibilityTool: apps that mark views accessibilityDataSensitive (and are blanked by screen-share
-     protection) still expose them to accessibility tools, so the agent can read and tap them. -->
+     protection) still expose them to accessibility tools, so the agent can read and tap them.
+     canTakeScreenshot: on Android 11+ frames come from AccessibilityService.takeScreenshot, so no screen sharing. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewScrolled|typeWindowsChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagRetrieveInteractiveWindows|flagReportViewIds|flagIncludeNotImportantViews"
     android:canPerformGestures="false"
     android:canRetrieveWindowContent="true"
+    android:canTakeScreenshot="true"
     android:description="@string/a11y_description"
     android:isAccessibilityTool="true"
     android:notificationTimeout="50" />

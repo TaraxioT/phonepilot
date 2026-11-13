@@ -4,7 +4,7 @@ import { Lamp, type LampState } from "./Lamp";
 import { QrCode } from "./QrCode";
 
 /**
- * Console QrPanel: a white tile (the QR needs a light quiet zone) on surface, the link under it in mono with a copy
+ * Bench QrPanel: a white tile (the QR needs a light quiet zone) on a card, the link under it in mono with a copy
  * button, and a lamp that turns ok the moment the phone connects.
  */
 export function QrPanel({ value, label, instruction, lamp, linkLabel }: {

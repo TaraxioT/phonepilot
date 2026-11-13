@@ -19,9 +19,9 @@ import pb.app.setup.SetupController
 fun App(c: SetupController, host: Host) {
     val screen by c.screen.collectAsState()
     BackHandler(enabled = screen != Screen.Status && !(screen == Screen.Wizard && !c.store.setupComplete)) { c.back() }
-    Surface(Modifier.fillMaxSize(), color = Console.ground, contentColor = Console.ink) {
+    Surface(Modifier.fillMaxSize(), color = Board.board, contentColor = Board.onBoard) {
         AnimatedContent(targetState = screen, label = "screen",
-            transitionSpec = { fadeIn(tween(Console.baseMs, easing = Console.easing)) togetherWith fadeOut(tween(Console.fastMs)) }) { sc ->
+            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) }) { sc ->
             when (sc) {
                 Screen.Wizard -> WizardScreen(c, host)
                 is Screen.Single -> SinglePage(c, host, sc.step)

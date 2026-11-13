@@ -1,6 +1,7 @@
 package pb.app.setup
 
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
@@ -18,6 +19,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import pb.app.BuildConfig
 import pb.app.PhoneBridgeApp
 import pb.app.RigState
+import pb.app.TreeService
 import pb.app.api.AppApi
 import pb.app.api.AppApiException
 import pb.app.api.FakeAppApi
@@ -28,6 +30,7 @@ import pb.app.board.BoardLink
 import pb.app.board.FakeBoardLink
 import pb.app.board.FoundBoard
 import pb.app.board.LinkState
+import pb.core.FrameSources
 import pb.core.setup.BoardPick
 import pb.core.setup.DeviceAck
 import pb.core.setup.Facts
@@ -116,6 +119,7 @@ class SetupController(private val app: PhoneBridgeApp) {
             wifiConnected = s?.wifi == WifiState.CONNECTED,
             cloudOnline = s?.server == ServerState.ONLINE && (simulated || s.rigId == null || s.rigId == pairing?.rigId),
             sharing = RigState.flow.value.capturing,
+            a11yScreenshots = FrameSources.a11yScreenshots(Build.VERSION.SDK_INT, TreeService.instance != null),
             testTapPassed = store.testTapPassed,
             testTapSkipped = store.testTapSkipped,
         )

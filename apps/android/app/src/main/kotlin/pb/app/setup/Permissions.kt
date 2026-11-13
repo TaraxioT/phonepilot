@@ -126,7 +126,8 @@ object Permissions {
                 if (store.backgroundPowerOpened) true else null, intent = it,
                 tip = "This opens the list of all apps: find PhoneBridge and choose \"Allow background power usage\". PhoneBridge can't read this setting, so it can't tick it for you."))
         }
-        add(PermissionRow(PermissionRow.Id.LAYOUT, "Read the screen layout", "Recommended. Lets the agent read button labels, not just pixels. Read-only: it never taps.", false,
+        add(PermissionRow(PermissionRow.Id.LAYOUT, "Read the screen layout", if (Build.VERSION.SDK_INT >= 30) "Recommended. Takes the screenshots, so no screen sharing is needed, and lets the agent read button labels. It never taps."
+            else "Recommended. Lets the agent read button labels, not just pixels. Read-only: it never taps.", false,
             layoutEnabled(ctx), intent = accessibilityIntents(ctx).first(),
             tip = "If PhoneBridge is greyed out there: open App info → ⋮ → Allow restricted settings, then try again."))
     }

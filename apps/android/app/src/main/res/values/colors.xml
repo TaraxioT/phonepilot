@@ -3,4 +3,6 @@
 <resources>
     <color name="brand_accent">#22D3EE</color>
     <color name="brand_navy">#0F172A</color>
+    <!-- Board ground (design/tokens.json app.color.board): the window before Compose draws. -->
+    <color name="board">#4B2A86</color>
 </resources>

@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- The phone socket without screen sharing (accessibility screenshots, Android 11+): specialUse, since dataSync
+         is capped at 6 h a day on Android 15 and this connection stays up while the rig may need it. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -69,10 +72,16 @@
             </intent-filter>
         </activity>
 
+        <!-- mediaProjection only while screen sharing runs (Android 10, or the accessibility service off);
+             specialUse otherwise. CaptureService picks the type for each startForeground. -->
         <service
             android:name=".CaptureService"
             android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
+            android:foregroundServiceType="mediaProjection|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the connection to the user's own esp-auto rig open so it can request on-demand screenshots and the screen layout of this phone, which a paired Bluetooth board then taps. No data is sent unless the rig asks." />
+        </service>
 
         <service
             android:name=".TreeService"

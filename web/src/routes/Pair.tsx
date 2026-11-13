@@ -37,18 +37,21 @@ export function Pair() {
 
   return (
     <div className="pair">
-      <header className="pair-hero">
-        <div className="pair-hero-inner">
+      <header className="topbar pair-bar">
+        <div className="topbar-inner">
           <p className="pair-brand"><img src="/favicon.svg" alt="" width={32} height={32} /><span>PhoneBridge</span></p>
+        </div>
+      </header>
+      <div className="ruler" aria-hidden />
+
+      <main className="pair-body">
+        <div className="pair-hero on-mat">
           <h1 className="display">{phone ? "Pair this phone with esp-auto" : "Open this link on the phone"}</h1>
           <p className="lede">
             esp-auto lets someone give {phone ? "this phone" : "a phone"} tasks from a website. The PhoneBridge app on the phone
             does the tapping.
           </p>
         </div>
-      </header>
-
-      <main className="pair-body">
         {!pairing ? (
           <Card title="This pairing link is incomplete">
             <p>Make a new one: on the esp-auto website, open Phones and press Add phone.</p>
@@ -69,7 +72,7 @@ export function Pair() {
               instruction="Or send the link to the phone and open it there. PhoneBridge opens and pairs by itself." />
           </Card>
         )}
-        <p className="pair-foot muted">The pairing code stays in this link. This page doesn't send it anywhere.</p>
+        <p className="pair-foot on-mat">The pairing code stays in this link. This page doesn't send it anywhere.</p>
       </main>
     </div>
   );

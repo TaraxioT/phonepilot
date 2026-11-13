@@ -18,6 +18,7 @@ export function Shell() {
           <InstallButton />
         </div>
       </header>
+      <div className="ruler" aria-hidden />
       <main className="page">
         <Outlet />
       </main>

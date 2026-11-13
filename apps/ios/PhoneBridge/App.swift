@@ -126,11 +126,11 @@ struct RootView: View {
                 }
             }
             .transition(.opacity)
-            .consoleScreen()
+            .boardScreen()
         }
         .animation(Motion.base, value: model.pairing == nil)
         .animation(Motion.base, value: model.setupDone)
-        .consoleScreen()
+        .boardScreen()
         .alert("Pair with this server?", isPresented: Binding(get: { model.pending != nil }, set: { if !$0 { model.pending = nil } }),
                presenting: model.pending) { _ in
             Button("Pair") { model.confirmPending() }

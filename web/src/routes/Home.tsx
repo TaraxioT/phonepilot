@@ -78,7 +78,7 @@ export function Home() {
   if (!rig || !status || pairing) {
     return (
       <section className="home welcome">
-        <div className="welcome-head">
+        <div className="welcome-head on-mat">
           <p className="legend">Start here</p>
           <h1 className="display">Add your first phone</h1>
           <p className="lede">esp-auto works a real phone for you. Add one, scan the code with the phone's camera, and the PhoneBridge app sets it up.</p>
@@ -107,7 +107,7 @@ export function Home() {
 
   return (
     <section className="home">
-      <form className="ask" aria-label="New task" onSubmit={(e) => { e.preventDefault(); send(); }}>
+      <form className="card ask" aria-label="New task" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <label htmlFor="task" className="ask-title display">What should your phone do?</label>
         {list.length > 1 ? (
           <div role="radiogroup" aria-label="Phone" className="rig-pick">
@@ -129,18 +129,14 @@ export function Home() {
             <span className="rig-chip-phase">{PHASE_LABEL[rigPhase(status)]}</span>
           </p>
         )}
-        <div className="ask-box">
-          <textarea id="task" ref={box} value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} maxLength={4000}
-            enterKeyHint="send" placeholder={`Tell ${rig.name} what to do, in plain words`}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); }
-            }} />
-          <div className="ask-bar">
-            <PrimaryButton type="submit" className="ask-send" disabled={!canSend}>
-              {start.isPending ? "Sending…" : "Send"}
-            </PrimaryButton>
-          </div>
-        </div>
+        <textarea id="task" className="ask-input" ref={box} value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} maxLength={4000}
+          enterKeyHint="send" placeholder={`Tell ${rig.name} what to do, in plain words`}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); }
+          }} />
+        <PrimaryButton type="submit" className="ask-send" disabled={!canSend}>
+          {start.isPending ? "Sending…" : "Send"}
+        </PrimaryButton>
         <ul className="chips" aria-label="Suggestions">
           {suggestions(rig.platform).map((s) => (
             <li key={s}>
@@ -156,7 +152,7 @@ export function Home() {
       </form>
 
       {shownRun ? <LiveRun key={shownRun} runId={shownRun} rigName={rig.name} /> : (
-        <p className="empty">Nothing has run on {rig.name} yet. Try one of the suggestions.</p>
+        <p className="empty on-mat">Nothing has run on {rig.name} yet. Try one of the suggestions.</p>
       )}
 
       <RigDock rigId={rig.id} status={status} />

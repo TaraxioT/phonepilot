@@ -11,6 +11,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.graphics.Point
 import android.hardware.display.DisplayManager
@@ -23,6 +24,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
@@ -31,6 +33,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import pb.core.Caps
 import pb.core.FrameErrorCode
@@ -38,6 +41,8 @@ import pb.core.Blank
 import pb.core.FrameRequest
 import pb.core.FrameResponse
 import pb.core.FrameResult
+import pb.core.FrameSource
+import pb.core.FrameSources
 import pb.core.FrameStore
 import pb.core.LaunchApp
 import pb.core.PhoneHello
@@ -47,20 +52,26 @@ import pb.core.SaveImageErrorCode
 import pb.core.SaveImageResult
 import pb.core.Screen
 import pb.core.ScreenshotName
+import pb.core.Shot
 import pb.core.TreeRead
 import pb.core.TreeSource
 
 /**
- * Foreground service (type mediaProjection) that mirrors the screen into an ImageReader, keeps only the
- * newest image, and answers the rig's frame requests over [HubClient]. Runs only while the user has
- * granted screen capture; when the projection stops, the service stops and the phone goes offline.
+ * The phone's foreground service: the socket to the rig ([HubClient]) and the answers to its frame requests.
+ *
+ * Frames come from the accessibility service's own screenshots on Android 11+ (no screen sharing; the service then
+ * runs as type specialUse as soon as the phone is paired and the accessibility service is on). MediaProjection is the
+ * fallback, only on Android 10 or with the accessibility service off: then the screen is mirrored into an
+ * ImageReader that keeps only the newest image, and the service also has the mediaProjection type. With no source
+ * left the service stops and the phone goes offline.
  */
 class CaptureService : Service(), PhoneProtocol.Port {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val store = FrameStore<Image>(now = SystemClock::elapsedRealtime, onEvict = { it.close() })
+    private val main = Handler(Looper.getMainLooper())
     private lateinit var thread: HandlerThread
     private lateinit var handler: Handler
-    private var projection: MediaProjection? = null
+    @Volatile private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
     private var reader: ImageReader? = null
     private var hub: HubClient? = null
@@ -74,33 +85,43 @@ class CaptureService : Service(), PhoneProtocol.Port {
         super.onCreate()
         thread = HandlerThread("capture").apply { start() }
         handler = Handler(thread.looper)
+        instance = this
+        RigState.update { it.copy(online = true) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> { userStopped = true; stopSelf(); return START_NOT_STICKY }
+            ACTION_STOP_SHARING -> { userStopped = true; goForeground(); stopProjection(); return START_NOT_STICKY }
             ACTION_RECONNECT -> { restartHub(); return START_NOT_STICKY }
+            ACTION_RUN -> {
+                // Every startForegroundService must reach startForeground, even when it then stops.
+                goForeground()
+                if (!hasSource()) { stopSelf(); return START_NOT_STICKY }
+                if (hub == null) restartHub()
+                return START_NOT_STICKY
+            }
         }
         val code = intent?.getIntExtra(EXTRA_CODE, Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
         @Suppress("DEPRECATION")
         val data: Intent? = intent?.getParcelableExtra(EXTRA_DATA)
-        if (projection != null) {
-            // Already capturing: satisfy this startForegroundService call and keep the running projection.
-            startForeground(NOTIF_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        if (projection != null || code != Activity.RESULT_OK || data == null) {
+            // Already capturing, or no consent: satisfy this startForegroundService call and keep what runs.
+            goForeground()
+            if (!hasSource()) stopSelf() else if (hub == null) restartHub()
             return START_NOT_STICKY
         }
-        if (code != Activity.RESULT_OK || data == null) { stopSelf(); return START_NOT_STICKY }
 
         // Android 14+: startForeground with the mediaProjection type must come before getMediaProjection.
-        startForeground(NOTIF_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        goForeground(projecting = true)
         val mpm = getSystemService(MediaProjectionManager::class.java)
-        val mp = mpm.getMediaProjection(code, data) ?: run { stopSelf(); return START_NOT_STICKY }
+        val mp = mpm.getMediaProjection(code, data) ?: run { goForeground(); if (!hasSource()) stopSelf(); return START_NOT_STICKY }
         projection = mp
+        userStopped = false
         mp.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
                 Log.i(TAG, "projection stopped by the system or user")
-                if (!userStopped) notifyStopped()
-                stopSelf()
+                main.post { projectionEnded() }
             }
             override fun onCapturedContentResize(width: Int, height: Int) {
                 handler.post { resize(Point(width, height)) }
@@ -111,25 +132,76 @@ class CaptureService : Service(), PhoneProtocol.Port {
         getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, handler)
         RigState.update { it.copy(capturing = true) }
         getSystemService(NotificationManager::class.java).cancel(NOTIF_STOPPED)
-        restartHub()
+        if (hub == null) restartHub()
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
         hub?.stop()
         display?.release()
-        projection?.stop()
+        val mp = projection
+        projection = null // so the onStop callback that follows has nothing left to do
+        mp?.stop()
         store.clear()
         reader?.close()
         scope.cancel()
         thread.quitSafely()
-        RigState.update { it.copy(capturing = false, hub = RigState.Hub.OFF) }
+        RigState.update { it.copy(online = false, capturing = false, hub = RigState.Hub.OFF) }
         super.onDestroy()
+    }
+
+    /** Accessibility screenshots right now (Android 11+ and the service connected). */
+    private fun a11yShots() = FrameSources.a11yScreenshots(Build.VERSION.SDK_INT, TreeService.instance != null)
+
+    private fun hasSource() = FrameSources.pick(Build.VERSION.SDK_INT, TreeService.instance != null, projection != null) != null
+
+    /**
+     * The service's foreground types: specialUse for the socket on Android 14+, plus mediaProjection only while
+     * projecting. Android 10–13 check only the projection type, so the socket alone needs none.
+     */
+    private fun goForeground(projecting: Boolean = projection != null) {
+        val type = when {
+            Build.VERSION.SDK_INT >= 34 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
+                (if (projecting) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0)
+            projecting -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            else -> 0
+        }
+        startForeground(NOTIF_ID, notification(projecting), type)
+    }
+
+    /** The user stopped sharing: end the projection; keep running when accessibility screenshots remain. */
+    private fun stopProjection() {
+        val mp = projection ?: run { if (!hasSource()) stopSelf(); return }
+        mp.stop() // onStop → projectionEnded
+    }
+
+    private fun projectionEnded() {
+        if (projection == null) return
+        projection = null
+        getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
+        display?.release(); display = null
+        store.clear()
+        reader?.close(); reader = null
+        RigState.update { it.copy(capturing = false) }
+        if (a11yShots()) {
+            Log.i(TAG, "sharing ended; frames continue from accessibility screenshots")
+            goForeground(projecting = false) // drops the mediaProjection type
+        } else {
+            if (!userStopped) notifyStopped()
+            stopSelf()
+        }
+    }
+
+    /** The accessibility service came or went. */
+    private fun checkSources() {
+        if (!hasSource()) { Log.i(TAG, "no frame source left: going offline"); stopSelf() }
     }
 
     private fun restartHub() {
         hub?.stop()
+        hub = null
         val pairing = app.pairing.load() ?: run { RigState.update { it.copy(lastError = "not paired") }; return }
         val protocol = PhoneProtocol(this, now = SystemClock::elapsedRealtime, log = { Log.i(TAG, it) })
         hub = HubClient(this, scope, pairing, ::hello, protocol).also { it.start() }
@@ -197,14 +269,15 @@ class CaptureService : Service(), PhoneProtocol.Port {
 
     override suspend fun frame(req: FrameRequest): FrameResult {
         val t0 = SystemClock.elapsedRealtime()
-        if (projection == null) return FrameResult.Err(FrameErrorCode.not_broadcasting)
+        val src = FrameSources.pick(Build.VERSION.SDK_INT, TreeService.instance != null, projection != null)
+            ?: return FrameResult.Err(FrameErrorCode.not_broadcasting)
         // Event-driven settle when asked for and the accessibility service runs; else the fixed settleMs.
         val settle = if (req.quietMs > 0 && TreeService.instance != null) {
             if (TreeService.activity.awaitQuiet(req.quietMs.toLong(), req.maxSettleMs.toLong())) "quiet" else "max"
         } else "fixed"
-        val copied = store.latest(if (settle == "fixed") req.settleMs.toLong() else 0L) { img, at -> FrameEncoder.toBitmap(img) to at }
-            ?: return FrameResult.Err(FrameErrorCode.not_broadcasting)
-        val (bitmap, _) = copied
+        val grab = grab(src, if (settle == "fixed") req.settleMs.toLong() else 0L)
+            ?: return FrameResult.Err(if (src == FrameSource.accessibility) FrameErrorCode.internal else FrameErrorCode.not_broadcasting)
+        val bitmap = grab.bitmap
         // The tree is read right after the image so both describe the same screen.
         val tree = TreeService.instance
         val snap = if (req.a11y && tree != null) {
@@ -214,7 +287,8 @@ class CaptureService : Service(), PhoneProtocol.Port {
         val fg = snap?.fg ?: tree?.let { runCatching { it.foreground() }.getOrNull() }
         val jpeg = FrameEncoder.encode(bitmap, req.maxSide, req.quality)
         if (jpeg == null) { bitmap.recycle(); return FrameResult.Err(FrameErrorCode.too_large) }
-        // Screen-share protection blacks out some apps (WhatsApp chats): say so when the tree shows what's really there.
+        // Protected content is blacked out (FLAG_SECURE for both sources; screen-share protection only for
+        // MediaProjection): say so when the tree shows what's really there.
         val hidden = Blank.hidden(FrameEncoder.lumaStats(jpeg.scaled), a11y?.size ?: 0, fg, packageName)
         val tEnc = SystemClock.elapsedRealtime()
         // OCR at ≥ 1280 px longest side even for small JPEGs: small UI text needs the pixels.
@@ -228,10 +302,35 @@ class CaptureService : Service(), PhoneProtocol.Port {
         if (jpeg.scaled !== bitmap) jpeg.scaled.recycle()
         bitmap.recycle()
         val ms = SystemClock.elapsedRealtime() - t0
-        Log.i(TAG, "frame ${req.id} ${jpeg.w}x${jpeg.h} ${jpeg.bytes.size}B ocr=${ocr.size} a11y=${a11y?.size} fg=$fg hidden=$hidden settle=$settle " +
-            "settle+enc=${tEnc - t0}ms ocr=${SystemClock.elapsedRealtime() - tEnc}ms total=${ms}ms")
-        RigState.update { it.copy(frames = it.frames + 1, lastFrameMs = ms) }
+        Log.i(TAG, "frame ${req.id} src=${grab.source} capture=${grab.ms}ms ${jpeg.w}x${jpeg.h} ${jpeg.bytes.size}B ocr=${ocr.size} " +
+            "a11y=${a11y?.size} fg=$fg hidden=$hidden settle=$settle settle+enc=${tEnc - t0}ms ocr=${SystemClock.elapsedRealtime() - tEnc}ms total=${ms}ms")
+        RigState.update { it.copy(frames = it.frames + 1, lastFrameMs = ms, lastSource = grab.source, lastCaptureMs = grab.ms) }
         return FrameResult.Ok(res)
+    }
+
+    private class Grab(val bitmap: Bitmap, val source: FrameSource, val ms: Long)
+
+    /**
+     * Waits [settleMs], then captures a software bitmap from [src]. An accessibility screenshot that fails falls back
+     * to the projection when one runs. Null when there is nothing to capture.
+     */
+    private suspend fun grab(src: FrameSource, settleMs: Long): Grab? {
+        if (src == FrameSource.accessibility) {
+            if (settleMs > 0) delay(settleMs)
+            val t = SystemClock.elapsedRealtime()
+            when (val shot = TreeService.instance?.screenshot()) {
+                is Shot.Ok -> return Grab(shot.value, FrameSource.accessibility, SystemClock.elapsedRealtime() - t)
+                else -> Log.w(TAG, "accessibility screenshot failed ($shot)${if (projection != null) "; using screen sharing" else ""}")
+            }
+            return if (projection != null) fromProjection(0) else null
+        }
+        return fromProjection(settleMs)
+    }
+
+    private suspend fun fromProjection(settleMs: Long): Grab? {
+        val t = SystemClock.elapsedRealtime() + settleMs
+        val bitmap = store.latest(settleMs) { img, _ -> FrameEncoder.toBitmap(img) } ?: return null
+        return Grab(bitmap, FrameSource.projection, SystemClock.elapsedRealtime() - t)
     }
 
     private fun ocr(src: android.graphics.Bitmap, jpeg: FrameEncoder.Jpeg): List<pb.core.OcrBox> {
@@ -264,9 +363,12 @@ class CaptureService : Service(), PhoneProtocol.Port {
 
     /** The newest full-resolution screen image, as JPEG in Pictures/Screenshots (MediaStore; no permission on API 29+). */
     override suspend fun saveImage(): SaveImageResult {
-        if (projection == null) return SaveImageResult.Err(SaveImageErrorCode.not_broadcasting)
-        val bitmap = store.latest(0) { img, _ -> FrameEncoder.toBitmap(img) }
+        val src = FrameSources.pick(Build.VERSION.SDK_INT, TreeService.instance != null, projection != null)
             ?: return SaveImageResult.Err(SaveImageErrorCode.not_broadcasting)
+        val grab = grab(src, 0)
+            ?: return SaveImageResult.Err(if (src == FrameSource.accessibility) SaveImageErrorCode.internal else SaveImageErrorCode.not_broadcasting)
+        val bitmap = grab.bitmap
+        Log.i(TAG, "save_image src=${grab.source} capture=${grab.ms}ms")
         return try {
             withContext(Dispatchers.IO) { Gallery.saveJpeg(this@CaptureService, bitmap, ScreenshotName.of(System.currentTimeMillis())) }
                 .also { Log.i(TAG, "saved ${bitmap.width}x${bitmap.height} as $it") }
@@ -310,20 +412,25 @@ class CaptureService : Service(), PhoneProtocol.Port {
         runCatching { nm.notify(NOTIF_STOPPED, n) }
     }
 
-    private fun notification(): Notification {
+    private fun notification(projecting: Boolean): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.channel_capture), NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val stop = PendingIntent.getService(this, 1, Intent(this, CaptureService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this, CHANNEL)
+        val b = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_phonebridge)
             .setColor(getColor(R.color.brand_accent))
-            .setContentTitle("PhoneBridge is sharing your screen")
-            .setContentText("Frames are sent to your rig only when it asks")
             .setContentIntent(open)
-            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
             .setOngoing(true)
-            .build()
+        if (projecting) {
+            val stop = PendingIntent.getService(this, 1, Intent(this, CaptureService::class.java).setAction(ACTION_STOP_SHARING), PendingIntent.FLAG_IMMUTABLE)
+            b.setContentTitle("PhoneBridge is sharing your screen")
+                .setContentText("Frames are sent to your rig only when it asks")
+                .addAction(Notification.Action.Builder(null, "Stop sharing", stop).build())
+        } else {
+            b.setContentTitle("PhoneBridge is connected to your rig")
+                .setContentText("Screenshots are sent only when the rig asks")
+        }
+        return b.build()
     }
 
     companion object {
@@ -337,17 +444,51 @@ class CaptureService : Service(), PhoneProtocol.Port {
         private const val EXTRA_CODE = "code"
         private const val EXTRA_DATA = "data"
         private const val ACTION_STOP = "pb.app.STOP"
+        private const val ACTION_STOP_SHARING = "pb.app.STOP_SHARING"
         private const val ACTION_RECONNECT = "pb.app.RECONNECT"
+        private const val ACTION_RUN = "pb.app.RUN"
 
+        @Volatile private var instance: CaptureService? = null
+
+        /** Screen sharing consent came back: start (or add) the projection. */
         fun start(ctx: Context, resultCode: Int, data: Intent) {
             ctx.startForegroundService(Intent(ctx, CaptureService::class.java).putExtra(EXTRA_CODE, resultCode).putExtra(EXTRA_DATA, data))
         }
 
-        fun stop(ctx: Context) = ctx.startService(Intent(ctx, CaptureService::class.java).setAction(ACTION_STOP))
+        /** Everything off: the socket too (unpairing). */
+        fun stop(ctx: Context) {
+            if (instance != null) ctx.startService(Intent(ctx, CaptureService::class.java).setAction(ACTION_STOP))
+        }
 
-        /** New pairing: reconnect the socket if capture is running. */
+        /** Ends screen sharing only; the phone stays online when accessibility screenshots remain. */
+        fun stopSharing(ctx: Context) {
+            if (instance != null) ctx.startService(Intent(ctx, CaptureService::class.java).setAction(ACTION_STOP_SHARING))
+        }
+
+        /**
+         * Starts the service without screen sharing when it should run: paired, Android 11+, accessibility service on.
+         * Safe to call often. Android may refuse a start from the background; the next call from the app retries.
+         */
+        fun sync(ctx: Context) {
+            if (instance != null) return
+            val c = ctx.applicationContext
+            if (!FrameSources.shouldRun(c.app.pairing.load() != null, Build.VERSION.SDK_INT, TreeService.instance != null, projecting = false)) return
+            try {
+                c.startForegroundService(Intent(c, CaptureService::class.java).setAction(ACTION_RUN))
+            } catch (e: Exception) {
+                Log.w(TAG, "couldn't start the phone service now: ${e.message}")
+            }
+        }
+
+        /** The accessibility service connected or went away. */
+        fun sourcesChanged() {
+            val s = instance ?: return
+            s.main.post { s.checkSources() }
+        }
+
+        /** New pairing: reconnect the socket if the service runs, else start it if it can run now. */
         fun reconnect(ctx: Context) {
-            if (RigState.flow.value.capturing) ctx.startService(Intent(ctx, CaptureService::class.java).setAction(ACTION_RECONNECT))
+            if (instance != null) ctx.startService(Intent(ctx, CaptureService::class.java).setAction(ACTION_RECONNECT)) else sync(ctx)
         }
     }
 }

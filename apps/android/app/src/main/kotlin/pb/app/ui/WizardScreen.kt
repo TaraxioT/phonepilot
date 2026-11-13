@@ -36,7 +36,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,7 +52,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
@@ -112,20 +118,26 @@ fun SinglePage(c: SetupController, host: Host, step: Step) {
     }
 }
 
+/** Back arrow and a display-face title on the board. */
+@Composable
+fun BackHeader(c: SetupController, title: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { c.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Ink.fg) }
+        Heading(title, style = BoardType.title)
+    }
+}
+
 /** A plain page with a back arrow: Settings-style single steps. */
 @Composable
 fun Page(c: SetupController, title: String, subtitle: String?, body: @Composable ColumnScope.() -> Unit) {
     val msg by c.message.collectAsState()
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())
-        .padding(horizontal = Console.Space.s16, vertical = Console.Space.s8), verticalArrangement = Arrangement.spacedBy(Console.Space.s16)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { c.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Console.ink) }
-            Text(title, style = ConsoleType.title, color = Console.ink)
-        }
-        if (subtitle != null) Text(subtitle, style = ConsoleType.body, color = Console.ink2)
+        .padding(horizontal = Board.Space.s16, vertical = Board.Space.s8), verticalArrangement = Arrangement.spacedBy(Board.Space.s16)) {
+        BackHeader(c, title)
+        if (subtitle != null) Text(subtitle, style = BoardType.body, color = Ink.fg2)
         body()
         ErrorText(msg)
-        VSpace(Console.Space.s24)
+        VSpace(Board.Space.s24)
     }
 }
 
@@ -136,36 +148,48 @@ private fun PairHero(c: SetupController, host: Host, single: Boolean) {
     val p = c.pairing()
     Hero(bottom = {
         SecondaryButton("Scan here instead", onClick = { host.scanQr() })
-        Text("Google's code scanner reads the code; PhoneBridge never gets the camera.", style = ConsoleType.small, color = Console.ink2,
+        Text("Google's code scanner reads the code; PhoneBridge never gets the camera.", style = BoardType.small, color = Ink.fg2,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
     }) {
-            if (single) IconButton(onClick = { c.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Console.ink) }
-            else VSpace(Console.Space.s48)
-            VSpace(Console.Space.s32)
-            AppIcon(88.dp)
-            VSpace(Console.Space.s32)
-            Legend("PhoneBridge · step 1")
-            VSpace(Console.Space.s8)
-            Text("Scan the code on the website with your camera", style = ConsoleType.display, color = Console.ink)
-            VSpace(Console.Space.s16)
-            Text("On the website, choose Add phone. Point this phone's camera app at the code and tap the link: PhoneBridge opens and sets itself up.",
-                style = ConsoleType.body, color = Console.ink2)
-            if (p != null) {
-                VSpace(Console.Space.s24)
-                Lamp(LampState.OK, "Connected", p.origin.removePrefix("https://") + " · " + p.rigId)
+        if (single) IconButton(onClick = { c.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Ink.fg) }
+        else VSpace(Board.Space.s32)
+        VSpace(Board.Space.s24)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AppIcon(64.dp)
+            Spacer(Modifier.width(Board.Space.s16))
+            Column {
+                Legend("PhoneBridge", color = Ink.fg)
+                Legend("Pairing · step 1")
             }
-            if (BuildConfig.DEBUG && !single) { VSpace(Console.Space.s32); SimulateSwitch(c) }
+        }
+        VSpace(Board.Space.s32)
+        Heading("Scan the code on the website", style = BoardType.display)
+        VSpace(Board.Space.s16)
+        Text("On the website, choose Add phone. Point this phone's camera app at the code and tap the link: PhoneBridge opens and sets itself up.",
+            style = BoardType.body, color = Ink.fg2)
+        VSpace(Board.Space.s24)
+        // What happens after the scan, as the trace it becomes: one pad lit, the rest waiting.
+        Card(legend = "Then, by itself") {
+            Lamp(if (p != null) LampState.OK else LampState.WORKING, "Server", p?.let { it.origin.removePrefix("https://") + " · " + it.rigId } ?: "waiting for the scan")
+            VSpace(Board.Space.s8)
+            Lamp(LampState.OFF, "Board", "found over Bluetooth")
+            VSpace(Board.Space.s8)
+            Lamp(LampState.OFF, "Wi-Fi and cloud", "one password")
+        }
+        if (BuildConfig.DEBUG && !single) { VSpace(Board.Space.s24); Card { SimulateSwitch(c) } }
     }
 }
 
-/** The brand-gradient screen (pairing and Ready only): scrolling content, buttons pinned to the bottom. */
+/** Pairing and Ready: scrolling content on the board, buttons pinned to the bottom. */
 @Composable
 private fun Hero(bottom: @Composable ColumnScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().background(Console.brandGradient()).statusBarsPadding().navigationBarsPadding()) {
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Console.Space.s24, vertical = Console.Space.s16),
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Board.Space.s24, vertical = Board.Space.s16),
             content = content)
-        Column(Modifier.fillMaxWidth().padding(horizontal = Console.Space.s24, vertical = Console.Space.s16),
-            verticalArrangement = Arrangement.spacedBy(Console.Space.s8), content = bottom)
+        // A deep strip for the actions, edged in ink like a board's keep-out zone.
+        Column(Modifier.fillMaxWidth().background(Board.boardDeep).drawBehind { drawRect(Board.ink, size = Size(size.width, Board.border.toPx())) }
+            .padding(horizontal = Board.Space.s24, vertical = Board.Space.s16),
+            verticalArrangement = Arrangement.spacedBy(Board.Space.s12), content = bottom)
     }
 }
 
@@ -176,10 +200,10 @@ private fun ChecklistScreen(c: SetupController, host: Host, facts: Facts, step: 
     val msg by c.message.collectAsState()
     val scroll = rememberScrollState()
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(scroll)
-        .padding(horizontal = Console.Space.s16, vertical = Console.Space.s16), verticalArrangement = Arrangement.spacedBy(Console.Space.s16)) {
+        .padding(horizontal = Board.Space.s16, vertical = Board.Space.s16), verticalArrangement = Arrangement.spacedBy(Board.Space.s16)) {
         BrandHeader(legend = "Setup", title = "Setting up this phone")
-        Text("Each row ticks itself. You only tap where Android asks you to.", style = ConsoleType.small, color = Console.ink2)
-        Checklist(Step.entries.filter { it != Step.READY }.map { s -> item(c, host, facts, s, step) })
+        Text("Each step ticks itself. You only tap where Android asks you to.", style = BoardType.small, color = Ink.fg2)
+        TraceChecklist(Wizard.rows(facts).map { s -> item(c, host, facts, s, step) })
         if (step != Step.PERMISSIONS && step != Step.BOARD && step != Step.WIFI) ErrorText(msg) // those show it inline
         if (BuildConfig.DEBUG) Card { SimulateSwitch(c) }
     }
@@ -249,9 +273,9 @@ private fun PermissionsPanel(c: SetupController, host: Host, f: Facts) {
     val msg by c.message.collectAsState()
     if (!f.permissionsAsked) {
         Text("Nearby devices and notifications are needed. Battery, background power and screen layout keep sharing running. " +
-            "One press asks for each in turn.", style = ConsoleType.small, color = Console.ink2)
+            "One press asks for each in turn.", style = BoardType.small, color = Ink.fg2)
     } else {
-        Text("Nearby devices and Notifications are still off. PhoneBridge can't find the board without them.", style = ConsoleType.small, color = Console.ink2)
+        Text("Nearby devices and Notifications are still off. PhoneBridge can't find the board without them.", style = BoardType.small, color = Ink.fg2)
     }
     ErrorText(msg)
     PrimaryButton("Allow", onClick = { host.allowPermissions() })
@@ -265,8 +289,8 @@ private fun PermissionList(c: SetupController, host: Host) {
     val rows = remember(tick) { Permissions.rows(ctx, c.store) }
     Card(padded = false) {
         rows.forEachIndexed { i, r ->
-            if (i > 0) LineDivider(Modifier.padding(horizontal = Console.Space.s16))
-            val lamp = when (r.granted) { true -> LampState.OK; false -> if (r.required) LampState.WARN else LampState.OFF; null -> LampState.OFF }
+            if (i > 0) LineDivider(Modifier.padding(horizontal = Board.Space.s16))
+            val lamp = when (r.granted) { true -> LampState.OK; false -> if (r.required) LampState.DANGER else LampState.OFF; null -> LampState.OFF }
             StatusRow(lamp, r.title + if (r.required) "" else " · optional", r.why, action = if (r.granted == true) null else {
                 {
                     SecondaryButton(if (r.granted == null) "Open" else "Allow", compact = true, onClick = {
@@ -279,7 +303,7 @@ private fun PermissionList(c: SetupController, host: Host) {
                 }
             })
             if (r.tip != null && r.granted != true) {
-                Text(r.tip, style = ConsoleType.small, color = Console.ink2, modifier = Modifier.padding(start = 44.dp, end = Console.Space.s16, bottom = Console.Space.s8))
+                Text(r.tip, style = BoardType.small, color = Ink.fg2, modifier = Modifier.padding(start = 46.dp, end = Board.Space.s16, bottom = Board.Space.s8))
                 if (r.id == PermissionRow.Id.LAYOUT) LinkButton("Open App info", onClick = { host.open(Permissions.appDetails(ctx)) }, modifier = Modifier.padding(start = 32.dp))
             }
         }
@@ -297,13 +321,13 @@ private fun BoardPanel(c: SetupController, host: Host) {
     val chosen = c.store.boardName
     when (search) {
         BoardSearch.BLUETOOTH_OFF -> {
-            Text("Bluetooth is off.", style = ConsoleType.small, color = Console.ink2)
+            Text("Bluetooth is off.", style = BoardType.small, color = Ink.fg2)
             PrimaryButton("Turn on Bluetooth", onClick = { host.open(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) })
         }
         BoardSearch.PAIRING -> {
             Lamp(LampState.WORKING, "Pairing", chosen)
             Text("Accept the pairing request Android shows. If it offers to share contacts and call history, leave that off: the board doesn't need them.",
-                style = ConsoleType.small, color = Console.ink2)
+                style = BoardType.small, color = Ink.fg2)
         }
         BoardSearch.FAILED -> {
             ErrorText(msg ?: "Pairing didn't finish")
@@ -311,21 +335,21 @@ private fun BoardPanel(c: SetupController, host: Host) {
             LinkButton("Choose another board", onClick = { c.chooseAnother() })
         }
         BoardSearch.NONE_FOUND -> {
-            Text("No board found. Is it plugged into USB power and within a few metres?", style = ConsoleType.small, color = Console.ink2)
+            Text("No board found. Is it plugged into USB power and within a few metres?", style = BoardType.small, color = Ink.fg2)
             SecondaryButton("Search again", onClick = { c.searchAgain() })
         }
         BoardSearch.CHOOSE -> {
-            Text("More than one board is nearby. Which one is yours?", style = ConsoleType.small, color = Console.ink2)
+            Text("More than one board is nearby. Which one is yours?", style = BoardType.small, color = Ink.fg2)
             BoardList(c, found)
         }
         BoardSearch.SEARCHING, BoardSearch.IDLE -> {
             if (search == BoardSearch.IDLE && chosen != null) {
-                Text("Pair with $chosen to continue.", style = ConsoleType.small, color = Console.ink2)
+                Text("Pair with $chosen to continue.", style = BoardType.small, color = Ink.fg2)
                 PrimaryButton("Pair with $chosen", onClick = { c.pair() })
                 LinkButton("Choose another board", onClick = { c.chooseAnother() })
             } else {
                 Lamp(LampState.WORKING, "Searching", if (found.isEmpty()) "boards show up as PhoneBridge-…" else "${found.size} found")
-                Text("Plug the board into USB power and keep it within a few metres of this phone.", style = ConsoleType.small, color = Console.ink2)
+                Text("Plug the board into USB power and keep it within a few metres of this phone.", style = BoardType.small, color = Ink.fg2)
                 if (search == BoardSearch.IDLE) SecondaryButton("Search", onClick = { c.searchAgain() })
             }
         }
@@ -334,18 +358,18 @@ private fun BoardPanel(c: SetupController, host: Host) {
 
 @Composable
 private fun BoardList(c: SetupController, found: List<pb.app.board.FoundBoard>) {
-    Column(Modifier.fillMaxWidth().background(Console.surface, Console.shapeMd)) {
+    Column(Modifier.fillMaxWidth().clip(Board.shape).background(Color.White).border(Board.border, Board.ink, Board.shape)) {
         found.forEachIndexed { i, b ->
             if (i > 0) LineDivider()
-            Row(Modifier.fillMaxWidth().heightIn(min = Console.touchTarget).clickable { c.choose(b) }.padding(horizontal = Console.Space.s12, vertical = Console.Space.s12),
+            Row(Modifier.fillMaxWidth().heightIn(min = Board.touchTarget).clickable { c.choose(b) }.padding(horizontal = Board.Space.s12, vertical = Board.Space.s12),
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(Console.lampSize).background(Console.board, Console.shapePill))
-                Spacer(Modifier.width(Console.Space.s12))
+                Pad(if (b.bonded) LampState.OK else LampState.OFF, size = 16.dp)
+                Spacer(Modifier.width(Board.Space.s12))
                 Column(Modifier.weight(1f)) {
-                    Text(b.name, style = ConsoleType.bodyStrong, color = Console.ink)
-                    Text(if (b.bonded) "Already paired with this phone" else "Ready to pair", style = ConsoleType.small, color = Console.ink2)
+                    Text(b.name, style = BoardType.strong, color = Ink.fg)
+                    Text(if (b.bonded) "Already paired with this phone" else "Ready to pair", style = BoardType.small, color = Ink.fg2)
                 }
-                b.rssi?.let { SignalBars(WifiList.bars(it), color = Console.board) }
+                b.rssi?.let { SignalBars(WifiList.bars(it)) }
             }
         }
     }
@@ -378,17 +402,17 @@ private fun WifiPanel(c: SetupController, change: Boolean) {
     }
     val name = c.store.boardName ?: "the board"
     val wrap: @Composable (@Composable ColumnScope.() -> Unit) -> Unit = { body ->
-        if (change) Card { Column(verticalArrangement = Arrangement.spacedBy(Console.Space.s12), content = body) }
-        else Column(verticalArrangement = Arrangement.spacedBy(Console.Space.s12), content = body)
+        if (change) Card { Column(verticalArrangement = Arrangement.spacedBy(Board.Space.s12), content = body) }
+        else Column(verticalArrangement = Arrangement.spacedBy(Board.Space.s12), content = body)
     }
     wrap {
         if (link != LinkState.READY) {
             when {
                 link == LinkState.FAILED -> { ErrorText(linkError ?: "Can't reach $name"); SecondaryButton("Retry", onClick = { c.retryLink() }) }
                 slow -> {
-                    Lamp(LampState.WARN, "Still connecting", name)
+                    Lamp(LampState.DANGER, "Still connecting", name)
                     Text((linkError?.let { "$it. " } ?: "") + "Make sure the board is powered and nearby. If it keeps failing, unplug it for a few seconds.",
-                        style = ConsoleType.small, color = Console.ink2)
+                        style = BoardType.small, color = Ink.fg2)
                     SecondaryButton("Retry", onClick = { slowKey++; c.retryLink() })
                 }
                 else -> Lamp(LampState.WORKING, "Connecting to board", linkError?.let { "retrying: $it" } ?: "over Bluetooth")
@@ -418,23 +442,23 @@ private fun WifiPanel(c: SetupController, change: Boolean) {
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Legend("Networks the board can see", modifier = Modifier.weight(1f))
-            IconButton(onClick = { c.scanWifi() }, enabled = busy == null) { Icon(Icons.Filled.Refresh, "Scan again", tint = Console.ink2) }
+            IconButton(onClick = { c.scanWifi() }, enabled = busy == null) { Icon(Icons.Filled.Refresh, "Scan again", tint = Ink.fg2) }
         }
-        Column(Modifier.fillMaxWidth().background(Console.surface2, Console.shapeMd)) {
-            if (list.isEmpty()) Text("No networks found. Scan again.", style = ConsoleType.small, color = Console.ink2, modifier = Modifier.padding(Console.Space.s12))
+        Column(Modifier.fillMaxWidth().clip(Board.shape).background(Color.White).border(Board.border, Board.ink, Board.shape)) {
+            if (list.isEmpty()) Text("No networks found. Scan again.", style = BoardType.small, color = Ink.fg2, modifier = Modifier.padding(Board.Space.s12))
             WifiList.tidy(list).forEachIndexed { i, n ->
                 if (i > 0) LineDivider()
-                Row(Modifier.fillMaxWidth().heightIn(min = Console.touchTarget).clickable { picked = n }.padding(horizontal = Console.Space.s12, vertical = Console.Space.s12),
+                Row(Modifier.fillMaxWidth().heightIn(min = Board.touchTarget).clickable { picked = n }.padding(horizontal = Board.Space.s12, vertical = Board.Space.s12),
                     verticalAlignment = Alignment.CenterVertically) {
                     SignalBars(WifiList.bars(n.rssi))
-                    Spacer(Modifier.width(Console.Space.s12))
-                    Text(n.ssid, style = ConsoleType.body, color = Console.ink, modifier = Modifier.weight(1f))
-                    if (n.secure) Icon(Icons.Filled.Lock, "Secured", Modifier.size(16.dp), tint = Console.ink2)
+                    Spacer(Modifier.width(Board.Space.s12))
+                    Text(n.ssid, style = BoardType.body, color = Ink.fg, modifier = Modifier.weight(1f))
+                    if (n.secure) Icon(Icons.Filled.Lock, "Secured", Modifier.size(16.dp), tint = Ink.fg2)
                 }
             }
             LineDivider()
-            Text("Other network…", style = ConsoleType.body, color = Console.accent,
-                modifier = Modifier.fillMaxWidth().clickable { other = true }.padding(Console.Space.s12))
+            Text("Other network…", style = BoardType.strong.copy(textDecoration = TextDecoration.Underline), color = Ink.link,
+                modifier = Modifier.fillMaxWidth().clickable { other = true }.padding(Board.Space.s12))
         }
     }
 }
@@ -458,10 +482,10 @@ private fun JoinForm(net: WifiNetwork?, onCancel: (() -> Unit)?, onJoin: (String
     val view = LocalView.current
     val ctx = LocalContext.current
     if (net != null) Lamp(LampState.WORKING, "Network", net.ssid)
-    if (other) OutlinedTextField(ssid, { ssid = it }, label = { Text("Network name") }, singleLine = true, shape = Console.shapeSm,
+    if (other) OutlinedTextField(ssid, { ssid = it }, label = { Text("Network name") }, singleLine = true, shape = Board.shape, colors = boardFieldColors(),
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
         modifier = Modifier.fillMaxWidth().focusRequester(focus))
-    if (needsPw) OutlinedTextField(pw, { pw = it }, shape = Console.shapeSm,
+    if (needsPw) OutlinedTextField(pw, { pw = it }, shape = Board.shape, colors = boardFieldColors(),
         label = { Text(if (other) "Password (empty for an open network)" else "Wi-Fi password") }, singleLine = true,
         visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = if (show) KeyboardType.Text else KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
@@ -470,11 +494,11 @@ private fun JoinForm(net: WifiNetwork?, onCancel: (() -> Unit)?, onJoin: (String
         modifier = Modifier.fillMaxWidth().then(if (other) Modifier else Modifier.focusRequester(focus)))
     PrimaryButton("Join", onClick = { onJoin(ssid.trim(), pw) }, enabled = ok)
     if (onCancel != null) SecondaryButton("Cancel", onClick = onCancel)
-    Text("The password goes to the board over the encrypted Bluetooth link. PhoneBridge doesn't keep it.", style = ConsoleType.small, color = Console.ink2)
+    Text("The password goes to the board over the encrypted Bluetooth link. PhoneBridge doesn't keep it.", style = BoardType.small, color = Ink.fg2)
     // The paired board is a Bluetooth keyboard, so Gboard may show only its slim bar instead of the keys.
     Text("Keyboard not showing? The board counts as a hardware keyboard, so your phone may show only a slim bar. Tap the keyboard icon on that bar, or:",
-        style = ConsoleType.small, color = Console.ink2)
-    Row(horizontalArrangement = Arrangement.spacedBy(Console.Space.s8)) {
+        style = BoardType.small, color = Ink.fg2)
+    Row(horizontalArrangement = Arrangement.spacedBy(Board.Space.s8)) {
         SecondaryButton("Show keyboard", compact = true, onClick = {
             runCatching { focus.requestFocus() }
             keyboard?.show()
@@ -500,7 +524,7 @@ private fun CloudPanel(c: SetupController, single: Boolean) {
         CloudProgress.Stage.CONFIRMING to "Server sees it",
     )
     val allDone = p.stage == CloudProgress.Stage.DONE || (p.stage == CloudProgress.Stage.IDLE && facts.cloudOnline)
-    Column(verticalArrangement = Arrangement.spacedBy(Console.Space.s4)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Board.Space.s4)) {
         stages.forEach { (st, label) ->
             val lamp = when {
                 allDone || p.stage > st -> LampState.OK
@@ -522,7 +546,7 @@ private fun SharingPanel(c: SetupController, host: Host) {
     // Ask once, the moment the row is reached: Android's consent dialog is the only tap.
     LaunchedEffect(Unit) { delay(400); if (c.claim(Step.SHARING)) host.startSharing() }
     Text("Android asks to share the screen: choose the entire screen. Frames go only to your server, only when it asks.",
-        style = ConsoleType.small, color = Console.ink2)
+        style = BoardType.small, color = Ink.fg2)
     PrimaryButton("Start screen sharing", onClick = { host.startSharing() })
 }
 
@@ -574,7 +598,7 @@ private fun TestTapPanel(c: SetupController, host: Host) {
     LaunchedEffect(Unit) { delay(800); if (c.claim(Step.TEST_TAP)) run() }
 
     Text(if (c.simulated) "Simulated board: tap the target yourself." else "The board taps the target through the cloud, just like a task would. Don't touch the screen.",
-        style = ConsoleType.small, color = Console.ink2)
+        style = BoardType.small, color = Ink.fg2)
     Box(Modifier.fillMaxWidth().height(150.dp).bringIntoViewRequester(into), contentAlignment = Alignment.Center) {
         Target(ui, Modifier.size(112.dp).onGloballyPositioned {
             val p = it.positionOnScreen()
@@ -601,16 +625,17 @@ private fun explainAck(err: String?) = when (err) {
     else -> "The board couldn't tap (${err ?: "unknown error"})"
 }
 
+/** The test target as a PCB fiducial: a gold disc in an ink ring with clearance, green once the tap lands. */
 @Composable
 private fun Target(ui: TapUi, modifier: Modifier) {
     val hit = ui == TapUi.Hit
     Canvas(modifier) {
         val r = size.minDimension / 2
-        val col = if (hit) Console.ok else Console.accent
-        drawCircle(col.copy(alpha = 0.14f), r)
-        drawCircle(col.copy(alpha = 0.55f), r * 0.68f, style = Stroke(r * 0.06f))
-        drawCircle(col, r * 0.42f, style = Stroke(r * 0.07f))
-        drawCircle(col, r * 0.18f)
+        val b = Board.border.toPx()
+        drawCircle(Board.ink, r - b / 2, style = Stroke(b))
+        drawCircle(Board.ink, r * 0.62f)
+        drawCircle(if (hit) Board.ok else Board.gold, r * 0.62f - b)
+        drawCircle(Board.ink, r * 0.12f)
     }
 }
 
@@ -619,21 +644,28 @@ private fun Target(ui: TapUi, modifier: Modifier) {
 @Composable
 private fun ReadyScreen(c: SetupController, host: Host) {
     val url = c.website()
+    val facts by c.facts.collectAsState()
     Hero(bottom = {
         PrimaryButton("Open website", onClick = { host.openUrl(url) })
         SecondaryButton("Phone status", onClick = { c.openStatus() })
     }) {
-            VSpace(Console.Space.s48 + Console.Space.s32)
-            AppIcon(88.dp)
-            VSpace(Console.Space.s32)
-            Lamp(LampState.OK, "All set", "board, Wi-Fi, cloud and screen sharing")
-            VSpace(Console.Space.s8)
-            Text("Ready — give it tasks on the website", style = ConsoleType.display, color = Console.ink)
-            VSpace(Console.Space.s16)
-            Text(url.removePrefix("https://"), style = ConsoleType.mono, color = Console.accent)
-            VSpace(Console.Space.s16)
-            Text("Open it on your laptop or another phone, type what this phone should do, and watch it happen. Keep screen sharing on while tasks run.",
-                style = ConsoleType.body, color = Console.ink2)
+        VSpace(Board.Space.s48)
+        // Every pad on the trace is gold now: the finished board.
+        Row(horizontalArrangement = Arrangement.spacedBy(Board.Space.s8), verticalAlignment = Alignment.CenterVertically) {
+            Wizard.rows(facts).forEach { _ -> Pad(LampState.OK) }
+        }
+        VSpace(Board.Space.s24)
+        Legend(if (facts.a11yScreenshots) "All set · board, Wi-Fi, cloud, screenshots" else "All set · board, Wi-Fi, cloud, screen sharing")
+        VSpace(Board.Space.s8)
+        Heading("Ready. Give it tasks on the website", style = BoardType.display)
+        VSpace(Board.Space.s24)
+        Card(legend = "Tasks go in at") {
+            Text(url.removePrefix("https://"), style = BoardType.mono.copy(fontSize = 14.sp, lineHeight = 20.sp), color = Ink.fg)
+        }
+        VSpace(Board.Space.s16)
+        Text("Open it on your laptop or another phone, type what this phone should do, and watch it happen." +
+            if (facts.a11yScreenshots) "" else " Keep screen sharing on while tasks run.",
+            style = BoardType.body, color = Ink.fg2)
     }
 }
 
@@ -645,10 +677,10 @@ fun SimulateSwitch(c: SetupController) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Legend("Debug")
-            Text("Simulate board and server", style = ConsoleType.bodyStrong, color = Console.ink)
-            Text("Walk through setup without the new firmware.", style = ConsoleType.small, color = Console.ink2)
+            Text("Simulate board and server", style = BoardType.strong, color = Ink.fg)
+            Text("Walk through setup without the new firmware.", style = BoardType.small, color = Ink.fg2)
         }
         Switch(checked = on, onCheckedChange = { on = it; c.setSimulated(it) },
-            colors = SwitchDefaults.colors(checkedTrackColor = Console.accent, checkedThumbColor = Console.onAccent))
+            colors = boardSwitchColors())
     }
 }

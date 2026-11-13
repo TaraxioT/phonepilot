@@ -1,6 +1,6 @@
 import { type ButtonLikeProps, buttonLike } from "./Buttons";
 
-/** Console PrimaryButton: filled accent, height 52, full width on phones. One per screen. */
+/** Bench PrimaryButton: jumper-wire blue, ink outline, presses into the mat, height 52, full width on phones. One per screen. */
 export function PrimaryButton(props: ButtonLikeProps) {
   return buttonLike("btn-primary", props);
 }

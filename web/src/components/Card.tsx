@@ -9,7 +9,7 @@ type CardProps = HTMLAttributes<HTMLElement> & {
   aside?: ReactNode;
 };
 
-/** Console Card: surface, 1 px line, radius lg, padding 16. Title in the title style, an optional legend above it. */
+/** Bench Card: white on the mat, 2.5 px ink outline, 4/4 hard shadow. Title in the display face, an optional legend above it. */
 export function Card({ as: Tag = "section", legend, title, aside, className, children, ...rest }: CardProps) {
   const head = legend || title || aside;
   return (

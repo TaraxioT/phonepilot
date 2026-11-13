@@ -74,6 +74,8 @@ class MainActivity : ComponentActivity(), Host {
     override fun onResume() {
         super.onResume()
         setup.refresh()
+        // Paired with the accessibility service on (Android 11+): online without screen sharing.
+        CaptureService.sync(this)
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -135,7 +137,7 @@ class MainActivity : ComponentActivity(), Host {
         captureLauncher.launch(if (Build.VERSION.SDK_INT >= 34) mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay()) else mpm.createScreenCaptureIntent())
     }
 
-    override fun stopSharing() { CaptureService.stop(this) }
+    override fun stopSharing() { CaptureService.stopSharing(this) }
 
     override fun scanQr() {
         val opts = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()

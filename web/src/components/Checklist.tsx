@@ -13,7 +13,7 @@ export type ChecklistItem = {
 };
 
 /**
- * Console Checklist: StatusRows that tick themselves (`ok`) as each step completes. The current step is the first one
+ * Bench Checklist: StatusRows that tick themselves (`ok`) as each step completes. The current step is the first one
  * that isn't ok; only it shows its action and hint. No pages per step, no Back/Continue.
  */
 export function Checklist({ label, items }: { label: string; items: ChecklistItem[] }) {

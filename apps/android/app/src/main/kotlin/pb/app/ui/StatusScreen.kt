@@ -18,7 +18,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
 import pb.app.RigState
@@ -49,21 +55,26 @@ fun StatusScreen(c: SetupController, host: Host) {
     val missing = remember(tick) { Permissions.rows(ctx, c.store).filter { it.granted == false } }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())
-        .padding(horizontal = Console.Space.s16, vertical = Console.Space.s16), verticalArrangement = Arrangement.spacedBy(Console.Space.s16)) {
-        BrandHeader(trailing = { IconButton(onClick = { c.openSettings() }) { Icon(Icons.Filled.Settings, "Settings", tint = Console.ink2) } })
+        .padding(horizontal = Board.Space.s16, vertical = Board.Space.s16), verticalArrangement = Arrangement.spacedBy(Board.Space.s16)) {
+        BrandHeader(trailing = { IconButton(onClick = { c.openSettings() }) { Icon(Icons.Filled.Settings, "Settings", tint = Ink.fg) } })
 
-        val allGood = facts.boardBonded && facts.wifiConnected && facts.cloudOnline && facts.sharing && missing.none { it.required }
-        Card {
-            Lamp(if (allGood) LampState.OK else LampState.WARN, if (allGood) "Ready for tasks" else "Needs attention")
-            VSpace(Console.Space.s4)
-            Text(if (allGood) "Give it tasks on the website." else "Fix the rows marked below.", style = ConsoleType.body, color = Console.ink2)
+        val screenOk = facts.sharing || facts.a11yScreenshots
+        val allGood = facts.boardBonded && facts.wifiConnected && facts.cloudOnline && screenOk && missing.none { it.required }
+        // The headline sits on the board itself: one big pad and a display-face verdict.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Pad(if (allGood) LampState.OK else LampState.DANGER, size = 36.dp)
+            Spacer(Modifier.width(Board.Space.s16))
+            Column {
+                Heading(if (allGood) "Ready for tasks" else "Needs attention", style = BoardType.display.copy(fontSize = 26.sp, lineHeight = 30.sp))
+                Text(if (allGood) "Give it tasks on the website." else "Fix the rows marked below.", style = BoardType.body, color = Ink.fg2)
+            }
         }
 
         Card(legend = "Rig", padded = false) {
             val name = c.store.boardName
             // Board
             when {
-                name == null || !facts.boardBonded -> StatusRow(LampState.WARN, "Board", if (name == null) "No board set up" else "$name isn't paired with this phone") {
+                name == null || !facts.boardBonded -> StatusRow(LampState.DANGER, "Board", if (name == null) "No board set up" else "$name isn't paired with this phone") {
                     SecondaryButton("Set up", compact = true, onClick = { c.runSetupAgain() })
                 }
                 link == LinkState.READY -> StatusRow(LampState.OK, "Board", "$name · firmware ${status?.fw ?: "?"} · ${status?.mode ?: ""}".trimEnd(' ', '·'))
@@ -110,8 +121,11 @@ fun StatusScreen(c: SetupController, host: Host) {
                 }) { SecondaryButton("Fix", compact = true, onClick = { c.openSingle(Step.CLOUD) }) }
             }
             Div()
-            // Screen sharing
-            if (rig.capturing) StatusRow(LampState.OK, "Screen sharing", "On · ${rig.hub.name.lowercase()}" + if (rig.frames > 0) " · ${rig.frames} frames sent" else "") {
+            // Screenshots: from the accessibility service on Android 11+, else screen sharing.
+            val sent = if (rig.frames > 0) " · ${rig.frames} frames sent" else ""
+            if (facts.a11yScreenshots) StatusRow(if (rig.hub == RigState.Hub.CONNECTED) LampState.OK else LampState.WORKING,
+                "Screenshots · via accessibility", rig.hub.name.lowercase() + sent)
+            else if (rig.capturing) StatusRow(LampState.OK, "Screen sharing", "On · ${rig.hub.name.lowercase()}$sent") {
                 SecondaryButton("Stop", compact = true, onClick = { host.stopSharing() })
             } else StatusRow(LampState.DANGER, "Screen sharing", "Off. Tasks can't see the screen.") {
                 SecondaryButton("Start", compact = true, onClick = { host.startSharing() })
@@ -119,17 +133,17 @@ fun StatusScreen(c: SetupController, host: Host) {
             Div()
             // Permissions
             if (missing.isEmpty()) StatusRow(LampState.OK, "Permissions", "All allowed")
-            else StatusRow(if (missing.any { it.required }) LampState.DANGER else LampState.WARN, "Permissions", missing.joinToString { it.title }) {
+            else StatusRow(if (missing.any { it.required }) LampState.DANGER else LampState.OFF, "Permissions", missing.joinToString { it.title }) {
                 SecondaryButton("Review", compact = true, onClick = { c.openSingle(Step.PERMISSIONS) })
             }
         }
 
         val url = c.website()
         Card(legend = "Give it tasks at") {
-            Text(url.removePrefix("https://"), style = ConsoleType.mono, color = Console.accent)
-            VSpace(Console.Space.s16)
+            Text(url.removePrefix("https://"), style = BoardType.mono.copy(fontSize = 14.sp, lineHeight = 20.sp), color = Ink.fg)
+            VSpace(Board.Space.s16)
             PrimaryButton("Open website", onClick = { host.openUrl(url) })
-            VSpace(Console.Space.s8)
+            VSpace(Board.Space.s8)
             SecondaryButton("Share link", onClick = { host.shareUrl(url) })
         }
         ErrorText(msg)
@@ -137,4 +151,4 @@ fun StatusScreen(c: SetupController, host: Host) {
 }
 
 @Composable
-private fun Div() = LineDivider(Modifier.padding(horizontal = Console.Space.s16))
+private fun Div() = LineDivider(Modifier.padding(horizontal = Board.Space.s16))

@@ -13,28 +13,28 @@ struct StatusView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
                 hero(probe)
-                Card(legend: "Status") {
+                Card(label: "Status") {
                     VStack(spacing: 0) {
                         sharingRow(probe)
-                        divider
+                        InkRule()
                         StatusRow(state: probe.boardReady ? .ok : .off, label: "Board",
                                   value: probe.boardName ?? (probe.boardConfirmed ? "Paired" : "Not seen over Bluetooth"))
-                        divider
+                        InkRule()
                         StatusRow(state: probe.assistiveTouch ? .ok : .warn, label: "AssistiveTouch",
                                   value: probe.assistiveTouch ? "On" : "Off: the pointer won't move")
                     }
                 }
                 if let p = model.pairing {
-                    Card(legend: "Rig") {
+                    Card(label: "Rig") {
                         detail("Server", p.origin.host() ?? p.origin.absoluteString)
                         detail("Rig", p.rigId)
                     }
                 }
-                Card(legend: "Screen sharing") {
+                Card(label: "Screen sharing") {
                     BroadcastStatsRows(stats: probe.stats)
                 }
                 VStack(spacing: Space.s) {
-                    NavigationLink { SetupChecklistView(revisiting: true).consoleScreen() } label: { Text("Setup checklist") }
+                    NavigationLink { SetupChecklistView(revisiting: true).boardScreen() } label: { Text("Setup checklist") }
                         .buttonStyle(.secondary)
                     Button("Unpair") { confirmUnpair = true }
                         .buttonStyle(.destructive)
@@ -52,20 +52,20 @@ struct StatusView: View {
 
     @ViewBuilder private func hero(_ probe: SetupProbe) -> some View {
         let ready = probe.sharing == .live && probe.boardReady && probe.assistiveTouch
+        // Straight on the board: the lamp, one loud word, one line, and the fix when sharing is off.
         VStack(alignment: .leading, spacing: Space.s) {
-            Lamp(state: ready ? .ok : (probe.sharing == .starting ? .working : .warn), legend: "PhoneBridge",
+            Lamp(state: ready ? .ok : (probe.sharing == .starting ? .working : .warn), label: "PhoneBridge",
                  value: ready ? "online" : "needs attention")
-            Text(ready ? "Ready" : "Not sharing").type(.display).foregroundStyle(.ink)
+            Text(ready ? "Ready" : "Not sharing").type(.display).foregroundStyle(.onBoard)
             Text(ready ? "Give it tasks on the website." : "Fix the lamp below and the website sees this phone again.")
-                .type(.body).foregroundStyle(.ink2)
+                .type(.body).foregroundStyle(.onBoard2)
+                .fixedSize(horizontal: false, vertical: true)
             if probe.sharing == .off {
                 BroadcastButton(title: "Start screen sharing", style: .primary).padding(.top, Space.xs)
             }
         }
-        .padding(Space.l)
+        .padding(.top, Space.l)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ready ? AnyShapeStyle(.brandGradient) : AnyShapeStyle(Color.surface), in: RoundedRectangle(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Color.line, lineWidth: 1))
         .animation(Motion.base, value: ready)
     }
 
@@ -82,8 +82,6 @@ struct StatusView: View {
         }
     }
 
-    private var divider: some View { Rectangle().fill(Color.line).frame(height: 1) }
-
     private func detail(_ label: String, _ value: String) -> some View {
         HStack {
             Text(label).type(.small).foregroundStyle(.ink2)
@@ -96,7 +94,7 @@ struct StatusView: View {
 
 // MARK: - Starting the broadcast
 
-/// A Console-styled button that opens the system broadcast sheet with PhoneBridge preselected. iOS only starts a
+/// A Board-styled button that opens the system broadcast sheet with PhoneBridge preselected. iOS only starts a
 /// broadcast from `RPSystemBroadcastPickerView`, so this keeps one (invisible) in the hierarchy and forwards the tap to it.
 struct BroadcastButton<S: ButtonStyle>: View {
     let title: String
@@ -160,7 +158,10 @@ struct BroadcastStatsRows: View {
                     row("Headroom", String(format: "%.1f MB", avail))
                 }
                 if let err = s.lastError {
-                    Text(err).type(.small).foregroundStyle(.danger)
+                    HStack(alignment: .top, spacing: Space.xs) {
+                        Pad(state: .danger, size: 16)
+                        Text(err).type(.small).foregroundStyle(.ink).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             } else {
                 Text("Not started yet").type(.small).foregroundStyle(.ink2)

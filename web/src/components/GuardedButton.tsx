@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 const ARMED_MS = 6000;
 
 /**
- * Console GuardedButton: danger, two taps. The first press lifts the cover; the live button appears to its left and
+ * Bench GuardedButton: danger, two taps. The first press lifts the cover; the live button appears to its left and
  * "Cancel" takes the cover's place, so a double click lands on Cancel, never on the action. The cover drops again
  * after 6 s, on Escape, or once the action goes through. Used only for Stop.
  */

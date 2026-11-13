@@ -1,6 +1,10 @@
 package pb.app.ui
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,7 +22,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -37,11 +40,8 @@ fun SettingsScreen(c: SetupController, host: Host) {
     val msg by c.message.collectAsState()
     val pairing = c.pairing()
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())
-        .padding(horizontal = Console.Space.s16, vertical = Console.Space.s8), verticalArrangement = Arrangement.spacedBy(Console.Space.s16)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { c.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Console.ink) }
-            Text("Settings", style = ConsoleType.title, color = Console.ink)
-        }
+        .padding(horizontal = Board.Space.s16, vertical = Board.Space.s8), verticalArrangement = Arrangement.spacedBy(Board.Space.s16)) {
+        BackHeader(c, "Settings")
         Card(legend = "Setup", padded = false) {
             Item("Change Wi-Fi network", "Move the board to another network") { c.openSingle(Step.WIFI) }
             Div()
@@ -58,16 +58,16 @@ fun SettingsScreen(c: SetupController, host: Host) {
             Item("Server", pairing?.let { "${it.origin}\nrig ${it.rigId}" } ?: "Not connected", mono = pairing != null)
             Div()
             Item("Scan a new pairing code", "Connect this phone to a different rig") { host.scanQr() }
-            if (pairing != null) { Div(); Item("Disconnect from server", "Stops screen sharing and forgets the rig", danger = true) { confirm = Confirm.SERVER } }
+            if (pairing != null) { Div(); Item("Disconnect from server", "Takes this phone offline and forgets the rig", danger = true) { confirm = Confirm.SERVER } }
         }
         if (BuildConfig.DEBUG) Card { SimulateSwitch(c) }
-        Legend("PhoneBridge ${BuildConfig.VERSION_NAME}", modifier = Modifier.padding(horizontal = Console.Space.s8))
+        Legend("PhoneBridge ${BuildConfig.VERSION_NAME}", modifier = Modifier.padding(horizontal = Board.Space.s8))
         ErrorText(msg)
     }
     when (confirm) {
         Confirm.BOARD -> ConfirmDialog("Forget the board?", "The board loses its Wi-Fi and server settings, and this phone unpairs from it. You can set it up again later.",
             "Forget", onDismiss = { confirm = null }) { confirm = null; c.forgetBoard() }
-        Confirm.SERVER -> ConfirmDialog("Disconnect from the server?", "Screen sharing stops and this phone forgets the rig. Scan a pairing code to connect again.",
+        Confirm.SERVER -> ConfirmDialog("Disconnect from the server?", "This phone goes offline and forgets the rig. Scan a pairing code to connect again.",
             "Disconnect", onDismiss = { confirm = null }) { confirm = null; host.unpairServer() }
         null -> Unit
     }
@@ -77,20 +77,25 @@ private enum class Confirm { BOARD, SERVER }
 
 @Composable
 private fun Item(title: String, detail: String, danger: Boolean = false, mono: Boolean = false, onClick: (() -> Unit)? = null) {
-    Column(Modifier.fillMaxWidth().heightIn(min = Console.touchTarget).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-        .padding(horizontal = Console.Space.s16, vertical = Console.Space.s12)) {
-        Text(title, style = ConsoleType.bodyStrong, color = if (danger) Console.danger else Console.ink)
-        Text(detail, style = if (mono) ConsoleType.mono else ConsoleType.small, color = Console.ink2)
+    Row(Modifier.fillMaxWidth().heightIn(min = Board.touchTarget).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+        .padding(horizontal = Board.Space.s16, vertical = Board.Space.s12), verticalAlignment = Alignment.CenterVertically) {
+        // Red on silk is too faint for text: a destructive row gets a danger pad instead.
+        if (danger) { Pad(LampState.DANGER, size = 16.dp); Spacer(Modifier.width(Board.Space.s12)) }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = BoardType.strong, color = Ink.fg)
+            Text(detail, style = if (mono) BoardType.mono else BoardType.small, color = Ink.fg2)
+        }
     }
 }
 
 @Composable
-private fun Div() = LineDivider(Modifier.padding(horizontal = Console.Space.s16))
+private fun Div() = LineDivider(Modifier.padding(horizontal = Board.Space.s16))
 
 @Composable
 private fun ConfirmDialog(title: String, text: String, ok: String, onDismiss: () -> Unit, onOk: () -> Unit) =
-    AlertDialog(onDismissRequest = onDismiss, containerColor = Console.surface, titleContentColor = Console.ink, textContentColor = Console.ink2,
-        shape = Console.shapeLg,
-        title = { Text(title, style = ConsoleType.title) }, text = { Text(text, style = ConsoleType.body) },
-        confirmButton = { TextButton(onClick = onOk) { Text(ok, style = ConsoleType.bodyStrong, color = Console.danger) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", style = ConsoleType.bodyStrong, color = Console.ink) } })
+    AlertDialog(onDismissRequest = onDismiss, containerColor = Board.silk, titleContentColor = Board.ink, textContentColor = Board.ink2,
+        shape = Board.shape, tonalElevation = 0.dp,
+        modifier = Modifier.border(Board.border, Board.ink, Board.shape),
+        title = { Text(title.uppercase(), style = BoardType.title) }, text = { Text(text, style = BoardType.body) },
+        confirmButton = { WithInks(OnSilk) { DangerButton(ok, onClick = onOk, compact = true) } },
+        dismissButton = { WithInks(OnSilk) { SecondaryButton("Cancel", onClick = onDismiss, compact = true) } })

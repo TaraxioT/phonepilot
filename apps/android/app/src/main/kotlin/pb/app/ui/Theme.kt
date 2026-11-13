@@ -1,15 +1,16 @@
 package pb.app.ui
 
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -22,46 +23,53 @@ import androidx.compose.ui.unit.sp
 import pb.app.R
 
 /**
- * "Console" (design/system.md), dark values from design/tokens.json. The apps are dark only. Change a value in
- * tokens.json first, then here.
+ * "Board" (design/system.md "Phone app: Board"), values from design/tokens.json `shared` + `app`: the app looks like
+ * the PCB that drives the phone. Purple solder mask, gold pads, white silkscreen, ink outlines and hard shadows.
+ * Dark purple only. Change a value in tokens.json first, then here.
  */
-object Console {
-    val ground = Color(0xFF0F172A)
-    val surface = Color(0xFF151D36)
-    val surface2 = Color(0xFF1C2546)
-    val line = Color(0xFF2A3459)
-    val ink = Color(0xFFE8EAF6)
-    val ink2 = Color(0xFF9BA3C4)
-    val accent = Color(0xFF22D3EE)
-    val onAccent = Color(0xFF0F172A)
-    /** The board, and nothing else. */
-    val board = Color(0xFFA78BFA)
-    val ok = Color(0xFF34D399)
-    val warn = Color(0xFFFBBF24)
-    val danger = Color(0xFFF87171)
-    val onDanger = Color(0xFF0F172A)
-    val lampOff = Color(0xFF4A5375)
+object Board {
+    // ---- raw roles (tokens.json app.color) ----
+    /** Solder-mask purple: the page ground. */
+    val board = Color(0xFF4B2A86)
+    /** Deeper panels on the board. */
+    val boardDeep = Color(0xFF341C61)
+    /** Silkscreen: cards and text on purple. */
+    val silk = Color(0xFFF6F2FF)
+    /** Borders, shadows, text on silk. */
+    val ink = Color(0xFF140B26)
+    val ink2 = Color(0xFF4C3F6B)
+    val onBoard = Color(0xFFF6F2FF)
+    val onBoard2 = Color(0xFFC9BDE8)
+    /** ENIG pads: the one action colour (primary buttons, completed pads, the filled trace). */
+    val gold = Color(0xFFF2B632)
+    val onGold = Color(0xFF140B26)
+    /** Live / working. */
+    val live = Color(0xFF22D3EE)
+    val ok = Color(0xFF2BD576)
+    val danger = Color(0xFFFF5A5F)
+    val off = Color(0xFF8C7FB0)
     val focus = Color(0xFF22D3EE)
     val qrTile = Color(0xFFFFFFFF)
 
-    /** Only on the pairing hero and the Ready screen. #312E81 → #0F172A at 135°. */
-    val gradientFrom = Color(0xFF312E81)
-    val gradientTo = Color(0xFF0F172A)
-    fun brandGradient(): Brush = Brush.linearGradient(
-        colors = listOf(gradientFrom, gradientTo),
-        // 135° (CSS): top-left to bottom-right. Infinite end so it spans whatever it fills.
-        start = Offset.Zero, end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
-    )
+    // ---- shared neobrutalist rules (tokens.json shared) ----
+    val border = 2.5.dp
+    /** Hard, zero-blur ink shadow offsets. */
+    val shadowCard = 4.dp
+    val shadowControl = 3.dp
+    const val pressMs = 100
+    /** One blink period: on for half, off for half (stepped, not a pulse). */
+    const val blinkMs = 1200
+    const val traceFillMs = 450
+    val focusWidth = 3.dp
+    val focusGap = 2.dp
 
-    object Radius {
-        val sm = 8.dp
-        val md = 12.dp
-        val lg = 20.dp
-    }
-    val shapeSm = RoundedCornerShape(Radius.sm)
-    val shapeMd = RoundedCornerShape(Radius.md)
-    val shapeLg = RoundedCornerShape(Radius.lg)
-    val shapePill = CircleShape
+    val radius = 6.dp
+    val shape = RoundedCornerShape(radius)
+
+    /** Pad lamp (tokens.json app.pad). */
+    val padSize = 22.dp
+    val padVia = 6.dp
+    val traceWidth = 4.dp
 
     /** Spacing scale 4, 8, 12, 16, 24, 32, 48. Screen padding is s16 on phones. */
     object Space {
@@ -76,15 +84,10 @@ object Console {
 
     val touchTarget = 48.dp
     val buttonHeight = 52.dp
-    val lampSize = 10.dp
-    const val lampPulseMs = 1600
-    const val fastMs = 150
-    const val baseMs = 200
-    val easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 }
 
 /** Faces as Google downloadable fonts (Play services provider; nothing bundled). Until one arrives, the system face shows. */
-object ConsoleFonts {
+object BoardFonts {
     private val provider = GoogleFont.Provider(
         providerAuthority = "com.google.android.gms.fonts",
         providerPackage = "com.google.android.gms",
@@ -93,66 +96,93 @@ object ConsoleFonts {
     private fun family(name: String, vararg weights: FontWeight) =
         FontFamily(weights.map { Font(googleFont = GoogleFont(name), fontProvider = provider, weight = it) })
 
-    val legend = family("Barlow Semi Condensed", FontWeight.SemiBold, FontWeight.Medium)
-    /** Atkinson Hyperlegible ships 400 and 700; 600 resolves to 700. */
+    /** Angular, silkscreen-like: titles and legends only. */
+    val display = family("Chakra Petch", FontWeight.Bold)
+    /** Atkinson Hyperlegible ships 400 and 700. */
     val body = family("Atkinson Hyperlegible", FontWeight.Normal, FontWeight.Bold)
-    val mono = family("IBM Plex Mono", FontWeight.Normal, FontWeight.Medium)
+    val mono = family("JetBrains Mono", FontWeight.Normal)
 }
 
-/** The type scale (design/system.md "Type"). */
-object ConsoleType {
-    val display = TextStyle(fontFamily = ConsoleFonts.body, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.SemiBold)
-    val title = TextStyle(fontFamily = ConsoleFonts.body, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold)
-    val body = TextStyle(fontFamily = ConsoleFonts.body, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal)
-    val bodyStrong = body.copy(fontWeight = FontWeight.SemiBold)
-    val small = TextStyle(fontFamily = ConsoleFonts.body, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal)
-    /** Write the text in UPPERCASE (Compose has no text-transform). */
-    val legend = TextStyle(fontFamily = ConsoleFonts.legend, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.08.em)
-    val mono = TextStyle(fontFamily = ConsoleFonts.mono, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal)
+/** The type scale (tokens.json app.type). Display styles are uppercase: write the text with .uppercase(). */
+object BoardType {
+    val display = TextStyle(fontFamily = BoardFonts.display, fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.01.em)
+    val title = TextStyle(fontFamily = BoardFonts.display, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.02.em)
+    /** A checklist row's name: the display face between title and label. */
+    val row = TextStyle(fontFamily = BoardFonts.display, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.04.em)
+    val body = TextStyle(fontFamily = BoardFonts.body, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal)
+    val strong = body.copy(fontWeight = FontWeight.Bold)
+    val small = TextStyle(fontFamily = BoardFonts.body, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Normal)
+    val smallStrong = small.copy(fontWeight = FontWeight.Bold)
+    /** Silkscreen legend. */
+    val label = TextStyle(fontFamily = BoardFonts.display, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.08.em)
+    val mono = TextStyle(fontFamily = BoardFonts.mono, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal)
 }
+
+/**
+ * Text colours for what the content sits on: the purple board (silk text, gold links) or a silk card (ink text,
+ * purple links). [Card] switches to [OnSilk]; components read [Ink] instead of a fixed colour.
+ */
+@Immutable
+data class Inks(val fg: Color, val fg2: Color, val link: Color)
+
+val OnBoard = Inks(fg = Board.onBoard, fg2 = Board.onBoard2, link = Board.gold)
+val OnSilk = Inks(fg = Board.ink, fg2 = Board.ink2, link = Board.board)
+
+val LocalInks = staticCompositionLocalOf { OnBoard }
+
+object Ink {
+    val fg: Color @Composable @ReadOnlyComposable get() = LocalInks.current.fg
+    val fg2: Color @Composable @ReadOnlyComposable get() = LocalInks.current.fg2
+    val link: Color @Composable @ReadOnlyComposable get() = LocalInks.current.link
+}
+
+/** Content on [inks] (also sets Material's content colour, for icons). */
+@Composable
+fun WithInks(inks: Inks, content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalInks provides inks, LocalContentColor provides inks.fg, content = content)
 
 private val Scheme = darkColorScheme(
-    primary = Console.accent, onPrimary = Console.onAccent,
-    primaryContainer = Console.surface2, onPrimaryContainer = Console.ink,
-    secondary = Console.board, onSecondary = Console.ground,
-    secondaryContainer = Console.surface2, onSecondaryContainer = Console.ink,
-    tertiary = Console.board, onTertiary = Console.ground,
-    background = Console.ground, onBackground = Console.ink,
-    surface = Console.ground, onSurface = Console.ink,
-    surfaceVariant = Console.surface2, onSurfaceVariant = Console.ink2,
+    primary = Board.gold, onPrimary = Board.onGold,
+    primaryContainer = Board.gold, onPrimaryContainer = Board.onGold,
+    secondary = Board.live, onSecondary = Board.ink,
+    secondaryContainer = Board.boardDeep, onSecondaryContainer = Board.onBoard,
+    tertiary = Board.live, onTertiary = Board.ink,
+    background = Board.board, onBackground = Board.onBoard,
+    surface = Board.board, onSurface = Board.onBoard,
+    surfaceVariant = Board.boardDeep, onSurfaceVariant = Board.onBoard2,
     surfaceTint = Color.Transparent,
-    surfaceContainerLowest = Console.ground, surfaceContainerLow = Console.surface,
-    surfaceContainer = Console.surface, surfaceContainerHigh = Console.surface2, surfaceContainerHighest = Console.surface2,
-    inverseSurface = Console.ink, inverseOnSurface = Console.ground, inversePrimary = Console.onAccent,
-    outline = Console.line, outlineVariant = Console.line,
-    error = Console.danger, onError = Console.onDanger,
-    errorContainer = Console.surface2, onErrorContainer = Console.danger,
-    scrim = Color(0xCC000000),
+    surfaceContainerLowest = Board.boardDeep, surfaceContainerLow = Board.boardDeep,
+    surfaceContainer = Board.silk, surfaceContainerHigh = Board.silk, surfaceContainerHighest = Board.silk,
+    inverseSurface = Board.silk, inverseOnSurface = Board.ink, inversePrimary = Board.board,
+    outline = Board.ink, outlineVariant = Board.ink2,
+    error = Board.danger, onError = Board.ink,
+    errorContainer = Board.danger, onErrorContainer = Board.ink,
+    scrim = Color(0xCC140B26),
 )
 
 private val Type = Typography().let { t ->
     t.copy(
-        displaySmall = ConsoleType.display,
-        headlineLarge = ConsoleType.display,
-        headlineMedium = ConsoleType.title,
-        headlineSmall = ConsoleType.title,
-        titleLarge = ConsoleType.title,
-        titleMedium = ConsoleType.bodyStrong,
-        titleSmall = ConsoleType.small.copy(fontWeight = FontWeight.SemiBold),
-        bodyLarge = ConsoleType.body,
-        bodyMedium = ConsoleType.small,
-        bodySmall = ConsoleType.small,
-        labelLarge = ConsoleType.bodyStrong,
-        labelMedium = ConsoleType.legend,
-        labelSmall = ConsoleType.legend,
+        displaySmall = BoardType.display,
+        headlineLarge = BoardType.display,
+        headlineMedium = BoardType.title,
+        headlineSmall = BoardType.title,
+        titleLarge = BoardType.title,
+        titleMedium = BoardType.strong,
+        titleSmall = BoardType.smallStrong,
+        bodyLarge = BoardType.body,
+        bodyMedium = BoardType.small,
+        bodySmall = BoardType.small,
+        labelLarge = BoardType.strong,
+        labelMedium = BoardType.label,
+        labelSmall = BoardType.label,
     )
 }
 
-private val ConsoleShapes = Shapes(
-    extraSmall = Console.shapeSm, small = Console.shapeSm, medium = Console.shapeMd, large = Console.shapeLg, extraLarge = Console.shapeLg,
+private val BoardShapes = Shapes(
+    extraSmall = Board.shape, small = Board.shape, medium = Board.shape, large = Board.shape, extraLarge = Board.shape,
 )
 
-/** Dark only. */
+/** Dark purple only. */
 @Composable
 fun PhoneBridgeTheme(content: @Composable () -> Unit) =
-    MaterialTheme(colorScheme = Scheme, typography = Type, shapes = ConsoleShapes, content = content)
+    MaterialTheme(colorScheme = Scheme, typography = Type, shapes = BoardShapes) { WithInks(OnBoard, content) }

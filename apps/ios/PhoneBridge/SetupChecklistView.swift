@@ -18,7 +18,7 @@ struct SetupChecklistView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
                 header
-                Checklist(legend: "Steps") {
+                Checklist(label: "Steps") {
                     pairedStep
                     boardStep(probe)
                     assistiveTouchStep(probe)
@@ -51,11 +51,13 @@ struct SetupChecklistView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
-            Lamp(state: allDone ? .ok : .working, legend: "Setup", value: allDone ? "done" : "\(doneCount) of \(Step.allCases.count)")
-            Text(allDone ? "All set" : "Almost there").type(.display).foregroundStyle(.ink)
+            Lamp(state: allDone ? .ok : .working, label: "Setup", value: allDone ? "done" : "\(doneCount) of \(Step.allCases.count)")
+            Text(allDone ? "All set" : "Almost there").type(.display).foregroundStyle(.onBoard)
             Text("Each step ticks itself. You only tap where iOS needs you to.")
-                .type(.body).foregroundStyle(.ink2)
+                .type(.body).foregroundStyle(.onBoard2)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(.top, revisiting ? 0 : Space.l)
     }
 
     // MARK: Steps
@@ -72,7 +74,8 @@ struct SetupChecklistView: View {
                 if probe.bluetooth == .unauthorized {
                     Button("Allow Bluetooth") { openAppSettings() }.buttonStyle(.inlineFix)
                 }
-                Button("It's connected") { probe.boardConfirmed = true }.buttonStyle(.inlineFix)
+                Button("It's connected") { probe.boardConfirmed = true }
+                    .buttonStyle(probe.bluetooth == .unauthorized ? .inlineSecondary : .inlineFix)
             }
         }
     }
