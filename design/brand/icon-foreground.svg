@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <!-- Adaptive-icon foreground: all art inside the central 66x66 safe zone (21..87). -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- ESP chip -->
+    <rect x="25" y="61" width="14" height="14" rx="3" fill="#A78BFA"/>
+    <rect x="29" y="65" width="6" height="6" rx="1.2" fill="#1E1B4B"/>
+    <path d="M27.5 75v3M32 75v3M36.5 75v3M25 64.5h-3M25 71.5h-3" stroke="#A78BFA" stroke-width="1.8"/>
+    <!-- link waves from chip toward phone -->
+    <path d="M34.6 56.6a9 9 0 0 1 7.6 4.4" stroke="#FFFFFF" stroke-width="2.4" opacity="0.9"/>
+    <path d="M35 50.6a14.5 14.5 0 0 1 10.6 5.4" stroke="#FFFFFF" stroke-width="2.4" opacity="0.55"/>
+    <!-- phone -->
+    <rect x="50" y="22" width="32" height="64" rx="7" fill="#FFFFFF" fill-opacity="0.08" stroke="#FFFFFF" stroke-width="4"/>
+    <rect x="61" y="27.5" width="10" height="2.6" rx="1.3" fill="#FFFFFF"/>
+    <!-- tap ripple -->
+    <circle cx="66" cy="54" r="12.5" stroke="#22D3EE" stroke-width="2.2" opacity="0.45"/>
+    <circle cx="66" cy="54" r="8" stroke="#22D3EE" stroke-width="2.4" opacity="0.85"/>
+    <circle cx="66" cy="54" r="4" fill="#22D3EE"/>
+  </g>
+</svg>
