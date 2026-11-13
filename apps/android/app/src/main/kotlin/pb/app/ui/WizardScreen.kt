@@ -342,6 +342,10 @@ private fun WifiStep(c: SetupController, single: Boolean) {
     var showList by remember { mutableStateOf(single) }
     LaunchedEffect(board) { c.ensureLink() }
     var scanned by remember { mutableStateOf(false) }
+    // Never an endless spinner: after 20 s without a link, say so and offer Retry.
+    var slow by remember { mutableStateOf(false) }
+    var slowKey by remember { mutableStateOf(0) }
+    LaunchedEffect(link, slowKey) { slow = false; if (link != LinkState.READY) { kotlinx.coroutines.delay(20_000); slow = true } }
     LaunchedEffect(link, showList, status?.wifi) {
         // One automatic scan per visit; the refresh button scans again.
         if (!scanned && link == LinkState.READY && networks == null && (showList || status?.wifi != WifiState.CONNECTED)) { scanned = true; c.scanWifi() }
@@ -353,6 +357,10 @@ private fun WifiStep(c: SetupController, single: Boolean) {
         if (link != LinkState.READY) {
             SectionCard {
                 if (link == LinkState.FAILED) StatusLine(Health.ERROR, "Can't reach $name", linkError) { FilledTonalButton(onClick = { c.retryLink() }) { Text("Retry") } }
+                else if (slow) StatusLine(Health.WARN, "Still connecting to $name", (linkError?.let { "$it. " } ?: "") +
+                    "Make sure the board is powered and nearby. If it keeps failing, unplug the board for a few seconds.") {
+                    FilledTonalButton(onClick = { slowKey++; c.retryLink() }) { Text("Retry") }
+                }
                 else StatusLine(Health.WORKING, "Connecting to $name…", linkError?.let { "Retrying: $it" } ?: "Over Bluetooth")
             }
             return@StepLayout
