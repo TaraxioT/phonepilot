@@ -8,6 +8,7 @@ import {
 import { type ActionResult, performAction, pxToNorm } from "@esp-auto/core";
 import { z } from "zod";
 import { type CallToolResult, fail, imageBlock, ok, textBlock } from "./result.js";
+import { blankNotice, LAYOUT_BUDGET_AFTER_ACTION, LAYOUT_BUDGET_SCREEN, layoutLines } from "./layout.js";
 import { type Attempt, attemptHub, offlineCode, type Reconnected, withReconnect } from "./reconnect.js";
 import type { RunState } from "./state.js";
 
@@ -64,13 +65,26 @@ export function withDeadline(t: SdkMcpToolDefinition<any>, state: RunState, ms: 
 
 const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-function describeFrame(frame: Frame): string {
+/** Text that goes with each screenshot: a blank-image notice, the foreground app, OCR boxes and the layout list. */
+export function describeFrame(frame: Frame, layoutBudget = LAYOUT_BUDGET_SCREEN): string {
   const px = (v: number, size: number) => Math.round(v * size);
   const lines = frame.ocr.slice(0, MAX_OCR_LINES).map((b) =>
     `${JSON.stringify(b.text)} x=${px(b.x, frame.w)} y=${px(b.y, frame.h)} w=${px(b.w, frame.w)} h=${px(b.h, frame.h)}`);
   const more = frame.ocr.length > MAX_OCR_LINES ? `\n… ${frame.ocr.length - MAX_OCR_LINES} more boxes` : "";
   const ocr = lines.length ? `OCR boxes (pixels, top-left x/y):\n${lines.join("\n")}${more}` : "OCR: no text found.";
-  return `Screen ${frame.w}×${frame.h} px. Pixel coordinates for tap, long_press and swipe now refer to this image.\n${ocr}`;
+  const parts = [
+    blankNotice(frame),
+    frame.fg ? `Foreground app: ${frame.fg}` : null,
+    `Screen ${frame.w}×${frame.h} px. Pixel coordinates for tap, long_press and swipe now refer to this image.`,
+    ocr,
+  ];
+  if (frame.a11y) {
+    const { lines, shown, total } = layoutLines(frame.a11y, frame, layoutBudget);
+    parts.push(lines.length
+      ? `Layout (accessibility tree; exact text; centre as normalised x,y = image px):\n${lines.join("\n")}${shown < total ? `\n… ${total - shown} more nodes not shown` : ""}`
+      : "Layout: no labelled nodes.");
+  }
+  return parts.filter((p): p is string => p !== null).join("\n");
 }
 
 const errorText = (e: unknown) => {
@@ -94,7 +108,7 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
   }
 
   async function show(maxSide: number): Promise<Frame> {
-    const frame = await hub.getFrame({ ocr: true, maxSide, runId });
+    const frame = await hub.getFrame({ ocr: true, a11y: true, maxSide, runId });
     state.shown(frame);
     return frame;
   }
@@ -127,14 +141,14 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
     if (!res.ok) {
       if (res.frame) {
         state.shown(res.frame);
-        return fail(`${res.error}: ${res.detail}`, imageBlock(res.frame), textBlock(describeFrame(res.frame)));
+        return fail(`${res.error}: ${res.detail}`, imageBlock(res.frame), textBlock(describeFrame(res.frame, LAYOUT_BUDGET_AFTER_ACTION)));
       }
       return fail(`${res.error}: ${res.detail}`);
     }
     try {
       const after = await withReconnect(rc, () => attemptHub(() => show(AFTER_ACTION_MAX_SIDE)));
       if (!after.ok) return giveUp(after);
-      return ok(...notes(sent.note, after.note), textBlock(`${action.op} done.`), imageBlock(after.value), textBlock(describeFrame(after.value)));
+      return ok(...notes(sent.note, after.note), textBlock(`${action.op} done.`), imageBlock(after.value), textBlock(describeFrame(after.value, LAYOUT_BUDGET_AFTER_ACTION)));
     } catch (e) {
       return fail(`${action.op} was sent, but the screen could not be read: ${errorText(e)}`);
     }
@@ -147,7 +161,7 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
       { ocr: z.boolean().optional().describe("include OCR text boxes (default true)") },
       async ({ ocr }) => {
         try {
-          const r = await withReconnect(rc, () => attemptHub(() => hub.getFrame({ ocr: ocr ?? true, maxSide: SCREEN_MAX_SIDE, runId })));
+          const r = await withReconnect(rc, () => attemptHub(() => hub.getFrame({ ocr: ocr ?? true, a11y: true, maxSide: SCREEN_MAX_SIDE, runId })));
           if (!r.ok) return giveUp(r);
           state.offline = undefined;
           state.shown(r.value);

@@ -5,6 +5,7 @@ import { type HookCallback, type SdkMcpToolDefinition, tool } from "@anthropic-a
 import { APPROVAL_TTL_MS } from "@esp-auto/contracts";
 import type { ApprovalStatusResponse, CreateApprovalRequest, CreateApprovalResponse, RunEvent, StartAgentRun } from "@esp-auto/contracts";
 import { approvalGate, findText, pxToNorm } from "@esp-auto/core";
+import { nodeBoxes } from "../tools/layout.js";
 import { z } from "zod";
 import { fail, ok, textBlock } from "../tools/result.js";
 import type { RunState } from "../tools/state.js";
@@ -17,7 +18,7 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : n
 
 /** What the gate needs to know about a pointer tool call: where it lands and, for tap_text, the label. */
 function targetOf(state: RunState, toolName: string, toolInput: Record<string, unknown>): { target: { x: number; y: number } | null; text?: string } {
-  const ocr = state.lastFrame?.ocr ?? [];
+  const ocr = gateBoxes(state);
   if (toolName === "mcp__phone__tap_text") {
     const text = typeof toolInput.text === "string" ? toolInput.text : "";
     const occurrence = num(toolInput.occurrence) ?? 1;
@@ -29,6 +30,11 @@ function targetOf(state: RunState, toolName: string, toolInput: Record<string, u
   return { target: x !== null && y !== null && state.image ? pxToNorm({ x, y }, state.image) : null };
 }
 
+/** What the gate reads near a target: OCR plus the layout's labels (an app hidden from screen sharing has no OCR at all). */
+function gateBoxes(state: RunState) {
+  return [...(state.lastFrame?.ocr ?? []), ...nodeBoxes(state.lastFrame?.a11y)];
+}
+
 export function makeApprovalHook(state: RunState): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse" || !GATED_TOOLS.has(input.tool_name)) return {};
@@ -36,7 +42,7 @@ export function makeApprovalHook(state: RunState): HookCallback {
     if (!state.lastFrame) return {};
     const toolInput = (input.tool_input ?? {}) as Record<string, unknown>;
     const { target, text } = targetOf(state, input.tool_name, toolInput);
-    const gate = approvalGate({ target, ocr: state.lastFrame.ocr, ...(text !== undefined ? { text } : {}) });
+    const gate = approvalGate({ target, ocr: gateBoxes(state), ...(text !== undefined ? { text } : {}) });
     // An approval covers exactly the next gated action, whether or not that action needed it.
     const approved = state.approvedToken !== null;
     state.approvedToken = null;

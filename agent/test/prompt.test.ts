@@ -28,6 +28,14 @@ describe("buildSystemPrompt", () => {
       "request_approval", "save_recipe", "finish"]) expect(p).toContain(s);
   });
 
+  it("tells the model about the layout list and apps that hide their screen", () => {
+    const p = buildSystemPrompt(agent, status);
+    expect(p).toContain("layout list");
+    expect(p).toContain("Prefer it for reading text");
+    expect(p).toContain("hide their screen from screen sharing");
+    expect(p).toContain("After every step");
+  });
+
   it("says tools ride out a phone or bridge reconnect, and to finish failed only after that", () => {
     const p = buildSystemPrompt(agent, status);
     expect(p).toContain("about 45 s");

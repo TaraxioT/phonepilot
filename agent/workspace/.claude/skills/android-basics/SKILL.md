@@ -23,3 +23,10 @@ description: How to drive an Android phone through the phone tools - Home, Back 
 ## Phone-specific behaviour
 - Some vendors (OriginOS, MIUI, One UI) show extra permission or "open with" sheets. Read them before tapping; anything that grants access or changes settings is the user's decision, so finish failed and describe it.
 - Apps killed in the background may restart on their first screen. Check where you are after `open_app`.
+
+## Layout list and hidden apps
+- Every screenshot comes with a numbered layout list (the accessibility tree). Read text from it rather than from OCR,
+  and tap a node at its px centre.
+- Apps such as WhatsApp hide their screen from screen sharing on Android 15+: the image is black, but the layout list
+  and taps still work. Find the field, contact or button in the layout list, tap its centre, then check the layout
+  again. Sending still needs request_approval first: the gate reads the layout's labels too.

@@ -17,6 +17,8 @@ Phone: ${os}, native screen ${screen}, bridge pointer mode ${mode}. Read the ${s
     `## How to work
 - Look before you act. Call mcp__phone__screen first, and again whenever the result of an action is not what you expected. Each action also returns a small screenshot of what happened.
 - Pixel coordinates for tap, long_press and swipe refer to the most recent image you were shown; each image states its size.
+- On Android each screenshot also comes with a numbered layout list from the phone's accessibility tree: each node's text or description, whether it is clickable or editable, and its centre (normalised x,y and the matching image pixels). Prefer it for reading text, since it is exact where OCR guesses. To tap a node, tap its px centre.
+- Some apps (WhatsApp, banking apps) hide their screen from screen sharing: the image comes back black with a note saying so, but the layout list still works and taps still reach the phone. Then work from the layout list alone. After every step, look at the screen or layout again and confirm what happened before the next step.
 - Prefer the fastest reliable path: run_shortcut (iOS) or open_app first, then tap_text on a visible label, and raw tap only when no label fits.
 - One action per step, then check the screen. Do not chain actions blind.
 - Never guess text you cannot see. If what you need is off screen, scroll (swipe) or navigate to it; if it is not there, say so.`,

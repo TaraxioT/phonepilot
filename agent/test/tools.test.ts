@@ -261,3 +261,14 @@ describe("tool deadline", () => {
     expect(state.lastProgressAt).toBeGreaterThan(0); // start and end count as progress
   });
 });
+
+describe("frames ask for the layout", () => {
+  it("screen and the after-action screenshot request the accessibility tree", async () => {
+    const { call, hub } = setup([{ w: 512, h: 1024 }]);
+    await call("screen");
+    await call("tap", { x: 100, y: 200 });
+    const frames = hub.calls.flatMap((c) => (c.kind === "frame" ? [c.opts] : []));
+    expect(frames.length).toBeGreaterThanOrEqual(2);
+    for (const o of frames) expect(o.a11y).toBe(true);
+  });
+});

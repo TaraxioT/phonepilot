@@ -45,6 +45,17 @@ async function request(state: RunState, decisions: ApprovalState[], signal = new
   return { result, text, events, ...a };
 }
 
+describe("approval gate on a screen hidden from screen sharing", () => {
+  it("a tap on the layout's Send button needs approval even though the black image has no OCR", async () => {
+    const state = new RunState();
+    state.shown({ ...makeFrame({ w: 461, h: 1024, ocr: [] }), hidden: true, fg: "com.whatsapp",
+      a11y: [{ id: "5", desc: "Send", cls: "android.widget.ImageButton", clickable: true, editable: false, x: 0.86, y: 0.9, w: 0.1, h: 0.05 }] });
+    const out = await gate(state, "tap", { x: 420, y: 947 });
+    expect(denied(out)).toBe(true);
+    expect(reason(out)).toContain('"send"');
+  });
+});
+
 describe("approval gate", () => {
   it("tap on 'Send' without approval is denied with approval_required", async () => {
     const out = await gate(stateWith(), "tap", { x: 500, y: 1800 });
