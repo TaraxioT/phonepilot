@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { hubFor } from "../../src/hub/client.js";
 import type { DeviceHub } from "../../src/hub/DeviceHub.js";
 import { createRig } from "../routes/helpers.js";
-import { openPhone, openUi, sleep } from "./sockets.js";
+import { autoAck, openBridge, openPhone, openUi, sleep } from "./sockets.js";
 
 async function rigWithPhone() {
   const rig = await createRig("ios");
@@ -89,5 +89,100 @@ describe("phone liveness", () => {
     await runDurableObjectAlarm(hub);
     expect((await hub.status()).phone.online).toBe(true);
     phone.ws.close();
+  });
+});
+
+async function rigWithBridge() {
+  const rig = await createRig("ios");
+  const bridge = await openBridge(rig.rigId, rig.bridgeToken);
+  const hub = hubFor(env, rig.rigId);
+  for (let i = 0; i < 100 && !(await hub.status()).bridge.fw; i++) await sleep(10);
+  return { rig, bridge, hub };
+}
+
+const bridgeOffline = (m: Record<string, unknown>) =>
+  m.t === "status" && (m.status as { bridge: { online: boolean } }).bridge.online === false;
+const tap = { op: "tap", x: 0.5, y: 0.5 } as const;
+
+describe("bridge liveness", () => {
+  it("an ack timeout closes the bridge socket with 4002, marks it offline and pushes status to the UI", async () => {
+    const { rig, bridge, hub } = await rigWithBridge();
+    const ui = await openUi(rig.rigId);
+    await ui.next((m) => m.t === "status");
+    await runInDurableObject(hub, (h: DeviceHub) => { h.ackBaseMs = 100; });
+    // The bridge never acks (half-open socket).
+    expect(hubErrorCode(await rejection(hub.sendCommand({ cmd: tap })))).toBe("timeout");
+
+    expect(await bridge.closed).toMatchObject({ code: 4002 });
+    expect((await hub.status()).bridge.online).toBe(false);
+    UiMessage.parse(await ui.next(bridgeOffline));
+
+    const started = Date.now();
+    expect(hubErrorCode(await rejection(hub.sendCommand({ cmd: tap })))).toBe("bridge_offline");
+    expect(Date.now() - started).toBeLessThan(100);
+  });
+
+  it("commands queued behind the timed-out one fail bridge_offline at once", async () => {
+    const { hub } = await rigWithBridge();
+    await runInDurableObject(hub, (h: DeviceHub) => { h.ackBaseMs = 100; });
+    const first = rejection(hub.sendCommand({ cmd: tap }));
+    const second = rejection(hub.sendCommand({ cmd: tap }));
+    expect(hubErrorCode(await first)).toBe("timeout");
+    expect(hubErrorCode(await second)).toBe("bridge_offline");
+  });
+
+  it("a release_all with no ack after stop() also drops the bridge", async () => {
+    const { bridge, hub } = await rigWithBridge();
+    await runInDurableObject(hub, (h: DeviceHub) => { h.ackBaseMs = 100; });
+    await hub.stop();
+    expect(await bridge.closed).toMatchObject({ code: 4002 });
+    expect((await hub.status()).bridge.online).toBe(false);
+  });
+
+  it("the bridge reconnecting after an ack timeout is online again", async () => {
+    const { rig, hub } = await rigWithBridge();
+    await runInDurableObject(hub, (h: DeviceHub) => { h.ackBaseMs = 50; });
+    await rejection(hub.sendCommand({ cmd: tap }));
+    expect((await hub.status()).bridge.online).toBe(false);
+    const again = await openBridge(rig.rigId, rig.bridgeToken);
+    autoAck(again);
+    for (let i = 0; i < 100 && !(await hub.status()).bridge.online; i++) await sleep(10);
+    expect((await hub.sendCommand({ cmd: tap })).ok).toBe(true);
+  });
+
+  it("a bridge silent for the idle limit is closed with 4003 by the alarm and the UI sees it offline", async () => {
+    const { rig, bridge, hub } = await rigWithBridge();
+    const ui = await openUi(rig.rigId);
+    await ui.next((m) => m.t === "status");
+    await runInDurableObject(hub, (h: DeviceHub) => { h.bridgeIdleMs = 150; });
+    await sleep(200);
+    await runDurableObjectAlarm(hub);
+    expect(await bridge.closed).toMatchObject({ code: 4003 });
+    expect((await hub.status()).bridge.online).toBe(false);
+    UiMessage.parse(await ui.next(bridgeOffline));
+  });
+
+  it("schedules an alarm while only a bridge is connected", async () => {
+    const { hub } = await rigWithBridge();
+    const alarm = await runInDurableObject(hub, (_h: DeviceHub, state) => state.storage.getAlarm());
+    expect(alarm).not.toBeNull();
+    expect(alarm! - Date.now()).toBeLessThanOrEqual(30_000);
+  });
+
+  it("status() reports a silent bridge offline even before the alarm runs", async () => {
+    const { bridge, hub } = await rigWithBridge();
+    await runInDurableObject(hub, (h: DeviceHub) => { h.bridgeIdleMs = 100; });
+    await sleep(150);
+    expect((await hub.status()).bridge.online).toBe(false);
+    expect(await bridge.closed).toMatchObject({ code: 4003 });
+  });
+
+  it("pings keep a quiet bridge online", async () => {
+    const { bridge, hub } = await rigWithBridge();
+    await runInDurableObject(hub, (h: DeviceHub) => { h.bridgeIdleMs = 200; });
+    for (let i = 0; i < 8; i++) { bridge.ws.send("ping"); await sleep(50); }
+    await runDurableObjectAlarm(hub);
+    expect((await hub.status()).bridge.online).toBe(true);
+    bridge.ws.close();
   });
 });

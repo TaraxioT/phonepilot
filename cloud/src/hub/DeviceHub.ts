@@ -19,12 +19,12 @@ export const RIG_HEADER = "X-Rig-Id";
 export const CLOSE_REPLACED = 4000;
 /** Close code for a bridge socket whose token was rotated (POST /app/bridge-token); it must reconnect with the new token. */
 export const CLOSE_TOKEN_ROTATED = 4001;
-/** Close code for a phone socket that didn't answer a frame request in time (treated as half-open). */
-export const CLOSE_FRAME_TIMEOUT = 4002;
-/** Close code for a phone socket that sent nothing, not even "ping", for PHONE_IDLE_MS. */
-export const CLOSE_PHONE_IDLE = 4003;
-/** The phone apps ping every 20 s; a phone silent this long is treated as gone. */
-export const PHONE_IDLE_MS = 30_000;
+/** Close code for a phone or bridge socket that didn't answer a request in time (frame or ack): treated as half-open. */
+export const CLOSE_NO_REPLY = 4002;
+/** Close code for a phone or bridge socket that sent nothing, not even "ping", for IDLE_MS. */
+export const CLOSE_IDLE = 4003;
+/** The phone apps ping every 10 s and the firmware every 20 s; a socket silent this long is treated as gone. */
+export const IDLE_MS = 30_000;
 /** Commands per second per rig. */
 export const RATE_LIMIT = 10;
 
@@ -45,8 +45,9 @@ export class DeviceHub extends DurableObject<Env> {
   ackBaseMs = ACK_BASE_MS;
   /** Frame wait beyond settleMs (also the clipboard ack wait); tests lower it. */
   frameBaseMs = FRAME_BASE_MS;
-  /** Silence after which the phone socket is closed; tests lower it. */
-  phoneIdleMs = PHONE_IDLE_MS;
+  /** Silence after which the phone / bridge socket is closed; tests lower them. */
+  phoneIdleMs = IDLE_MS;
+  bridgeIdleMs = IDLE_MS;
   protected readonly pending = new Pending();
   private queue: Promise<unknown> = Promise.resolve();
   private recentSends: number[] = [];
@@ -145,7 +146,7 @@ export class DeviceHub extends DurableObject<Env> {
     this.ctx.acceptWebSocket(server, [role]);
     if (role === "ui") server.send(JSON.stringify({ t: "status", status: this.currentStatus() } satisfies UiMessage));
     else this.update((s) => { s[role].lastSeen = Date.now(); });
-    if (role === "phone") await this.scheduleAlarm();
+    if (role !== "ui") await this.scheduleAlarm();
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -157,7 +158,7 @@ export class DeviceHub extends DurableObject<Env> {
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     const role = this.roleOf(ws);
     if (role === null || role === "ui" || typeof message !== "string") return;
-    if (role === "phone") this.update((s) => { s.phone.lastSeen = Date.now(); }, false);
+    this.update((s) => { s[role].lastSeen = Date.now(); }, false);
     let msg: unknown;
     try { msg = JSON.parse(message); } catch { return; }
     if (typeof msg !== "object" || msg === null || !("t" in msg)) return;
@@ -225,25 +226,30 @@ export class DeviceHub extends DurableObject<Env> {
     this.broadcastStatus();
   }
 
-  /** Treats the phone socket as dead: rejects its pending requests, closes it and pushes the offline status. */
-  private dropPhone(ws: WebSocket, code: number, reason: string): void {
-    this.socketGone(ws, "phone");
+  /** Treats a socket as dead: rejects its pending requests, closes it and pushes the offline status. */
+  private dropSocket(ws: WebSocket, role: "bridge" | "phone", code: number, reason: string): void {
+    this.socketGone(ws, role);
     try { ws.close(code, reason); } catch { /* already closed */ }
     this.broadcastStatus();
   }
 
-  /** Closes the phone socket when it has sent nothing (auto-answered pings included) for phoneIdleMs. */
-  private reapIdlePhone(now = Date.now()): void {
-    const ws = this.socket("phone");
-    if (!ws) return;
-    const seen = this.lastSeen("phone", this.state().phone.lastSeen) ?? 0;
-    if (now - seen >= this.phoneIdleMs) this.dropPhone(ws, CLOSE_PHONE_IDLE, "phone idle");
+  private idleMs(role: "bridge" | "phone"): number {
+    return role === "bridge" ? this.bridgeIdleMs : this.phoneIdleMs;
   }
 
-  /** When the open phone socket goes stale unless it sends something; null with no phone. */
-  private phoneDeadline(): number | null {
-    if (!this.socket("phone")) return null;
-    return (this.lastSeen("phone", this.state().phone.lastSeen) ?? Date.now()) + this.phoneIdleMs;
+  /** When the open socket goes stale unless it sends something; null when none is open. */
+  private idleDeadline(role: "bridge" | "phone"): number | null {
+    if (!this.socket(role)) return null;
+    return (this.lastSeen(role, this.state()[role].lastSeen) ?? Date.now()) + this.idleMs(role);
+  }
+
+  /** Closes the bridge / phone socket that has sent nothing (auto-answered pings included) for its idle limit. */
+  private reapIdle(now = Date.now()): void {
+    for (const role of ["bridge", "phone"] as const) {
+      const ws = this.socket(role);
+      const deadline = this.idleDeadline(role);
+      if (ws && deadline !== null && now >= deadline) this.dropSocket(ws, role, CLOSE_IDLE, `${role} idle`);
+    }
   }
 
   private socketGone(ws: WebSocket, role: "bridge" | "phone"): void {
@@ -277,7 +283,8 @@ export class DeviceHub extends DurableObject<Env> {
       const ws = this.socket("bridge");
       if (!ws) throw new HubError("bridge_offline", "no bridge connected");
       const env = CmdEnvelope.parse({ t: "cmd", id: ulid(), cmd });
-      const reply = this.pending.wait<DeviceAck>(env.id, ws, ackTimeoutMs(env.cmd, this.ackBaseMs), "timeout", `no ack for ${env.cmd.op}`);
+      const reply = this.pending.wait<DeviceAck>(env.id, ws, ackTimeoutMs(env.cmd, this.ackBaseMs), "timeout", `no ack for ${env.cmd.op}`,
+        () => this.dropSocket(ws, "bridge", CLOSE_NO_REPLY, "ack timeout"));
       ws.send(JSON.stringify(env));
       const ack = await reply;
       if (runId) await this.appendRunEvent(runId, { type: "command", cmd: env.cmd, ack });
@@ -300,7 +307,8 @@ export class DeviceHub extends DurableObject<Env> {
     const ws = this.socket("bridge");
     if (ws) {
       const env = CmdEnvelope.parse({ t: "cmd", id: ulid(), cmd: { op: "release_all" } });
-      this.pending.wait(env.id, ws, this.ackBaseMs, "timeout", "release_all").catch(() => undefined);
+      this.pending.wait(env.id, ws, this.ackBaseMs, "timeout", "release_all",
+        () => this.dropSocket(ws, "bridge", CLOSE_NO_REPLY, "ack timeout")).catch(() => undefined);
       ws.send(JSON.stringify(env));
     }
     return this.currentStatus();
@@ -312,7 +320,7 @@ export class DeviceHub extends DurableObject<Env> {
   }
 
   async status(): Promise<RigStatus> {
-    this.reapIdlePhone();
+    this.reapIdle();
     return this.currentStatus();
   }
 
@@ -348,7 +356,7 @@ export class DeviceHub extends DurableObject<Env> {
       if (!ws) throw new HubError("phone_offline", "no phone connected");
       const req = FrameRequest.parse({ ...opts, t: "frame_req", id: ulid() });
       const reply = this.pending.wait<FrameResponse | FrameError>(req.id, ws, this.frameBaseMs + opts.settleMs, "phone_offline",
-        `no frame within ${this.frameBaseMs + opts.settleMs} ms`, () => this.dropPhone(ws, CLOSE_FRAME_TIMEOUT, "frame timeout"));
+        `no frame within ${this.frameBaseMs + opts.settleMs} ms`, () => this.dropSocket(ws, "phone", CLOSE_NO_REPLY, "frame timeout"));
       ws.send(JSON.stringify(req));
       const msg = await reply;
       if (msg.t === "frame_err") {
@@ -433,15 +441,15 @@ export class DeviceHub extends DurableObject<Env> {
     for (const row of this.approvals.overdue()) await this.settle(row, "expired");
   }
 
-  /** One alarm for both jobs: the next approval expiry and the phone idle check. */
+  /** One alarm for every job: the next approval expiry and the bridge / phone idle checks. */
   private async scheduleAlarm(): Promise<void> {
-    const times = [this.approvals.nextExpiry(), this.phoneDeadline()].filter((t): t is number => t !== null);
+    const times = [this.approvals.nextExpiry(), this.idleDeadline("bridge"), this.idleDeadline("phone")].filter((t): t is number => t !== null);
     if (times.length) await this.ctx.storage.setAlarm(Math.min(...times));
   }
 
   override async alarm(): Promise<void> {
     await this.expireOverdue();
-    this.reapIdlePhone();
+    this.reapIdle();
     await this.scheduleAlarm();
   }
 }

@@ -76,8 +76,8 @@ describe("DeviceHub commands", () => {
     expect(ackTimeoutMs({ op: "key", key: "A", mods: [] })).toBe(5000);
   });
 
-  it("no ack within base + durationMs → rejects with timeout, and the queue moves on", async () => {
-    const { bridge, hub } = await rigWithBridge();
+  it("no ack within base + durationMs → rejects with timeout, and the queue moves on once a bridge reconnects", async () => {
+    const { rig, hub } = await rigWithBridge();
     await runInDurableObject(hub, (h: DeviceHub) => { h.ackBaseMs = 100; });
     const started = Date.now();
     const e = await rejection(hub.sendCommand({ cmd: { op: "swipe", x1: 0.1, y1: 0.8, x2: 0.1, y2: 0.2, durationMs: 200 } }));
@@ -85,7 +85,10 @@ describe("DeviceHub commands", () => {
     expect(hubErrorCode(e)).toBe("timeout");
     expect(elapsed).toBeGreaterThanOrEqual(290);
     expect(elapsed).toBeLessThan(2000);
-    autoAck(bridge);
+    // The silent bridge was dropped (liveness.test.ts); a fresh connection carries the next command.
+    const bridge2 = await openBridge(rig.rigId, rig.bridgeToken);
+    autoAck(bridge2);
+    await waitFor(async () => (await hub.status()).bridge.online);
     expect((await hub.sendCommand({ cmd: tap })).ok).toBe(true);
   });
 
