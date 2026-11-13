@@ -14,14 +14,14 @@ describe("recipes", () => {
   it("invalid JSON shows zod issue paths", async () => {
     const { calls } = mock();
     const { user } = renderApp("/recipes/new");
-    const editor = await screen.findByLabelText("Recipe JSON");
+    const editor = await screen.findByLabelText("Routine JSON");
     await user.clear(editor);
     await user.click(editor);
     await user.paste('{"name":"Bad","platform":"ios","steps":[{"op":"tap","x":2,"y":0.5},{"op":"type"}]}');
     const problems = await screen.findByRole("list", { name: "Problems" });
     expect(problems).toHaveTextContent("steps.0.x");
     expect(problems).toHaveTextContent("steps.1.text");
-    expect(screen.getByRole("button", { name: "Save recipe" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save routine" })).toBeDisabled();
 
     await user.clear(editor);
     await user.paste("{ not json");
@@ -30,7 +30,7 @@ describe("recipes", () => {
     await user.clear(editor);
     await user.paste('{"name":"Go home","platform":"ios","steps":[{"op":"system","action":"home"}]}');
     await waitFor(() => expect(screen.queryByRole("list", { name: "Problems" })).not.toBeInTheDocument());
-    await user.click(screen.getByRole("button", { name: "Save recipe" }));
+    await user.click(screen.getByRole("button", { name: "Save routine" }));
     expect(await screen.findByRole("heading", { name: "Go home" })).toBeInTheDocument();
     expect(calls.find((c) => c.method === "POST" && c.path === "/api/recipes")?.body).toMatchObject({ name: "Go home", platform: "ios" });
   });
@@ -63,14 +63,14 @@ describe("recipes", () => {
     await user.click(await screen.findByRole("button", { name: "Run…" }));
     const dialog = screen.getByRole("dialog", { name: "Run SMS myself" });
     const run = within(dialog).getByRole("button", { name: "Run v1" });
-    await user.selectOptions(within(dialog).getByLabelText("Rig"), "rig_01");
+    await user.selectOptions(within(dialog).getByLabelText("Phone"), "rig_01");
     expect(run).toBeDisabled();
     await user.type(within(dialog).getByLabelText("text"), "Good morning");
     expect(run).toBeEnabled();
     await user.click(run);
     await waitFor(() => expect(posts("/api/recipes/rcp_01/run")).toHaveLength(1));
     expect(posts("/api/recipes/rcp_01/run")[0]!.body).toEqual({ rigId: "rig_01", params: { text: "Good morning" } });
-    expect(await screen.findByRole("heading", { name: /Recipe rcp_01 v1/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /SMS myself v1/ })).toBeInTheDocument();
   });
 
   it("schedules a cron and shows a webhook token once", async () => {
@@ -95,7 +95,7 @@ describe("recipes", () => {
   it("editor toggles a param secret and saves it", async () => {
     const { calls } = mock();
     const { user } = renderApp("/recipes/new");
-    const editor = await screen.findByLabelText("Recipe JSON");
+    const editor = await screen.findByLabelText("Routine JSON");
     await user.clear(editor);
     await user.click(editor);
     await user.paste('{"name":"Unlock","platform":"ios","params":{"pin":{"description":"SIM PIN"}},"steps":[{"op":"type","text":"{{pin}}"}]}');
@@ -105,7 +105,7 @@ describe("recipes", () => {
     await user.click(box);
     expect(within(screen.getByRole("list", { name: "Parameters" })).getByRole("checkbox", { name: "pin is secret" })).toBeChecked();
     expect(JSON.parse((editor as HTMLTextAreaElement).value).params.pin).toEqual({ description: "SIM PIN", secret: true });
-    await user.click(screen.getByRole("button", { name: "Save recipe" }));
+    await user.click(screen.getByRole("button", { name: "Save routine" }));
     await waitFor(() => expect(calls.find((c) => c.method === "POST" && c.path === "/api/recipes")?.body)
       .toMatchObject({ params: { pin: { description: "SIM PIN", secret: true } } }));
   });

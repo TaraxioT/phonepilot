@@ -23,13 +23,13 @@ export function Rig() {
 
   if (rigs.error) return <ErrorNote error={rigs.error} action="Loading the rig" />;
   if (rigs.isPending) return <p className="muted">Loading…</p>;
-  if (!rig || !status) return <p className="empty">No rig with id <code>{rigId}</code>. <Link to="/">Back to rigs</Link></p>;
+  if (!rig || !status) return <p className="empty">No rig with id <code>{rigId}</code>. <Link to="/rigs">Back to phones</Link></p>;
 
   return (
     <section className="rig-page">
       <header className="page-head">
         <div>
-          <p className="legend"><Link to="/">Rigs</Link> / {rig.platform === "ios" ? "iOS" : "Android"}</p>
+          <p className="legend"><Link to="/rigs">Phones</Link> / {rig.platform === "ios" ? "iOS" : "Android"}</p>
           <h1>{rig.name}</h1>
         </div>
         <span className="socket" data-connected={live.connected}>{live.connected ? "Live" : "Reconnecting…"}</span>

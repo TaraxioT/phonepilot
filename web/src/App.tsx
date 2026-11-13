@@ -1,6 +1,8 @@
 import { Route, Routes } from "react-router";
 import { Shell } from "./components/Shell";
 import { Approvals } from "./routes/Approvals";
+import { History } from "./routes/History";
+import { Home } from "./routes/Home";
 import { NewRun } from "./routes/NewRun";
 import { NewRecipe, Recipe } from "./routes/Recipe";
 import { Recipes } from "./routes/Recipes";
@@ -12,7 +14,9 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route element={<Shell />}>
-        <Route index element={<Rigs />} />
+        <Route index element={<Home />} />
+        <Route path="rigs" element={<Rigs />} />
+        <Route path="runs" element={<History />} />
         <Route path="rigs/:rigId" element={<Rig />} />
         <Route path="runs/new" element={<NewRun />} />
         <Route path="runs/:runId" element={<Run />} />

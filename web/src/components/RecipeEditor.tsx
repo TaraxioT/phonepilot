@@ -44,7 +44,7 @@ export function RecipeEditor(props: { initial: string; saveLabel: string; pendin
     <form className="editor" onSubmit={(e) => { e.preventDefault(); if (result.draft) props.onSave(result.draft); }}>
       <div className="editor-grid">
         <label className="field editor-field">
-          <span className="legend">Recipe JSON</span>
+          <span className="legend">Routine JSON</span>
           <textarea className="code" value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} rows={18}
             aria-invalid={result.problems.length > 0} aria-describedby="recipe-problems" />
         </label>

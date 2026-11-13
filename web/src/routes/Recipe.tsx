@@ -9,7 +9,7 @@ import { ScheduleForm } from "../components/ScheduleForm";
 import { formatAgo } from "../format";
 
 const STATUS_LABEL = { draft: "Draft", active: "Active", retired: "Retired" } as const;
-const TEMPLATE: RecipeDraft = { name: "New recipe", platform: "ios", params: {}, steps: [{ op: "system", action: "home" }] };
+const TEMPLATE: RecipeDraft = { name: "New routine", platform: "ios", params: {}, steps: [{ op: "system", action: "home" }] };
 
 const toDraft = (v: RecipeVersion): RecipeDraft => {
   const { id: _id, version: _v, ...draft } = v.recipe;
@@ -23,12 +23,12 @@ export function NewRecipe() {
     <section className="stack">
       <header className="page-head">
         <div>
-          <p className="legend"><Link to="/recipes">Recipes</Link> / New</p>
-          <h1>New recipe</h1>
+          <p className="legend"><Link to="/recipes">Routines</Link> / New</p>
+          <h1>New routine</h1>
         </div>
       </header>
       <section className="panel">
-        <RecipeEditor initial={draftText(TEMPLATE)} saveLabel="Save recipe" pending={save.isPending} error={save.error}
+        <RecipeEditor initial={draftText(TEMPLATE)} saveLabel="Save routine" pending={save.isPending} error={save.error}
           onSave={(d) => save.mutate(d, { onSuccess: (r) => navigate(`/recipes/${encodeURIComponent(r.recipeId)}`) })} />
       </section>
     </section>
@@ -45,7 +45,7 @@ export function Recipe() {
   const promote = usePromote(id);
   const save = useSaveRecipe(id);
 
-  if (detail.error) return <ErrorNote error={detail.error} action="Loading the recipe" />;
+  if (detail.error) return <ErrorNote error={detail.error} action="Loading the routine" />;
   if (!detail.data) return <p className="muted">Loading…</p>;
   const { recipe, versions } = detail.data;
   const sorted = [...versions].sort((a, b) => b.version - a.version);
@@ -58,7 +58,7 @@ export function Recipe() {
     <section className="stack recipe-page">
       <header className="page-head">
         <div>
-          <p className="legend"><Link to="/recipes">Recipes</Link> / {recipe.platform === "ios" ? "iOS" : "Android"}</p>
+          <p className="legend"><Link to="/recipes">Routines</Link> / {recipe.platform === "ios" ? "iOS" : "Android"}</p>
           <h1>{recipe.name}</h1>
         </div>
         <div className="row">
@@ -140,16 +140,16 @@ function RunDialog(props: { recipeId: string; name: string; version: number | nu
         <h2 className="panel-title">Run {props.name}</h2>
         {props.version === null ? <p className="warn-text">No version is active. Promote one first.</p> : null}
         <label className="field">
-          <span className="legend">Rig</span>
+          <span className="legend">Phone</span>
           <select value={rigId} onChange={(e) => setRigId(e.target.value)} required>
-            <option value="" disabled>Choose a rig</option>
+            <option value="" disabled>Choose a phone</option>
             {props.rigs.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
           </select>
         </label>
         {props.params.map((p) => (
           <ParamField key={p.name} param={p} value={values[p.name] ?? ""} onChange={(v) => setValues({ ...values, [p.name]: v })} required />
         ))}
-        <ErrorNote error={run.error} action="Starting the recipe" />
+        <ErrorNote error={run.error} action="Starting the routine" />
         <div className="row">
           <button type="submit" className="btn" disabled={!complete || run.isPending}>Run v{props.version ?? "?"}</button>
           <button type="button" className="btn-quiet" onClick={props.onClose}>Cancel</button>
@@ -177,7 +177,7 @@ function WebhookPanel({ recipeId, params }: { recipeId: string; params: Param[] 
         </section>
       ) : (
         <>
-          <p className="small muted">Start this recipe from another service with a POST. Creating a token replaces any earlier one.</p>
+          <p className="small muted">Start this routine from another service with a POST. Creating a token replaces any earlier one.</p>
           <ErrorNote error={create.error} action="Creating the token" />
           <div className="row">
             <button type="button" className="btn-quiet" onClick={() => create.mutate()} disabled={create.isPending}>Create webhook token</button>

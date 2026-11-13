@@ -26,7 +26,8 @@ function mmss(ms: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-export function ApprovalCard({ approval, rigName }: { approval: Approval; rigName?: string }) {
+/** `compact` drops the screenshot, for places that already show the phone's screen beside the card. */
+export function ApprovalCard({ approval, rigName, compact }: { approval: Approval; rigName?: string; compact?: boolean }) {
   const decide = useDecideApproval();
   const sent = useRef(false);
   const [chosen, setChosen] = useState<Decision | null>(null);
@@ -53,14 +54,14 @@ export function ApprovalCard({ approval, rigName }: { approval: Approval; rigNam
   };
 
   return (
-    <article className="approval" aria-label={approval.summary} data-state={state}>
-      <div className="approval-frame">
+    <article className="approval" aria-label={approval.summary} data-state={state} data-compact={compact || undefined}>
+      {compact ? null : <div className="approval-frame">
         {approval.frameKey ? (
           <FrameWithMarker frameKey={approval.frameKey} w={460} h={1024} alt={`Screen when the agent asked: ${approval.summary}`} />
         ) : (
           <div className="device-blank small">No screen attached</div>
         )}
-      </div>
+      </div>}
       <div className="approval-body">
         <p className="legend">
           {rigName ?? approval.rigId} · <Link to={`/runs/${encodeURIComponent(approval.runId)}`}>{approval.runId}</Link>

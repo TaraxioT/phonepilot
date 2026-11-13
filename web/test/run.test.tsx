@@ -15,7 +15,7 @@ describe("runs", () => {
     const { calls } = mock(idleDb());
     const { user } = renderApp("/runs/new?rig=rig_01");
     await user.type(await screen.findByLabelText("What should the phone do?"), "Turn on Do Not Disturb");
-    await user.click(screen.getByRole("button", { name: "Start run" }));
+    await user.click(screen.getByRole("button", { name: "Send task" }));
     expect(await screen.findByRole("heading", { name: "Turn on Do Not Disturb" })).toBeInTheDocument();
     const post = calls.find((c) => c.method === "POST" && c.path === "/api/runs");
     expect(post?.body).toEqual({ rigId: "rig_01", prompt: "Turn on Do Not Disturb" });
@@ -26,7 +26,7 @@ describe("runs", () => {
     mock();
     const { user } = renderApp("/runs/new?rig=rig_01");
     await user.type(await screen.findByLabelText("What should the phone do?"), "Open Settings");
-    await user.click(screen.getByRole("button", { name: "Start run" }));
+    await user.click(screen.getByRole("button", { name: "Send task" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("busy");
   });
 

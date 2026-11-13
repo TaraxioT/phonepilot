@@ -16,11 +16,11 @@ export function Rigs() {
     <section className="stack">
       <header className="page-head">
         <div>
-          <p className="legend">Bench</p>
-          <h1>Rigs</h1>
+          <p className="legend">Your bench</p>
+          <h1>Phones</h1>
         </div>
         {!adding && !create.data ? (
-          <button type="button" className="btn" onClick={() => setAdding(true)}>Add rig</button>
+          <button type="button" className="btn" onClick={() => setAdding(true)}>Add phone</button>
         ) : null}
       </header>
 
@@ -31,9 +31,9 @@ export function Rigs() {
           onSubmit={(body) => create.mutate(body, { onSuccess: () => setAdding(false) })} />
       ) : null}
 
-      <ErrorNote error={rigs.error} action="Loading rigs" />
+      <ErrorNote error={rigs.error} action="Loading phones" />
       {rigs.data && rigs.data.rigs.length === 0 ? (
-        <p className="empty">No rigs yet. Add one, then pair its bridge and phone with the tokens it shows.</p>
+        <p className="empty">No phones yet. Add one, then pair its board and the PhoneBridge app with the tokens it shows.</p>
       ) : null}
       <ul className="rig-grid">
         {rigs.data?.rigs.map((r) => (

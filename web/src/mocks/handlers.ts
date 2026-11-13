@@ -76,7 +76,21 @@ export function createHandlers(db: MockDb = createMockDb(), opts: HandlerOptions
     const r = rig(id);
     if (r) pushToRig(id, statusMsg(r.status));
   };
-  const emit = (rigId: string, runId: string, event: RunEvent) => pushToRig(rigId, eventMsg(appendEvent(db, runId, event)));
+  const emit = (rigId: string, runId: string, event: RunEvent) => {
+    const run = db.runs.find((x) => x.id === runId);
+    if (run && event.type === "status") run.status = event.status;
+    pushToRig(rigId, eventMsg(appendEvent(db, runId, event)));
+  };
+  /** Ends a run the way the hub does: row first, rig freed, then the done event and the new status. */
+  const finish = (runId: string, outcome: "succeeded" | "failed", text: string) => {
+    const run = db.runs.find((x) => x.id === runId);
+    if (!run || run.endedAt) return;
+    Object.assign(run, { status: outcome, summary: text, endedAt: db.now() });
+    const r = rig(run.rigId);
+    if (r && r.status.activeRunId === runId) r.status = { ...r.status, activeRunId: null };
+    emit(run.rigId, runId, { type: "done", outcome, summary: text });
+    broadcastStatus(run.rigId);
+  };
   const summary = (id: string) => db.recipes.find((r) => r.recipe.id === id);
 
   return [
@@ -149,7 +163,8 @@ export function createHandlers(db: MockDb = createMockDb(), opts: HandlerOptions
         summary: null, startedAt: db.now(), endedAt: null });
       r.status = { ...r.status, activeRunId: runId };
       appendEvent(db, runId, { type: "status", status: "queued" });
-      if (opts.live) playScript(db, r.id, runId, emit);
+      broadcastStatus(r.id);
+      if (opts.live) playScript(db, r.id, runId, b.prompt, emit, finish);
       return json(StartRunResponse, { runId });
     }),
 
@@ -173,6 +188,13 @@ export function createHandlers(db: MockDb = createMockDb(), opts: HandlerOptions
         Object.assign(a, { status: b.decision, decidedAt: db.now() });
         const run = db.runs.find((r) => r.id === a.runId);
         if (run) emit(a.rigId, run.id, { type: "approval", approvalId: a.id, status: b.decision, summary: a.summary });
+        if (run && opts.live) {
+          const ok = b.decision === "approved";
+          setTimeout(() => {
+            if (ok) emit(a.rigId, run.id, { type: "action", action: { op: "tap_text", text: "Confirm", occurrence: 1, approve: true }, ok: true });
+            finish(run.id, ok ? "succeeded" : "failed", ok ? "Done. The change is confirmed in Settings." : "You denied the tap, so nothing was changed.");
+          }, 900);
+        }
       }
       return json(Approval, a);
     }),
@@ -241,18 +263,25 @@ export function createHandlers(db: MockDb = createMockDb(), opts: HandlerOptions
   ];
 }
 
-/** A short scripted agent run for local development, pushed over the rig socket. */
-function playScript(db: MockDb, rigId: string, runId: string, emit: (rigId: string, runId: string, e: RunEvent) => void) {
+/** A short scripted agent run for local development, pushed over the rig socket. Alarm and Do Not Disturb tasks stop
+ * for an approval; anything else ends with an answer. */
+function playScript(db: MockDb, rigId: string, runId: string, prompt: string, emit: (rigId: string, runId: string, e: RunEvent) => void,
+  finish: (runId: string, outcome: "succeeded" | "failed", text: string) => void) {
+  const needsOk = /alarm|disturb/i.test(prompt);
   const steps: Array<[number, () => void]> = [
     [400, () => emit(rigId, runId, { type: "status", status: "running" })],
     [900, () => emit(rigId, runId, { type: "agent_text", text: "Looking at the home screen." })],
     [1500, () => emit(rigId, runId, { type: "frame", frameKey: FIXTURE_FRAME_KEY, w: 460, h: 1024 })],
-    [2400, () => emit(rigId, runId, { type: "action", action: { op: "tap", x: 0.18, y: 0.62 }, ok: true })],
+    [2400, () => emit(rigId, runId, { type: "action", action: { op: "open_app", name: "Settings" }, ok: true })],
     [3000, () => emit(rigId, runId, { type: "frame", frameKey: FIXTURE_FRAME_KEY, w: 460, h: 1024 })],
-    [3800, () => {
+    [3600, () => emit(rigId, runId, { type: "action", action: { op: "tap", x: 0.5, y: 0.78 }, ok: true })],
+    [4200, () => emit(rigId, runId, { type: "frame", frameKey: FIXTURE_FRAME_KEY, w: 460, h: 1024 })],
+    [4800, () => {
+      if (!needsOk) return finish(runId, "succeeded", "You're on Android 15 (Funtouch OS 15), security patch 1 October 2026.");
       const id = nextId(db, "apr");
       db.approvals.push(Approval.parse({ id, runId, rigId, summary: "Tap 'Confirm' in Settings", frameKey: FIXTURE_FRAME_KEY,
         status: "pending", createdAt: db.now(), decidedAt: null }));
+      emit(rigId, runId, { type: "status", status: "waiting_approval" });
       emit(rigId, runId, { type: "approval", approvalId: id, status: "pending", summary: "Tap 'Confirm' in Settings" });
     }],
   ];

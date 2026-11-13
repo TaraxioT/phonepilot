@@ -15,7 +15,7 @@ pnpm --filter @esp-auto/web build      # writes web/dist
 - **Shapes come from `@esp-auto/contracts`.** `src/api.ts` parses every response with its contract schema; a mismatch
   surfaces as `bad_response`. Failed calls show the `ApiError` code (`ErrorNote`).
 - **Mocks** (`src/mocks/`) are seeded from `contracts/fixtures` and parse every record. They cover HTTP and the UI
-  socket (`msw/ws`), which sends `UiMessage`. The dev server plays a short scripted run after `POST /api/runs`.
+  socket (`msw/ws`), which sends `UiMessage`. The dev server plays a short scripted run after `POST /api/runs`: alarm and Do Not Disturb tasks stop for an approval and finish once you decide; anything else ends with an answer.
   Production builds contain no mock code.
 - **Build output.** `vite build` overwrites the tracked placeholder `web/dist/index.html`. Don't commit the built
   file: `git checkout web/dist/index.html` restores the placeholder (Lead ruling, revisit in H4).

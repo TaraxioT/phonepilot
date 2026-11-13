@@ -30,9 +30,9 @@ export function ScheduleForm({ recipe, rigs, params }: { recipe: RecipeSummary; 
       </label>
       <span id="cron-help" className="small muted">Five fields: minute hour day month weekday. “0 7 * * 1-5” is 07:00 UTC on weekdays.</span>
       <label className="field">
-        <span className="legend">Rig</span>
+        <span className="legend">Phone</span>
         <select value={rigId} onChange={(e) => setRigId(e.target.value)}>
-          {rigs.length === 0 ? <option value="">No {recipe.platform} rigs</option> : null}
+          {rigs.length === 0 ? <option value="">No {recipe.platform === "ios" ? "iOS" : "Android"} phones</option> : null}
           {rigs.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
         </select>
       </label>

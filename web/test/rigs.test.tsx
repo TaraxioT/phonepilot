@@ -9,7 +9,7 @@ import { mock, renderApp } from "./util";
 describe("rigs", () => {
   it("lists rigs with online badges", async () => {
     mock();
-    renderApp("/");
+    renderApp("/rigs");
     const android = await screen.findByRole("article", { name: "iQOO 11" });
     expect(within(android).getByText("Bridge")).toHaveAttribute("data-state", "online");
     expect(within(android).getByText("Phone")).toHaveAttribute("data-state", "online");
@@ -20,9 +20,9 @@ describe("rigs", () => {
 
   it("add rig shows tokens and a QR of phonePairingUri exactly once", async () => {
     const { calls } = mock();
-    const { user } = renderApp("/");
+    const { user } = renderApp("/rigs");
     await screen.findByRole("article", { name: "iQOO 11" });
-    await user.click(screen.getByRole("button", { name: "Add rig" }));
+    await user.click(screen.getByRole("button", { name: "Add phone" }));
     await user.type(screen.getByLabelText("Name"), "Pixel test");
     await user.click(screen.getByLabelText("Android"));
     await user.click(screen.getByRole("button", { name: "Create rig" }));

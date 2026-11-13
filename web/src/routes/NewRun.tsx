@@ -23,9 +23,9 @@ export function NewRunForm({ rigId: fixedRig }: { rigId?: string }) {
       }}>
       {fixedRig ? null : (
         <label className="field">
-          <span className="legend">Rig</span>
+          <span className="legend">Phone</span>
           <select value={rigId} onChange={(e) => setRigId(e.target.value)} required>
-            <option value="" disabled>Choose a rig</option>
+            <option value="" disabled>Choose a phone</option>
             {rigs.data?.rigs.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
           </select>
         </label>
@@ -35,10 +35,10 @@ export function NewRunForm({ rigId: fixedRig }: { rigId?: string }) {
         <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} maxLength={4000} required
           placeholder="e.g. Set an alarm for 7:00 tomorrow" />
       </label>
-      <ErrorNote error={start.error} action="Starting the run" />
+      <ErrorNote error={start.error} action="Sending the task" />
       <div className="row">
         <button type="submit" className="btn" disabled={start.isPending || !rigId || !prompt.trim()}>
-          {start.isPending ? "Starting…" : "Start run"}
+          {start.isPending ? "Starting…" : "Send task"}
         </button>
         {chosen ? <PhaseTag status={chosen.status} /> : null}
         <span className="small muted">Taps on buttons like Send or Pay wait for your approval.</span>
@@ -52,7 +52,7 @@ export function NewRun() {
     <section className="stack narrow">
       <header className="page-head">
         <div>
-          <p className="legend"><Link to="/">Rigs</Link> / New run</p>
+          <p className="legend"><Link to="/rigs">Phones</Link> / New task</p>
           <h1>New run</h1>
         </div>
       </header>

@@ -11,13 +11,13 @@ export function Recipes() {
       <header className="page-head">
         <div>
           <p className="legend">Replays without the agent</p>
-          <h1>Recipes</h1>
+          <h1>Routines</h1>
         </div>
-        <Link to="/recipes/new" className="btn">New recipe</Link>
+        <Link to="/recipes/new" className="btn">New routine</Link>
       </header>
-      <ErrorNote error={recipes.error} action="Loading recipes" />
+      <ErrorNote error={recipes.error} action="Loading routines" />
       {recipes.data?.recipes.length === 0 ? (
-        <p className="empty">No recipes yet. Run a task with the agent and it can save one, or write one by hand.</p>
+        <p className="empty">No routines yet. Give your phone a task and the agent can save it as one, or write one by hand.</p>
       ) : null}
       <ul className="recipe-list">
         {recipes.data?.recipes.map((r) => (
