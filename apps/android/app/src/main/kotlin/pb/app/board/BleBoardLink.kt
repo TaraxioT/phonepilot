@@ -151,6 +151,7 @@ class BleBoardLink(private val ctx: Context) : BoardLink {
     }
 
     private fun open(address: String) {
+        Log.i(TAG, "open ${address.takeLast(5)}")
         val d = adapter?.getRemoteDevice(address) ?: run { fail("Bluetooth is off"); return }
         _link.value = LinkState.CONNECTING
         _error.value = null
@@ -158,6 +159,7 @@ class BleBoardLink(private val ctx: Context) : BoardLink {
     }
 
     override fun disconnect() {
+        Log.i(TAG, "disconnect (target=$target)")
         target = null
         linkJob?.cancel()
         pending?.completeExceptionally(BoardException("disconnected"))
@@ -176,6 +178,7 @@ class BleBoardLink(private val ctx: Context) : BoardLink {
 
     private val cb = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+            Log.i(TAG, "connection state=$newState status=$status")
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 linkJob = scope.launch { setUp(g) }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
@@ -185,11 +188,12 @@ class BleBoardLink(private val ctx: Context) : BoardLink {
                 if (target != null) {
                     _link.value = LinkState.CONNECTING
                     retryLater()
-                } else _link.value = LinkState.IDLE
+                } else if (_link.value != LinkState.FAILED) _link.value = LinkState.IDLE // keep a failure visible
             }
         }
-        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) { pending?.complete(null) }
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) { Log.i(TAG, "mtu=$mtu status=$status"); pending?.complete(null) }
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+            Log.i(TAG, "services status=$status: ${g.services.map { it.uuid.toString().take(8) }}")
             if (status == BluetoothGatt.GATT_SUCCESS) pending?.complete(null) else pending?.completeExceptionally(BoardException("service discovery failed ($status)"))
         }
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) = done(status, null)
@@ -203,6 +207,7 @@ class BleBoardLink(private val ctx: Context) : BoardLink {
     }
 
     private fun done(status: Int, value: ByteArray?) {
+        Log.i(TAG, "op done status=$status bytes=${value?.size}")
         val p = pending ?: return
         if (status == BluetoothGatt.GATT_SUCCESS) p.complete(value)
         else if (status == BluetoothGatt.GATT_INSUFFICIENT_AUTHENTICATION || status == BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION)
@@ -222,6 +227,7 @@ class BleBoardLink(private val ctx: Context) : BoardLink {
     /** Runs one GATT operation and waits for its callback. */
     private suspend fun op(what: String, start: (BluetoothGatt) -> Boolean): ByteArray? = ops.withLock {
         val g = gatt ?: throw BoardException("Not connected to the board")
+        Log.i(TAG, "op $what")
         val d = CompletableDeferred<ByteArray?>()
         pending = d
         try {
@@ -238,6 +244,14 @@ class BleBoardLink(private val ctx: Context) : BoardLink {
             op("mtu") { it.requestMtu(SetupContract.MTU) }
             op("discover") { it.discoverServices() }
             if (service(g) == null) {
+                // Android caches a bonded device's GATT table; after a firmware update that added the setup service
+                // the cache is stale (no Service Changed indication). Drop the cache and discover again.
+                val refreshed = runCatching { g.javaClass.getMethod("refresh").invoke(g) as Boolean }.getOrDefault(false)
+                Log.i(TAG, "setup service missing; cache refresh=$refreshed, discovering again")
+                delay(600)
+                op("discover again") { it.discoverServices() }
+            }
+            if (service(g) == null) {
                 target = null
                 runCatching { g.disconnect() }
                 fail("This board's firmware doesn't have Bluetooth setup yet. Update the board's firmware, then try again.")
@@ -247,6 +261,7 @@ class BleBoardLink(private val ctx: Context) : BoardLink {
             val raw = op("read status") { gg -> ch(gg, SetupContract.STATUS_UUID)?.let { gg.readCharacteristic(it) } ?: false }
             raw?.let { _status.value = SetupMessages.status(it) }
             backoff.reset()
+            Log.i(TAG, "link ready: ${_status.value?.wifi}/${_status.value?.server}")
             _link.value = LinkState.READY
         } catch (e: Exception) {
             Log.w(TAG, "setup link failed: ${e.message}")

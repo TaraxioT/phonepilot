@@ -341,8 +341,10 @@ private fun WifiStep(c: SetupController, single: Boolean) {
     var other by remember { mutableStateOf(false) }
     var showList by remember { mutableStateOf(single) }
     LaunchedEffect(board) { c.ensureLink() }
+    var scanned by remember { mutableStateOf(false) }
     LaunchedEffect(link, showList, status?.wifi) {
-        if (link == LinkState.READY && networks == null && (showList || status?.wifi != WifiState.CONNECTED)) c.scanWifi()
+        // One automatic scan per visit; the refresh button scans again.
+        if (!scanned && link == LinkState.READY && networks == null && (showList || status?.wifi != WifiState.CONNECTED)) { scanned = true; c.scanWifi() }
     }
     val name = c.store.boardName ?: "the board"
     StepLayout(c, Step.WIFI, single, "Put the board on Wi-Fi", "The board talks to the cloud over Wi-Fi. Choose a 2.4 GHz network.", bottom = {
@@ -351,7 +353,7 @@ private fun WifiStep(c: SetupController, single: Boolean) {
         if (link != LinkState.READY) {
             SectionCard {
                 if (link == LinkState.FAILED) StatusLine(Health.ERROR, "Can't reach $name", linkError) { FilledTonalButton(onClick = { c.retryLink() }) { Text("Retry") } }
-                else StatusLine(Health.WORKING, "Connecting to $name…", "Over Bluetooth")
+                else StatusLine(Health.WORKING, "Connecting to $name…", linkError?.let { "Retrying: $it" } ?: "Over Bluetooth")
             }
             return@StepLayout
         }
