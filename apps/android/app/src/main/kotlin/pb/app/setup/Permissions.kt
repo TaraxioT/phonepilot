@@ -71,7 +71,7 @@ object Permissions {
         backgroundPowerIntent(ctx)?.let {
             add(PermissionRow(PermissionRow.Id.BACKGROUND_POWER, "Background power", "On iQOO and vivo phones, set PhoneBridge to \"Allow background power usage\".", false,
                 if (store.backgroundPowerOpened) true else null, intent = it,
-                tip = "PhoneBridge can't read this setting, so check it's on \"Allow\"."))
+                tip = "This opens the list of all apps: find PhoneBridge and choose \"Allow background power usage\". PhoneBridge can't read this setting, so it can't tick it for you."))
         }
         add(PermissionRow(PermissionRow.Id.LAYOUT, "Read the screen layout", "Recommended. Lets the agent read button labels, not just pixels. Read-only: it never taps.", false,
             layoutEnabled(ctx), intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
