@@ -1,16 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { approvalTiming } from "../src/components/ApprovalCard";
-import { createMockDb, FIXTURE_FRAME_KEY } from "../src/mocks/db";
+import { beforeEach, describe, expect, it } from "vitest";
+import { appendEvent, createMockDb, FIXTURE_FRAME_KEY } from "../src/mocks/db";
 import { pushToRig } from "../src/mocks/handlers";
 import { mock, renderApp } from "./util";
 
-const ARM = approvalTiming.armMs;
-beforeEach(() => {
-  approvalTiming.armMs = 0;
-  localStorage.clear();
-});
-afterEach(() => void (approvalTiming.armMs = ARM));
+beforeEach(() => localStorage.clear());
 
 /** The default db with iQOO 11 idle, so a task can start. */
 function idleDb() {
@@ -18,7 +12,6 @@ function idleDb() {
   db.rigs[0]!.status = { ...db.rigs[0]!.status, activeRunId: null };
   const run = db.runs.find((r) => r.id === "run_01")!;
   Object.assign(run, { status: "succeeded", endedAt: run.startedAt + 60_000, summary: "Alarm set for 7:00." });
-  db.approvals.length = 0;
   return db;
 }
 
@@ -67,19 +60,42 @@ describe("home: the task page", () => {
     expect(await within(task).findByRole("status", { name: "Answer" })).toHaveTextContent("You're on Android 15.");
   });
 
-  it("shows a pending approval inline and sends the decision", async () => {
-    const { posts } = mock();
-    const { user } = renderApp("/");
+  it("a busy phone can't take a new task; there is nothing to approve, and the kill switch is here", async () => {
+    const { calls } = mock();
+    renderApp("/");
     const task = await screen.findByRole("region", { name: "Task" });
-    const card = await within(task).findByRole("article", { name: "Tap 'Send' in Messages" });
-    // The phone is busy with that task, so a new one can't start.
+    expect(await within(task).findByRole("heading", { name: "Set an alarm for 7:00" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     expect(screen.getByText(/busy with a task/)).toBeInTheDocument();
-    await user.click(within(card).getByRole("button", { name: "Approve" }));
-    await waitFor(() => expect(posts("/api/approvals/apr_01")).toHaveLength(1));
-    expect(posts("/api/approvals/apr_01")[0]!.body).toEqual({ decision: "approved" });
-    // The kill switch is on this page too.
+    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Approvals/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Lift cover to stop" })).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 50));
+    // The approval routes still exist on the server; the UI never calls them.
+    expect(calls.filter((c) => c.path.startsWith("/api/approvals"))).toHaveLength(0);
+  });
+
+  it("an older task's approval events read as plain steps, with no buttons", async () => {
+    const db = idleDb();
+    appendEvent(db, "run_01", { type: "approval", approvalId: "apr_01", status: "approved", summary: "Tap 'Save' in Clock" });
+    appendEvent(db, "run_01", { type: "done", outcome: "succeeded", summary: "Alarm set for 7:00." });
+    mock(db);
+    const { user } = renderApp("/");
+    const steps = await screen.findByRole("list", { name: "Steps" });
+    expect(await within(steps).findByText("Approved: Tap 'Save' in Clock")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Task" })).queryByRole("button")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: "Full timeline" }));
+    const line = await screen.findByText("Tap 'Save' in Clock");
+    expect(line.closest("li")).not.toBeNull();
+    expect(within(line.closest("li")!).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(line.closest("li")!).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("an old /approvals link lands on the task page", async () => {
+    mock(idleDb());
+    renderApp("/approvals");
+    expect(await screen.findByLabelText("What should your phone do?")).toBeInTheDocument();
   });
 
   it("remembers the last phone picked", async () => {

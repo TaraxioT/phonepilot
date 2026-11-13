@@ -1,11 +1,7 @@
 // MSW handlers for every /api route the UI uses. Request bodies are parsed with contract schemas; responses are
 // built from contracts/fixtures (via db.ts) and parsed before they leave, so a shape drift fails loudly here.
 import {
-  APPROVAL_TTL_MS,
   type ApiError,
-  Approval,
-  ApprovalDecision,
-  ApprovalListResponse,
   CreateRigRequest,
   CreateRigResponse,
   type HubErrorCode,
@@ -164,40 +160,13 @@ export function createHandlers(db: MockDb = createMockDb(), opts: HandlerOptions
       r.status = { ...r.status, activeRunId: runId };
       appendEvent(db, runId, { type: "status", status: "queued" });
       broadcastStatus(r.id);
-      if (opts.live) playScript(db, r.id, runId, b.prompt, emit, finish);
+      if (opts.live) playScript(r.id, runId, b.prompt, emit, finish);
       return json(StartRunResponse, { runId });
     }),
 
     // ── Frames ──
     http.get("/api/frames/*", () => (opts.frameImageUrl ? fetch(opts.frameImageUrl) : new HttpResponse(null, { status: 404 }))),
 
-    // ── Approvals ──
-    http.get("/api/approvals", ({ request }) => {
-      const status = new URL(request.url).searchParams.get("status");
-      for (const a of db.approvals) {
-        if (a.status === "pending" && db.now() - a.createdAt > APPROVAL_TTL_MS) Object.assign(a, { status: "expired", decidedAt: a.createdAt + APPROVAL_TTL_MS });
-      }
-      return json(ApprovalListResponse, { approvals: db.approvals.filter((a) => !status || a.status === status) });
-    }),
-    http.post("/api/approvals/:id", async ({ request, params }) => {
-      const b = await body(request, ApprovalDecision);
-      if (b instanceof Response) return b;
-      const a = db.approvals.find((x) => x.id === params.id);
-      if (!a) return fail("not_found", "approval");
-      if (a.status === "pending") {
-        Object.assign(a, { status: b.decision, decidedAt: db.now() });
-        const run = db.runs.find((r) => r.id === a.runId);
-        if (run) emit(a.rigId, run.id, { type: "approval", approvalId: a.id, status: b.decision, summary: a.summary });
-        if (run && opts.live) {
-          const ok = b.decision === "approved";
-          setTimeout(() => {
-            if (ok) emit(a.rigId, run.id, { type: "action", action: { op: "tap_text", text: "Confirm", occurrence: 1, approve: true }, ok: true });
-            finish(run.id, ok ? "succeeded" : "failed", ok ? "Done. The change is confirmed in Settings." : "You denied the tap, so nothing was changed.");
-          }, 900);
-        }
-      }
-      return json(Approval, a);
-    }),
 
     // ── Recipes ──
     http.get("/api/recipes", () => json(RecipeListResponse, { recipes: db.recipes.map((r) => r.recipe) })),
@@ -263,11 +232,11 @@ export function createHandlers(db: MockDb = createMockDb(), opts: HandlerOptions
   ];
 }
 
-/** A short scripted agent run for local development, pushed over the rig socket. Alarm and Do Not Disturb tasks stop
- * for an approval; anything else ends with an answer. */
-function playScript(db: MockDb, rigId: string, runId: string, prompt: string, emit: (rigId: string, runId: string, e: RunEvent) => void,
+/** A short scripted agent run for local development, pushed over the rig socket. Alarm and Do Not Disturb tasks
+ * change a setting and confirm it; anything else ends with an answer. */
+function playScript(rigId: string, runId: string, prompt: string, emit: (rigId: string, runId: string, e: RunEvent) => void,
   finish: (runId: string, outcome: "succeeded" | "failed", text: string) => void) {
-  const needsOk = /alarm|disturb/i.test(prompt);
+  const changesSetting = /alarm|disturb/i.test(prompt);
   const steps: Array<[number, () => void]> = [
     [400, () => emit(rigId, runId, { type: "status", status: "running" })],
     [900, () => emit(rigId, runId, { type: "agent_text", text: "Looking at the home screen." })],
@@ -277,13 +246,10 @@ function playScript(db: MockDb, rigId: string, runId: string, prompt: string, em
     [3600, () => emit(rigId, runId, { type: "action", action: { op: "tap", x: 0.5, y: 0.78 }, ok: true })],
     [4200, () => emit(rigId, runId, { type: "frame", frameKey: FIXTURE_FRAME_KEY, w: 460, h: 1024 })],
     [4800, () => {
-      if (!needsOk) return finish(runId, "succeeded", "You're on Android 15 (Funtouch OS 15), security patch 1 October 2026.");
-      const id = nextId(db, "apr");
-      db.approvals.push(Approval.parse({ id, runId, rigId, summary: "Tap 'Confirm' in Settings", frameKey: FIXTURE_FRAME_KEY,
-        status: "pending", createdAt: db.now(), decidedAt: null }));
-      emit(rigId, runId, { type: "status", status: "waiting_approval" });
-      emit(rigId, runId, { type: "approval", approvalId: id, status: "pending", summary: "Tap 'Confirm' in Settings" });
+      if (!changesSetting) return finish(runId, "succeeded", "You're on Android 15 (Funtouch OS 15), security patch 1 October 2026.");
+      emit(rigId, runId, { type: "action", action: { op: "tap_text", text: "Confirm", occurrence: 1, approve: false }, ok: true });
     }],
+    [5400, () => { if (changesSetting) finish(runId, "succeeded", "Done. The change is confirmed in Settings."); }],
   ];
   for (const [ms, fn] of steps) setTimeout(fn, ms);
 }

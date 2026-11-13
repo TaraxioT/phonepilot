@@ -1,6 +1,5 @@
 // In-memory backend for MSW: seeded from contracts/fixtures, every record parsed with its contract schema.
 import {
-  Approval,
   type Platform,
   RecipeDetail,
   RecipeSummary,
@@ -11,7 +10,6 @@ import {
   RunEvent,
   StoredRunEvent,
 } from "@esp-auto/contracts";
-import approvalPending from "@esp-auto/contracts/fixtures/Approval.pending.json";
 import recipeDetail from "@esp-auto/contracts/fixtures/RecipeDetail.default.json";
 import recipeSms from "@esp-auto/contracts/fixtures/Recipe.sms.json";
 import recipeSummary from "@esp-auto/contracts/fixtures/RecipeSummary.default.json";
@@ -31,7 +29,6 @@ export type MockDb = {
   rigs: MockRig[];
   runs: Run[];
   events: Map<string, StoredRunEvent[]>;
-  approvals: Approval[];
   recipes: RecipeDetail[];
   seq: number;
   now: () => number;
@@ -62,7 +59,7 @@ export function newRigStatus(rigId: string, platform: Platform, online: boolean)
 
 export function createMockDb(now: () => number = () => Date.now()): MockDb {
   const t = now();
-  const db: MockDb = { rigs: [], runs: [], events: new Map(), approvals: [], recipes: [], seq: 0, now };
+  const db: MockDb = { rigs: [], runs: [], events: new Map(), recipes: [], seq: 0, now };
 
   const [android] = rigList.rigs.map((r) => ({ ...Rig.parse(r), status: RigStatus.parse(r.status) }));
   // Fixture timestamps are fixed; make "last seen" read as live.
@@ -71,7 +68,7 @@ export function createMockDb(now: () => number = () => Date.now()): MockDb {
   db.rigs.push(android!);
   db.rigs.push({ ...Rig.parse({ id: "rig_02", name: "iPhone 16 Pro", platform: "ios", createdAt: t - 86_400_000 }), status: RigStatus.parse(rigOffline) });
 
-  // A running agent run with a pending approval, and a failed recipe run.
+  // A running agent run (the phone is busy), and a failed recipe run.
   const agent = Run.parse({ ...runAgent, startedAt: t - 90_000 });
   db.runs.push(agent, Run.parse({ ...runRecipe, startedAt: t - 3_600_000, endedAt: t - 3_591_000 }));
   const agentEvents: RunEvent[] = [
@@ -85,8 +82,6 @@ export function createMockDb(now: () => number = () => Date.now()): MockDb {
     RunEvent.parse({ type: "action", action: { op: "tap", x: 0.42, y: 0.31 }, ok: true }),
     RunEvent.parse({ ...evFrame }),
     RunEvent.parse(evAction),
-    RunEvent.parse({ type: "approval", approvalId: approvalPending.id, status: "pending", summary: approvalPending.summary }),
-    RunEvent.parse({ type: "status", status: "waiting_approval" }),
   ];
   agentEvents.forEach((e, i) => appendEvent(db, agent.id, e, t - 90_000 + i * 6_000));
   [
@@ -96,8 +91,6 @@ export function createMockDb(now: () => number = () => Date.now()): MockDb {
     RunEvent.parse(evRecipeStep),
     RunEvent.parse({ type: "done", outcome: "failed", summary: runRecipe.summary }),
   ].forEach((e, i) => appendEvent(db, "run_02", e, t - 3_600_000 + i * 2_000));
-
-  db.approvals.push(Approval.parse({ ...approvalPending, createdAt: t - 30_000 }));
 
   const detail = RecipeDetail.parse(recipeDetail);
   const active = RecipeVersion.parse({ recipeId: detail.recipe.id, version: 1, status: "active", createdBy: "user", createdAt: t - 7 * 86_400_000, recipe: recipeSms });

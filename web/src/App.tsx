@@ -1,6 +1,5 @@
-import { Route, Routes } from "react-router";
+import { Navigate, Route, Routes } from "react-router";
 import { Shell } from "./components/Shell";
-import { Approvals } from "./routes/Approvals";
 import { History } from "./routes/History";
 import { Home } from "./routes/Home";
 import { NewRun } from "./routes/NewRun";
@@ -20,7 +19,8 @@ export function AppRoutes() {
         <Route path="rigs/:rigId" element={<Rig />} />
         <Route path="runs/new" element={<NewRun />} />
         <Route path="runs/:runId" element={<Run />} />
-        <Route path="approvals" element={<Approvals />} />
+        {/* Approvals are gone: tasks run straight through. Old links land on the task page. */}
+        <Route path="approvals" element={<Navigate to="/" replace />} />
         <Route path="recipes" element={<Recipes />} />
         <Route path="recipes/new" element={<NewRecipe />} />
         <Route path="recipes/:id" element={<Recipe />} />

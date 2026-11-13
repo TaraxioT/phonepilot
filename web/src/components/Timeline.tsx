@@ -1,6 +1,5 @@
 import type { Run, StoredRunEvent } from "@esp-auto/contracts";
 import { useState } from "react";
-import { Link } from "react-router";
 import { buildTimeline, describeAction, describeCommand } from "../timeline";
 import { FrameWithMarker } from "./FrameWithMarker";
 
@@ -59,7 +58,6 @@ export function Timeline({ run, events }: { run: Run; events: StoredRunEvent[] }
                   <p className="tl-approval" data-status={e.status}>
                     <span className="tl-op">Approval {e.status}</span>
                     <span>{e.summary}</span>
-                    {e.status === "pending" ? <Link to="/approvals" className="btn btn-small">Review</Link> : null}
                   </p>
                 ) : null}
                 {e.type === "recipe_step" ? (

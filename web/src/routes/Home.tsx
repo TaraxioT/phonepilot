@@ -138,7 +138,7 @@ export function Home() {
         </ul>
         {why ? <p className="ask-note warn-text">{why}</p>
           : offline ? <p className="ask-note warn-text">{rig.name} is offline. Open the PhoneBridge app on it and check the board is powered.</p>
-          : <p className="ask-note small muted">Taps on buttons like Send, Pay or Delete wait for your approval.</p>}
+          : null}
         <ErrorNote error={start.error} action="Sending the task" />
       </form>
 

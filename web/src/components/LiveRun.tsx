@@ -1,19 +1,18 @@
 import type { StoredRunEvent } from "@esp-auto/contracts";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { useApprovals } from "../api";
 import { formatAgo, formatDuration } from "../format";
 import { ACTIVE_STATUSES, useLiveRun, useRunTitle } from "../live";
 import { buildTimeline, describeAction } from "../timeline";
-import { ApprovalCard } from "./ApprovalCard";
 import { ErrorNote } from "./ErrorNote";
 import { FrameWithMarker } from "./FrameWithMarker";
 
 const STATUS_LABEL = {
-  queued: "Starting…", running: "Working…", waiting_approval: "Waiting for you",
+  queued: "Starting…", running: "Working…", waiting_approval: "Waiting…",
   succeeded: "Done", failed: "Couldn’t finish", cancelled: "Stopped",
 } as const;
-const APPROVAL_STEP = { pending: "Asked you", approved: "You approved", denied: "You denied", expired: "No answer in time" } as const;
+/** Older runs still carry approval events from when risky taps waited for a decision; they read as plain steps. */
+const APPROVAL_STEP = { pending: "Waited for approval", approved: "Approved", denied: "Denied", expired: "No answer in time" } as const;
 const ANSWER_LABEL = { succeeded: "Answer", failed: "Couldn’t finish", cancelled: "Stopped" } as const;
 
 function useTick(active: boolean) {
@@ -26,7 +25,7 @@ function useTick(active: boolean) {
   return now;
 }
 
-/** The steps worth reading while a task runs: what the agent said and did, and the approvals it asked for. */
+/** The steps worth reading while a task runs: what the agent said and did. */
 function Step({ e }: { e: StoredRunEvent }) {
   const ev = e.event;
   switch (ev.type) {
@@ -53,11 +52,10 @@ function Step({ e }: { e: StoredRunEvent }) {
   }
 }
 
-/** One task as it happens: the latest screenshot, the steps, any approval it waits on, and the answer at the end. */
+/** One task as it happens: the latest screenshot, the steps, and the answer at the end. */
 export function LiveRun({ runId, rigName }: { runId: string; rigName?: string }) {
   const { detail, events } = useLiveRun(runId);
   const titleOf = useRunTitle();
-  const pending = useApprovals("pending");
   const run = detail.data?.run;
   const active = !!run && ACTIVE_STATUSES.has(run.status);
   const now = useTick(active);
@@ -69,7 +67,6 @@ export function LiveRun({ runId, rigName }: { runId: string; rigName?: string })
   const lastFrame = [...items].reverse().find((i) => i.stored.event.type === "frame");
   const done = [...events].reverse().find((e) => e.event.type === "done")?.event;
   const answer = done?.type === "done" ? done : null;
-  const approvals = (pending.data?.approvals ?? []).filter((a) => a.runId === runId);
   const steps = events.filter((e) => ["agent_text", "action", "recipe_step", "approval"].includes(e.event.type));
   // The socket can deliver "done" before the run row is refetched: trust the event.
   const status = answer ? answer.outcome : run.status;
@@ -90,8 +87,6 @@ export function LiveRun({ runId, rigName }: { runId: string; rigName?: string })
           <Link to={`/runs/${encodeURIComponent(run.id)}`} className="small">Full timeline</Link>
         </p>
       </header>
-
-      {approvals.map((a) => <ApprovalCard key={a.id} approval={a} rigName={rigName} compact />)}
 
       {answer ? (
         <div role="status" aria-label="Answer" className="answer" data-outcome={answer.outcome}>

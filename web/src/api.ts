@@ -1,9 +1,6 @@
 // HTTP client for /api/*. Every body is parsed with a schema from @esp-auto/contracts; nothing here hand-rolls a shape.
 import {
   ApiError,
-  Approval,
-  ApprovalDecision,
-  ApprovalListResponse,
   CreateRigRequest,
   CreateRigResponse,
   DeviceAck,
@@ -97,8 +94,6 @@ export const api = {
   runs: (rigId?: string) => request(RunListResponse, "GET", rigId ? `/api/runs?rigId=${seg(rigId)}` : "/api/runs"),
   run: (runId: string) => request(RunDetail, "GET", `/api/runs/${seg(runId)}`),
   startRun: (body: StartRunRequest) => request(StartRunResponse, "POST", "/api/runs", StartRunRequest.parse(body)),
-  approvals: (status?: Approval["status"]) => request(ApprovalListResponse, "GET", status ? `/api/approvals?status=${status}` : "/api/approvals"),
-  decide: (id: string, body: ApprovalDecision) => request(Approval, "POST", `/api/approvals/${seg(id)}`, ApprovalDecision.parse(body)),
   recipes: () => request(RecipeListResponse, "GET", "/api/recipes"),
   recipe: (id: string) => request(RecipeDetail, "GET", `/api/recipes/${seg(id)}`),
   createRecipe: (draft: RecipeDraft) => request(SaveRecipeResponse, "POST", "/api/recipes", RecipeDraft.parse(draft)),
@@ -113,7 +108,6 @@ export const keys = {
   rigs: ["rigs"] as const,
   runs: (rigId?: string) => ["runs", rigId ?? "all"] as const,
   run: (runId: string) => ["run", runId] as const,
-  approvals: (status?: string) => ["approvals", status ?? "all"] as const,
   recipes: ["recipes"] as const,
   recipe: (id: string) => ["recipe", id] as const,
 };
@@ -122,7 +116,6 @@ export const keys = {
 export const useRigs = () => useQuery({ queryKey: keys.rigs, queryFn: api.rigs });
 export const useRuns = (rigId?: string) => useQuery({ queryKey: keys.runs(rigId), queryFn: () => api.runs(rigId) });
 export const useRun = (runId: string) => useQuery({ queryKey: keys.run(runId), queryFn: () => api.run(runId) });
-export const useApprovals = (status?: Approval["status"]) => useQuery({ queryKey: keys.approvals(status), queryFn: () => api.approvals(status) });
 export const useRecipes = () => useQuery({ queryKey: keys.recipes, queryFn: api.recipes });
 export const useRecipe = (id: string) => useQuery({ queryKey: keys.recipe(id), queryFn: () => api.recipe(id) });
 
@@ -156,14 +149,6 @@ export const useSnapshot = (rigId: string) => useMutation({ mutationFn: () => ap
 export function useStartRun() {
   const qc = useQueryClient();
   return useMutation({ mutationFn: api.startRun, onSuccess: (_r, v) => qc.invalidateQueries({ queryKey: keys.runs(v.rigId) }) });
-}
-
-export function useDecideApproval() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, decision }: { id: string; decision: ApprovalDecision["decision"] }) => api.decide(id, { decision }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["approvals"] }),
-  });
 }
 
 export function useSaveRecipe(id: string | null) {

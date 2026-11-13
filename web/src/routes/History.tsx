@@ -6,7 +6,7 @@ import { useRunTitle } from "../live";
 import type { AskState } from "./Home";
 
 const STATUS_LABEL = {
-  queued: "Starting", running: "Running", waiting_approval: "Waiting for you",
+  queued: "Starting", running: "Running", waiting_approval: "Waiting",
   succeeded: "Done", failed: "Couldn’t finish", cancelled: "Stopped",
 } as const;
 

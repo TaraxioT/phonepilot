@@ -115,10 +115,6 @@ h1 { font-size: clamp(1.9rem, 5vw, 2.6rem); }
 }
 .nav a:hover { color: var(--ink); background: var(--face); }
 .nav a.active { color: var(--ink); background: var(--face); box-shadow: inset 0 -2px 0 var(--cobalt); }
-.count {
-  font-family: var(--font-mono); font-size: 0.75rem; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px;
-  display: inline-grid; place-items: center; background: var(--amber); color: var(--panel); letter-spacing: 0; font-weight: 700;
-}
 .page { max-width: 1180px; margin: 0 auto; padding: 20px 16px 48px; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
 
@@ -334,7 +330,6 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px
 }
 .tl-item[data-kind="action"]::before, .tl-item[data-kind="recipe_step"]::before { border-color: var(--cobalt); background: var(--cobalt); }
 .tl-item[data-ok="false"]::before { border-color: var(--red); background: var(--red); }
-.tl-item[data-kind="approval"]::before { border-color: var(--amber); background: var(--amber); }
 .tl-item[data-kind="frame"]::before { border-radius: 2px; }
 .tl-gutter { display: grid; justify-items: end; align-content: start; line-height: 1.25; padding-top: 6px; }
 .tl-seq { font-weight: 500; }
@@ -349,7 +344,6 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px
 .tl-ok { font-family: var(--font-legend); font-weight: 700; font-size: 0.78rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--lamp-on); }
 .tl-command { color: var(--ink-2); }
 .tl-frame { width: min(220px, 100%); border-radius: 12px; overflow: hidden; border: 1px solid var(--rule); }
-.tl-approval .tl-op { background: color-mix(in srgb, var(--amber) 22%, var(--face)); border-color: var(--amber); }
 .tl-done { border: 2px solid currentColor; border-radius: var(--r); padding: 12px 14px; display: grid; gap: 4px; max-width: 62ch; color: var(--ink-2); }
 .tl-done p { color: var(--ink); font-size: 1.05rem; }
 .tl-done-label { font-family: var(--font-legend); font-weight: 700; font-size: 1.2rem; letter-spacing: 0.08em; text-transform: uppercase; }
@@ -361,48 +355,6 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px
   .tl-item::before { left: 50px; }
 }
 @media (max-width: 480px) { .tl-frame { width: 150px; } }
-
-/* ── Approvals ───────────────────────────────────────────────────────── */
-.lede { margin: 0; max-width: 62ch; }
-.approval-list { display: grid; gap: var(--gap); }
-.approval {
-  display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 1fr); gap: 20px; align-items: start;
-  background: var(--face); border: 1px solid var(--rule); border-left: 6px solid var(--amber); border-radius: var(--r); padding: 16px;
-}
-.approval[data-state="approved"] { border-left-color: var(--lamp-on); }
-.approval[data-state="denied"], .approval[data-state="expired"] { border-left-color: var(--lamp-off); }
-.approval-list-past .approval { grid-template-columns: minmax(0, 90px) minmax(0, 1fr); padding: 12px; opacity: 0.85; }
-.approval-list-past .approval-summary { font-size: 1.2rem; }
-.approval-frame { border-radius: 14px; overflow: hidden; border: 1px solid var(--rule); background: var(--glass); }
-.approval-frame .device-blank { aspect-ratio: 9 / 16; border-radius: 0; }
-.approval-body { display: grid; gap: 10px; align-content: start; min-width: 0; }
-.approval-summary { font-size: clamp(1.4rem, 4vw, 1.9rem); overflow-wrap: anywhere; }
-.approval-state { margin: 0; font-family: var(--font-legend); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--amber); }
-.approval-state .mono { font-family: var(--font-mono); font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--ink-2); }
-.approval-state[data-state="approved"] { color: var(--lamp-on); }
-.approval-state[data-state="denied"], .approval-state[data-state="expired"] { color: var(--ink-2); }
-/* Deny and Approve sit far apart, each a full thumb wide. */
-.approval-actions { display: flex; justify-content: space-between; gap: 32px; margin-top: 6px; }
-.btn-deny, .btn-approve {
-  flex: 0 1 200px; min-height: 56px; border-radius: var(--r); cursor: pointer;
-  font: 700 1.05rem/1 var(--font-legend); letter-spacing: 0.1em; text-transform: uppercase;
-}
-.btn-deny { background: transparent; color: var(--ink); border: 2px solid var(--ink-2); }
-.btn-deny:hover:not(:disabled) { border-color: var(--ink); background: var(--panel); }
-.btn-approve { position: relative; overflow: hidden; background: var(--ink); color: var(--panel); border: 2px solid var(--ink); }
-.btn-approve:hover:not(:disabled) { filter: brightness(1.15); }
-.btn-approve-label { position: relative; }
-.btn-approve-fill { position: absolute; inset: 0 auto 0 0; width: 0; background: color-mix(in srgb, var(--panel) 28%, transparent); }
-.btn-approve[data-armed="false"] { opacity: 0.7; }
-.btn-approve[data-armed="false"] .btn-approve-fill { animation: arming linear forwards; }
-@keyframes arming { to { width: 100%; } }
-@media (max-width: 560px) {
-  .approval { grid-template-columns: minmax(0, 110px) minmax(0, 1fr); gap: 14px; padding: 12px; }
-  .approval-actions { grid-column: 1 / -1; gap: 20px; }
-  .btn-deny, .btn-approve { flex: 1 1 0; }
-}
-.approval-actions { grid-column: 2; }
-@media (max-width: 560px) { .approval-actions { grid-column: 1 / -1; } }
 
 /* ── Recipes ─────────────────────────────────────────────────────────── */
 .recipe-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
@@ -439,7 +391,6 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px
 .steps { margin: 0; padding-left: 1.6em; display: grid; gap: 8px; }
 .steps li::marker { font-family: var(--font-mono); color: var(--ink-2); font-size: 0.85em; }
 .steps li { overflow-wrap: anywhere; }
-.needs-ok { margin-left: 8px; font-family: var(--font-legend); font-weight: 700; font-size: 0.72rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--amber); }
 
 .editor { display: grid; gap: 12px; }
 .editor-grid { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
@@ -560,8 +511,7 @@ pre.code { margin: 0; padding: 10px 12px; background: var(--panel); border: 1px 
 .step[data-ok="false"]::before { background: var(--red); }
 .step-say { font-size: 1.02rem; }
 .step-say::before { background: var(--violet); }
-.step-approval { color: var(--amber); font-weight: 700; }
-.step-approval::before { background: var(--amber); }
+.step-approval { color: var(--ink-2); }
 .step-working { color: var(--cyan); font-family: var(--font-legend); font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; font-size: 0.8rem; border-bottom: 0; }
 .step-working::before { position: absolute; left: 0; top: 13px; width: 8px; height: 8px; }
 
@@ -575,10 +525,6 @@ pre.code { margin: 0; padding: 10px 12px; background: var(--panel); border: 1px 
 .answer[data-outcome="failed"] .answer-label { color: var(--red); }
 .answer[data-outcome="cancelled"] .answer-label { color: var(--ink-2); }
 .answer-text { margin: 0; font-size: clamp(1.15rem, 3.6vw, 1.45rem); line-height: 1.4; overflow-wrap: anywhere; }
-
-.approval[data-compact] { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.approval[data-compact] .approval-actions { grid-column: 1; }
-@media (max-width: 560px) { .approval[data-compact] { grid-template-columns: minmax(0, 1fr); } }
 
 /* ── History ── */
 .history { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
@@ -594,11 +540,9 @@ pre.code { margin: 0; padding: 10px 12px; background: var(--panel); border: 1px 
 @media (max-width: 480px) { .history-item { grid-template-columns: minmax(0, 1fr); } .history-again { justify-self: start; } }
 
 /* ── Topbar extras ── */
-.nav-approvals { color: var(--amber) !important; }
 .install { margin-left: 4px; }
 @media (max-width: 560px) {
   .topbar { gap: 8px; }
   .wordmark-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .nav a { padding: 8px 8px; font-size: 0.88rem; letter-spacing: 0.04em; }
-  .nav-approvals-word { display: none; }
 }

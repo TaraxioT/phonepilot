@@ -83,7 +83,6 @@ export function StepList({ steps }: { steps: Action[] }) {
       {steps.map((s, i) => (
         <li key={i} data-op={s.op}>
           <span className="tl-op mono">{s.op}</span> {describeAction(s)}
-          {s.op === "tap_text" && s.approve ? <span className="needs-ok">needs approval</span> : null}
         </li>
       ))}
     </ol>

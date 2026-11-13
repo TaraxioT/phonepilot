@@ -41,7 +41,6 @@ export function NewRunForm({ rigId: fixedRig }: { rigId?: string }) {
           {start.isPending ? "Starting…" : "Send task"}
         </button>
         {chosen ? <PhaseTag status={chosen.status} /> : null}
-        <span className="small muted">Taps on buttons like Send or Pay wait for your approval.</span>
       </div>
     </form>
   );
