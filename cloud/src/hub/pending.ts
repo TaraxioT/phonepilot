@@ -24,11 +24,12 @@ interface Entry {
 export class Pending {
   private readonly map = new Map<string, Entry>();
 
-  /** Registers `id` before the request is sent; rejects with `onTimeout` after `timeoutMs`. */
-  wait<T>(id: string, ws: WebSocket, timeoutMs: number, onTimeout: HubErrorCode, detail: string): Promise<T> {
+  /** Registers `id` before the request is sent; rejects with `onTimeout` after `timeoutMs`, after calling `expired`. */
+  wait<T>(id: string, ws: WebSocket, timeoutMs: number, onTimeout: HubErrorCode, detail: string, expired?: () => void): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.map.delete(id);
+        try { expired?.(); } catch { /* best effort */ }
         reject(new HubError(onTimeout, detail));
       }, timeoutMs);
       this.map.set(id, { ws, timer, resolve: resolve as (m: unknown) => void, reject });
