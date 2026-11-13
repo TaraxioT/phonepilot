@@ -19,7 +19,7 @@ A recipe replays later with no model in the loop, so it must not depend on your 
 1. Start from a known state: `system` `home`, then `open_app` or `run_shortcut`.
 2. Prefer `tap_text` on stable labels (button names, contact names) over coordinates.
 3. Put an `expect` after every step that changes the screen, on text that proves the change happened.
-4. Use `{{param}}` for anything the user may change (message text, contact, time). Declare each in `params` with a description. Names are lowercase letters, digits and underscores.
+4. Use `{{param}}` for anything the user may change (message text, contact, time). Declare each in `params` with a description. Names are lowercase letters, digits and underscores. Add `"secret": true` to a param that holds a PIN, password, code or anything private; its value is then masked in repair prompts.
 5. Mark the irreversible step with `"approve": true` on its `tap_text` so replays ask the user first.
 6. Save the whole recipe, from the first step to the final check. In a repair run, save the full corrected recipe, not only the changed steps.
 

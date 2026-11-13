@@ -154,7 +154,8 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
     tool("save_recipe", "Save the task as a replayable recipe draft. Steps use the action format with NORMALIZED coordinates (0..1); prefer tap_text and add expect checkpoints. Use {{param}} in text for parameters.",
       {
         name: z.string().min(1).max(80),
-        params: z.record(z.string(), z.object({ description: z.string().optional() })).optional(),
+        // Straight from the contract, so new param fields (e.g. secret) are not stripped by input validation.
+        params: RecipeDraft.shape.params.unwrap().optional().describe("name → { description?, secret? }; secret values are masked in repair prompts"),
         steps: z.array(Action).describe("1..200 steps"),
       },
       async ({ name, params, steps }) => {

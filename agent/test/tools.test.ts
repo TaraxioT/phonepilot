@@ -1,6 +1,7 @@
 import { HubError, type SaveRecipeRequest, type StartAgentRun } from "@esp-auto/contracts";
 import { box, FakeHub, virtualSleep } from "@esp-auto/core/testing";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { RunState } from "../src/tools/state.js";
 import type { CallToolResult } from "../src/tools/result.js";
 import { buildPhoneTools, type ToolContext } from "../src/tools/phoneServer.js";
@@ -19,7 +20,10 @@ function setup(frames: ConstructorParameters<typeof FakeHub>[0] = [{ w: 512, h: 
   const call = (name: string, args: Record<string, unknown> = {}) => {
     const t = tools.get(name);
     if (!t) throw new Error(`no tool ${name}`);
-    return t.handler(args as never, {}) as Promise<CallToolResult>;
+    // The SDK validates tool input against the schema before calling the handler; do the same here.
+    const parsed = z.object(t.inputSchema).safeParse(args);
+    if (!parsed.success) return Promise.resolve({ isError: true, content: [{ type: "text", text: `schema: ${parsed.error.message}` }] } as CallToolResult);
+    return t.handler(parsed.data as never, {}) as Promise<CallToolResult>;
   };
   return { hub, saved, state, tools, call };
 }
@@ -147,6 +151,14 @@ describe("phone tools", () => {
     expect(saved[0]!.recipeId).toBeUndefined();
     expect(saved[0]!.draft).toMatchObject({ name: "Text Mom", platform: "ios", params: { text: { description: "message body" } } });
     expect(saved[0]!.draft.steps[1]).toEqual({ op: "tap_text", text: "Mom", occurrence: 1, approve: false });
+  });
+
+  it("save_recipe keeps params marked secret", async () => {
+    const { call, saved } = setup();
+    const r = await call("save_recipe", { name: "Log in", params: { pin: { description: "unlock PIN", secret: true } },
+      steps: [{ op: "type", text: "{{pin}}" }] });
+    expect(r.isError).toBeFalsy();
+    expect(saved[0]!.draft.params).toEqual({ pin: { description: "unlock PIN", secret: true } });
   });
 
   it("save_recipe in a repair run adds a version to the recipe being repaired", async () => {
