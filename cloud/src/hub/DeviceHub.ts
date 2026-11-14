@@ -161,6 +161,17 @@ export class DeviceHub extends DurableObject<Env> {
     return ws ? this.phoneIdOf(ws) : null;
   }
 
+  /**
+   * A phone socket accepted before phones had ids (it survived the deploy that added rig_phones) has no phone:<id> tag,
+   * so it can never be the active phone's socket. Close it with 4003 (the apps reconnect at once) so it comes back tagged.
+   */
+  private dropUntaggedPhones(): void {
+    for (const ws of this.ctx.getWebSockets("phone")) {
+      if (this.phoneIdOf(ws) !== null) continue;
+      try { ws.close(4003, "reconnect: hub updated"); } catch { /* already closed */ }
+    }
+  }
+
   private phoneIdOf(ws: WebSocket): string | null {
     const tag = this.ctx.getTags(ws).find((t) => t.startsWith("phone:"));
     return tag ? tag.slice("phone:".length) : null;
@@ -173,6 +184,7 @@ export class DeviceHub extends DurableObject<Env> {
 
   /** The active phone's open socket, or null (an online phone that isn't active never gets requests). */
   protected async activePhoneSocket(): Promise<{ ws: WebSocket; info: PhoneInfo | undefined } | null> {
+    this.dropUntaggedPhones();
     const s = await this.ensureRoster().catch(() => this.state());
     const id = this.activeId(s);
     const ws = id ? this.socket(phoneTag(id)) : null;
@@ -190,6 +202,7 @@ export class DeviceHub extends DurableObject<Env> {
 
   /** `phone` is the active phone; `phones` every phone of the rig (when the roster is loaded). */
   private currentStatus(): RigStatus {
+    this.dropUntaggedPhones();
     const s = this.state();
     const bridgeOnline = this.socket("bridge") !== null;
     const active = this.activeId(s);
