@@ -6,13 +6,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- The phone socket without screen sharing (accessibility screenshots, Android 11+): specialUse, since dataSync
-         is capped at 6 h a day on Android 15 and this connection stays up while the rig may need it. -->
+         is capped at 6 h a day on Android 15 and this connection stays up while the AI may need the screen. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <!-- Finding the board: the scan only looks for the setup service, never derives location. -->
+    <!-- Finding the Clicker: the scan only looks for its setup service, never derives location. -->
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
@@ -41,29 +41,30 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:supportsRtl="true"
+        android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.PhoneBridge">
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Pairing link from the website's QR, scanned with the camera app: https://<website>/pair#r=…&t=…
-                 Verified App Link (the website publishes /.well-known/assetlinks.json). The host comes from
-                 app/build.gradle.kts (websiteHost). A link from that built-in website pairs at once; a link to any
-                 other origin (including the phonebridge:// form below) asks the user to confirm it first. -->
+            <!-- The link from the computer's Add phone QR, scanned with the camera app: https://<website>/pair#p=…&t=…
+                 (older codes: #r=…&t=…). Verified App Link (the website publishes /.well-known/assetlinks.json); the
+                 host comes from app/build.gradle.kts (websiteHost). Links from our own server (this host, or the
+                 server the phone is already linked to) link at once, also in the phonebridge:// form below; any other
+                 origin asks first (pb.core.PairingTrust). -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="${websiteHost}" android:pathPrefix="/pair" />
             </intent-filter>
-            <!-- Older custom-scheme pairing link: phonebridge://pair?u=<origin>&r=…&t=… -->
+            <!-- Custom-scheme link: phonebridge://pair?u=<origin>&p=…&t=… (older: &r=…) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -80,7 +81,7 @@
             android:foregroundServiceType="mediaProjection|specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps the connection to the user's own esp-auto rig open so it can request on-demand screenshots and the screen layout of this phone, which a paired Bluetooth board then taps. No data is sent unless the rig asks." />
+                android:value="Keeps this phone linked to the user's own esp-auto server so its AI can request on-demand screenshots and the screen layout of this phone, which the user's paired Bluetooth Clicker then taps. No data is sent unless the AI asks during a task." />
         </service>
 
         <service

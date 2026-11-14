@@ -19,6 +19,7 @@ class SetupMessagesTest {
             "https://esp-auto.example.workers.dev", "rig_01J9Z3F2K8Q4W6E8R0T2Y4U6I8", "bt_9f8e7d6c5b4a39281706f5e4d3c2b1a0ffeeddccbbaa")))
         assertEquals(Json.parseToJsonElement("""{"op":"reboot"}"""), encoded(SetupCommand.Reboot))
         assertEquals(Json.parseToJsonElement("""{"op":"forget"}"""), encoded(SetupCommand.Forget))
+        assertEquals(Fixtures.json("SetupCommand.claim.json"), encoded(SetupCommand.Claim("ph_01")))
     }
 
     @Test fun `command fixtures decode back to the same commands`() {
@@ -26,6 +27,71 @@ class SetupMessagesTest {
         assertEquals(SetupCommand.ScanWifi, dec("SetupCommand.scan_wifi.json"))
         assertEquals(SetupCommand.SetWifi("HomeNet", "correct horse battery"), dec("SetupCommand.set_wifi.json"))
         assertEquals("rig_01J9Z3F2K8Q4W6E8R0T2Y4U6I8", (dec("SetupCommand.set_server.json") as SetupCommand.SetServer).rigId)
+        assertEquals(SetupCommand.Claim("ph_01"), dec("SetupCommand.claim.json"))
+    }
+
+    @Test fun `a claimed status carries the phone id`() {
+        val s = SetupMessages.status(Fixtures.text("SetupStatus.claimed.json").toByteArray())
+        assertEquals("ph_01", s.phoneId); assertEquals("rig_01", s.rigId); assertEquals("0.3.0", s.fw)
+        assertEquals(Fixtures.json("SetupStatus.claimed.json"), Json.parseToJsonElement(SetupMessages.json.encodeToString(SetupStatus.serializer(), s)))
+    }
+
+    @Test fun `phones-first app shapes match the fixtures`() {
+        val j = SetupMessages.json
+        for (name in listOf("SetupProgressRequest.default.json", "SetupProgressRequest.failed.json")) {
+            val r = j.decodeFromString(SetupProgressRequest.serializer(), Fixtures.text(name))
+            assertEquals(Fixtures.json(name), Json.parseToJsonElement(j.encodeToString(SetupProgressRequest.serializer(), r)))
+        }
+        assertEquals(SetupProgressRequest(SetupStep.CLICKER_WIFI, StepState.ACTIVE),
+            j.decodeFromString(SetupProgressRequest.serializer(), Fixtures.text("SetupProgressRequest.default.json")))
+        val attach = j.decodeFromString(AttachClickerRequest.serializer(), Fixtures.text("AttachClickerRequest.default.json"))
+        assertEquals(Fixtures.json("AttachClickerRequest.default.json"), Json.parseToJsonElement(j.encodeToString(AttachClickerRequest.serializer(), attach)))
+        val n = j.decodeFromString(AppNewClickerResponse.serializer(), Fixtures.text("AppNewClickerResponse.default.json"))
+        assertEquals("rig_02", n.clickerId); assertEquals("https://esp-auto.mathew.workers.dev", n.origin)
+        assertFalse(n.toString().contains(n.bridgeToken))
+        val st = j.decodeFromString(RigStatus.serializer(), Fixtures.text("RigStatus.phones_first.json"))
+        assertEquals("ph_01", st.you); assertEquals("Clicker F429", st.clicker!!.name); assertTrue(st.clicker!!.features.selectPhone)
+        assertEquals("pending", st.phones!![1].attach); assertEquals(true, st.phones!![0].clickerConnected)
+        assertEquals(StepState.DONE, st.phones!![0].setup!!["linked"]!!.state)
+        assertFalse(st.phoneOnly)
+        assertTrue(j.decodeFromString(RigStatus.serializer(), Fixtures.text("RigStatus.phone_only.json")).let { it.phoneOnly && it.clicker == null })
+        val act = j.decodeFromString(AppActivity.serializer(), Fixtures.text("AppActivity.working.json"))
+        assertEquals(4, act.run!!.step); assertEquals("running", act.run!!.status)
+        assertNull(j.decodeFromString(AppActivity.serializer(), Fixtures.text("AppActivity.idle.json")).run)
+    }
+
+    @Test fun `setup detail is trimmed to the contract's 200 characters`() {
+        assertEquals(200, SetupProgressRequest.of(SetupStep.READY, StepState.DONE, "x".repeat(300)).detail!!.length)
+        assertNull(SetupProgressRequest.of(SetupStep.READY, StepState.DONE, "   ").detail)
+    }
+
+    @Test fun `firmware versions compare like the contract`() {
+        assertTrue(Firmware.hasClickerFeatures("0.3.0")); assertTrue(Firmware.hasClickerFeatures("0.3.1"))
+        assertTrue(Firmware.hasClickerFeatures("1.0")); assertTrue(Firmware.hasClickerFeatures("0.3.0-dev+5"))
+        assertFalse(Firmware.hasClickerFeatures("0.2.9")); assertFalse(Firmware.hasClickerFeatures("0.2.0-sim"))
+        assertFalse(Firmware.hasClickerFeatures(null)); assertFalse(Firmware.hasClickerFeatures(""))
+    }
+
+    @Test fun `Wi-Fi preselects the phone's own network, else the strongest`() {
+        val list = listOf(WifiNetwork("Cafe", -40, true), WifiNetwork("Home", -70, true), WifiNetwork("Home", -60, true))
+        assertEquals(WifiNetwork("Home", -60, true), WifiList.preselect(list, "\"Home\""))
+        assertEquals("Cafe", WifiList.preselect(list, "<unknown ssid>")?.ssid)   // Android hid it (no location permission)
+        assertEquals("Cafe", WifiList.preselect(list, "Elsewhere")?.ssid)       // the Clicker can't see the phone's network
+        assertNull(WifiList.preselect(emptyList(), "Home"))
+        assertNull(WifiList.phoneSsid("\"\""))
+        assertEquals("My \"Net\"", WifiList.phoneSsid("\"My \"Net\"\""))
+    }
+
+    @Test fun `tap check accounts for the screen's aspect ratio and knows the Clicker's touches`() {
+        val t = TapCheck.Target(0.5, 0.5, 0.1)          // radius = 10% of the width
+        val aspect = 1440.0 / 3200.0
+        assertTrue(TapCheck.hit(t, 0.5, 0.5, aspect))
+        assertTrue(TapCheck.hit(t, 0.59, 0.5, aspect))
+        assertTrue(TapCheck.hit(t, 0.5, 0.5 + 0.1 * aspect, aspect)) // 10% of the width, expressed in height units
+        assertFalse(TapCheck.hit(t, 0.5, 0.6, aspect))                 // 10% of the height is ~22% of the width
+        assertFalse(TapCheck.hit(t, 0.75, 0.5, aspect))
+        assertTrue(TapCheck.fromClicker("Clicker-F429-T")); assertTrue(TapCheck.fromClicker("PhoneBridge-F429-T"))
+        assertFalse(TapCheck.fromClicker("sec_touchscreen")); assertFalse(TapCheck.fromClicker(null))
     }
 
     @Test fun `status fixtures decode`() {
@@ -92,12 +158,17 @@ class SetupMessagesTest {
         assertFalse(SetupCommand.SetWifi("Net", "hunter2hunter2").toString().contains("hunter2"))
         assertFalse(SetupCommand.SetServer("https://x.dev", "r", "bt_secret").toString().contains("bt_secret"))
         assertFalse(AppBridgeTokenResponse("bt_secret").toString().contains("bt_secret"))
+        assertFalse(AttachFlow.WifiAnswer.Join("Net", "hunter2hunter2").toString().contains("hunter2"))
     }
 
     @Test fun `firmware error codes read as words`() {
-        assertEquals("Wrong password", WifiList.explain("wrong_password"))
-        assertEquals("Some new thing", WifiList.explain("some_new_thing"))
+        assertEquals("Wrong Wi-Fi password. Check it and try again.", WifiList.explain("wrong_password"))
+        assertEquals("The Clicker couldn't join: some new thing. Try again.", WifiList.explain("some_new_thing"))
         assertTrue(WifiList.explain("timeout").contains("2.4 GHz"))
-        assertTrue(WifiList.explain("wifi_204").startsWith("Wi-Fi error 204"))
+        assertTrue(WifiList.explain("wifi_204").contains("Wi-Fi error 204"))
+        // No banned words in anything a person reads.
+        for (e in listOf(null, "wrong_password", "no_ap", "timeout", "assoc_failed", "auth_failed", "auth", "dns", "tls", "wifi_2", "x_y")) {
+            assertFalse(e.toString(), Regex("(?i)\\b(board|rig|bridge|token|hub|device)\\b").containsMatchIn(WifiList.explain(e)))
+        }
     }
 }

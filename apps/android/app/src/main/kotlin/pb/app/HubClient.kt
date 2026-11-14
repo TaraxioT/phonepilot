@@ -19,6 +19,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import pb.core.Backoff
+import pb.core.HubClose
 import pb.core.Liveness
 import pb.core.Messages
 import pb.core.PairingPayload
@@ -27,10 +28,13 @@ import pb.core.PhoneProtocol
 import java.util.concurrent.TimeUnit
 
 /**
- * Phone socket to the rig's DeviceHub: `wss://<origin>/ws/phone?rig=…` with a Bearer token.
+ * The phone socket: `wss://<origin>/ws/phone` with `Authorization: Bearer <phoneToken>` only. The server finds the
+ * phone's hub from the token, so attaching, moving or detaching the Clicker never needs a new link.
  * Sends [hello] on every open. Liveness: "ping" every 10 s, and if nothing comes back within 8 s the socket is
  * half-open (the network changed under it) and is replaced at once. A network change also replaces it at once.
- * Other failures reconnect with backoff 1→30 s until [stop].
+ * Close codes follow [HubClose]: 4005 (moved to another hub) reconnects at once with the same token and calls
+ * [onMoved]; 4004 (phone removed) or a refused token stops for good and calls [onRemoved]. Other failures reconnect
+ * with backoff 1→30 s until [stop].
  */
 class HubClient(
     private val context: Context,
@@ -38,6 +42,8 @@ class HubClient(
     private val pairing: PairingPayload,
     private val hello: () -> PhoneHello,
     private val protocol: PhoneProtocol,
+    private val onMoved: () -> Unit = {},
+    private val onRemoved: () -> Unit = {},
 ) {
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -48,6 +54,8 @@ class HubClient(
     @Volatile private var stopped = false
     /** Set when the socket was dropped on purpose (dead or network change): reconnect without waiting. */
     @Volatile private var reconnectNow = false
+    /** The phone is gone from the account: never reconnect. */
+    @Volatile private var removed = false
     private var loop: Job? = null
     private val cm = context.getSystemService(ConnectivityManager::class.java)
     private var network: Network? = null
@@ -71,6 +79,7 @@ class HubClient(
                 connect(closed)
                 closed.await()
                 if (stopped) break
+                if (removed) { Log.i(TAG, "phone removed: not reconnecting"); break }
                 if (reconnectNow) { reconnectNow = false; Log.i(TAG, "reconnecting now"); continue }
                 val wait = backoff.next()
                 Log.i(TAG, "reconnecting in $wait ms")
@@ -85,7 +94,7 @@ class HubClient(
         ws?.close(1000, "stopped")
         ws = null
         loop?.cancel()
-        RigState.update { it.copy(hub = RigState.Hub.OFF) }
+        PhoneState.update { it.copy(hub = if (it.hub == PhoneState.Hub.REMOVED) it.hub else PhoneState.Hub.OFF) }
     }
 
     /** Throws the current socket away; its failure callback ends this connection and the loop reconnects at once. */
@@ -97,7 +106,7 @@ class HubClient(
     }
 
     private fun connect(closed: CompletableDeferred<Unit>) {
-        RigState.update { it.copy(hub = RigState.Hub.CONNECTING) }
+        PhoneState.update { it.copy(hub = PhoneState.Hub.CONNECTING) }
         val req = Request.Builder()
             .url(pairing.phoneSocketUrl())
             .header("Authorization", "Bearer ${pairing.token}")
@@ -110,9 +119,9 @@ class HubClient(
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 backoff.reset()
                 live.opened(SystemClock.elapsedRealtime())
-                Log.i(TAG, "open ${pairing.rigId}")
+                Log.i(TAG, "open")
                 webSocket.send(Messages.encode(hello())) // every (re)connect: the hub marks the phone online
-                RigState.update { it.copy(hub = RigState.Hub.CONNECTED, lastError = null) }
+                PhoneState.update { it.copy(hub = PhoneState.Hub.CONNECTED, lastError = null) }
                 watchdog = scope.launch {
                     while (isActive) {
                         delay(1_000)
@@ -141,23 +150,36 @@ class HubClient(
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                // The hub closes 4002 "frame timeout" / 4003 "phone idle" to make us start over: no backoff.
-                if (code == 4002 || code == 4003) reconnectNow = true
+                when (HubClose.onClose(code)) {
+                    HubClose.Next.RECONNECT_NOW -> {
+                        reconnectNow = true
+                        if (code == HubClose.MOVED) { PhoneState.update { it.copy(moves = it.moves + 1) }; onMoved() }
+                    }
+                    HubClose.Next.REMOVED -> gone()
+                    HubClose.Next.BACKOFF -> Unit
+                }
                 done("closed $code $reason")
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 val code = response?.code
-                if (code == 401 || code == 403) RigState.update { it.copy(hub = RigState.Hub.UNAUTHORIZED) }
+                if (HubClose.onRefused(code) == HubClose.Next.REMOVED) gone()
                 done("failure ${code ?: ""} ${t.javaClass.simpleName}: ${t.message}")
+            }
+
+            private fun gone() {
+                removed = true
+                PhoneState.update { it.copy(hub = PhoneState.Hub.REMOVED, lastError = HubClose.REMOVED_TEXT) }
+                onRemoved()
             }
 
             private fun done(why: String) {
                 Log.i(TAG, why)
                 watchdog?.cancel()
                 requests.cancel()
-                RigState.update {
-                    it.copy(hub = if (it.hub == RigState.Hub.UNAUTHORIZED) it.hub else RigState.Hub.CONNECTING, lastError = why)
+                PhoneState.update {
+                    it.copy(hub = if (it.hub == PhoneState.Hub.REMOVED) it.hub else PhoneState.Hub.CONNECTING,
+                        lastError = if (it.hub == PhoneState.Hub.REMOVED) it.lastError else why)
                 }
                 closed.complete(Unit)
             }

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">PhoneBridge</string>
-    <string name="tagline">Lets your esp-auto rig see this screen</string>
+    <string name="tagline">Lets the AI in esp-auto see this screen</string>
     <string name="channel_stopped">Screen sharing stopped</string>
     <string name="channel_capture">PhoneBridge connection</string>
-    <string name="a11y_description">PhoneBridge reads the on-screen element tree (text, labels and positions) only when your esp-auto rig asks for a screen frame. It never performs taps or gestures and does not store what it reads.</string>
+    <string name="a11y_description">PhoneBridge lets the AI in esp-auto see this screen. It takes screenshots and reads the text, labels and positions on screen only while the AI works on a task. It never taps or types, and it doesn\'t keep what it reads.</string>
 </resources>

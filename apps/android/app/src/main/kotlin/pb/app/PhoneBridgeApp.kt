@@ -5,7 +5,8 @@ import android.app.Application
 class PhoneBridgeApp : Application() {
     lateinit var pairing: PairingStore
         private set
-    val setup by lazy { pb.app.setup.SetupController(this) }
+    /** Created on first use, after [pairing]. */
+    val controller by lazy { pb.app.setup.PhoneController(this) }
 
     override fun onCreate() {
         super.onCreate()

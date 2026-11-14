@@ -11,23 +11,38 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Origin and rig id in plain prefs; the phone token encrypted with a non-exportable Android Keystore AES key. */
+/**
+ * This phone's link: the server origin and the phone's id in plain prefs; the phone token encrypted with a
+ * non-exportable Android Keystore AES key. Links saved by older versions (origin + rig id) still load: the token is
+ * what counts, and the phone id is filled in from GET /app/status (`you`).
+ */
 class PairingStore(context: Context) {
     private val prefs = context.getSharedPreferences("pairing", Context.MODE_PRIVATE)
 
+    @Volatile private var cached: PairingPayload? = null
+
     fun load(): PairingPayload? {
+        cached?.let { return it }
         val origin = prefs.getString(K_ORIGIN, null) ?: return null
-        val rig = prefs.getString(K_RIG, null) ?: return null
         val sealed = prefs.getString(K_TOKEN, null) ?: return null
         val token = runCatching { open(sealed) }.getOrNull() ?: return null
-        return PairingPayload(origin, rig, token)
+        return PairingPayload(origin, prefs.getString(K_PHONE, null), token).also { cached = it }
     }
 
     fun save(p: PairingPayload) {
-        prefs.edit().putString(K_ORIGIN, p.origin).putString(K_RIG, p.rigId).putString(K_TOKEN, seal(p.token)).apply()
+        prefs.edit().clear().putString(K_ORIGIN, p.origin).putString(K_PHONE, p.phoneId).putString(K_TOKEN, seal(p.token)).apply()
+        cached = p
     }
 
-    fun clear() = prefs.edit().clear().apply()
+    /** The phone's id, learned from the server (`you`) for a link that didn't carry it. */
+    fun savePhoneId(id: String) {
+        val p = load() ?: return
+        if (p.phoneId == id) return
+        prefs.edit().putString(K_PHONE, id).apply()
+        cached = p.copy(phoneId = id)
+    }
+
+    fun clear() { cached = null; prefs.edit().clear().apply() }
 
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance(KEYSTORE).apply { load(null) }
@@ -62,7 +77,7 @@ class PairingStore(context: Context) {
         const val TRANSFORM = "AES/GCM/NoPadding"
         const val IV_LEN = 12
         const val K_ORIGIN = "origin"
-        const val K_RIG = "rig"
+        const val K_PHONE = "phone"
         const val K_TOKEN = "token"
     }
 }

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Compose draws everything; this only avoids a white flash before the first frame. Board purple. -->
-    <style name="Theme.PhoneBridge" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/board</item>
-        <item name="android:colorAccent">@color/brand_accent</item>
+    <!-- Compose draws everything; this only avoids a flash before the first frame. Neo canvas (design/tokens.json). -->
+    <style name="Theme.PhoneBridge" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/neo_canvas</item>
+        <item name="android:colorAccent">@color/neo_accent</item>
     </style>
 </resources>

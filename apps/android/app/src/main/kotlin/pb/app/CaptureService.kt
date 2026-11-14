@@ -86,7 +86,7 @@ class CaptureService : Service(), PhoneProtocol.Port {
         thread = HandlerThread("capture").apply { start() }
         handler = Handler(thread.looper)
         instance = this
-        RigState.update { it.copy(online = true) }
+        PhoneState.update { it.copy(online = true) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -130,7 +130,7 @@ class CaptureService : Service(), PhoneProtocol.Port {
         size = realSize()
         startDisplay(mp)
         getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, handler)
-        RigState.update { it.copy(capturing = true) }
+        PhoneState.update { it.copy(capturing = true) }
         getSystemService(NotificationManager::class.java).cancel(NOTIF_STOPPED)
         if (hub == null) restartHub()
         return START_NOT_STICKY
@@ -148,7 +148,7 @@ class CaptureService : Service(), PhoneProtocol.Port {
         reader?.close()
         scope.cancel()
         thread.quitSafely()
-        RigState.update { it.copy(online = false, capturing = false, hub = RigState.Hub.OFF) }
+        PhoneState.update { it.copy(online = false, capturing = false, hub = if (it.hub == PhoneState.Hub.REMOVED) it.hub else PhoneState.Hub.OFF) }
         super.onDestroy()
     }
 
@@ -184,7 +184,7 @@ class CaptureService : Service(), PhoneProtocol.Port {
         display?.release(); display = null
         store.clear()
         reader?.close(); reader = null
-        RigState.update { it.copy(capturing = false) }
+        PhoneState.update { it.copy(capturing = false) }
         if (a11yShots()) {
             Log.i(TAG, "sharing ended; frames continue from accessibility screenshots")
             goForeground(projecting = false) // drops the mediaProjection type
@@ -202,9 +202,12 @@ class CaptureService : Service(), PhoneProtocol.Port {
     private fun restartHub() {
         hub?.stop()
         hub = null
-        val pairing = app.pairing.load() ?: run { RigState.update { it.copy(lastError = "not paired") }; return }
+        val pairing = app.pairing.load() ?: run { PhoneState.update { it.copy(lastError = "not linked") }; return }
         val protocol = PhoneProtocol(this, now = SystemClock::elapsedRealtime, log = { Log.i(TAG, it) })
-        hub = HubClient(this, scope, pairing, ::hello, protocol).also { it.start() }
+        hub = HubClient(this, scope, pairing, ::hello, protocol,
+            onMoved = { main.post { app.controller.onMoved() } },
+            onRemoved = { main.post { app.controller.onRemoved(); stopSelf() } },
+        ).also { it.start() }
     }
 
     private fun hello() = PhoneHello(
@@ -304,7 +307,7 @@ class CaptureService : Service(), PhoneProtocol.Port {
         val ms = SystemClock.elapsedRealtime() - t0
         Log.i(TAG, "frame ${req.id} src=${grab.source} capture=${grab.ms}ms ${jpeg.w}x${jpeg.h} ${jpeg.bytes.size}B ocr=${ocr.size} " +
             "a11y=${a11y?.size} fg=$fg hidden=$hidden settle=$settle settle+enc=${tEnc - t0}ms ocr=${SystemClock.elapsedRealtime() - tEnc}ms total=${ms}ms")
-        RigState.update { it.copy(frames = it.frames + 1, lastFrameMs = ms, lastSource = grab.source, lastCaptureMs = grab.ms) }
+        PhoneState.update { it.copy(frames = it.frames + 1, lastFrameMs = ms, lastSource = grab.source, lastCaptureMs = grab.ms) }
         return FrameResult.Ok(res)
     }
 
@@ -424,11 +427,11 @@ class CaptureService : Service(), PhoneProtocol.Port {
         if (projecting) {
             val stop = PendingIntent.getService(this, 1, Intent(this, CaptureService::class.java).setAction(ACTION_STOP_SHARING), PendingIntent.FLAG_IMMUTABLE)
             b.setContentTitle("PhoneBridge is sharing your screen")
-                .setContentText("Frames are sent to your rig only when it asks")
+                .setContentText("The AI sees the screen only while it works on a task")
                 .addAction(Notification.Action.Builder(null, "Stop sharing", stop).build())
         } else {
-            b.setContentTitle("PhoneBridge is connected to your rig")
-                .setContentText("Screenshots are sent only when the rig asks")
+            b.setContentTitle("PhoneBridge is linked to esp-auto")
+                .setContentText("The AI sees the screen only while it works on a task")
         }
         return b.build()
     }

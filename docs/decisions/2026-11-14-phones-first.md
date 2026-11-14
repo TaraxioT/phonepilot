@@ -273,3 +273,12 @@ Large layouts (tablet / foldable unfolded): two columns, status left, AI activit
   only in Settings) isn't held by its deleted id. Bluetooth filtering relies on bond-key address resolution, unverified on
   real phones, so advertising alternates 20 s filtered / 8 s open until the selected phone is seen getting through
   (other phones are still dropped): worst case a slower reconnect, never a locked-out phone.
+- **D-13 Android PhoneBridge (lane rulings).** Display font Archivo Black via Google downloadable fonts (the variable
+  Archivo can't be width-set that way). The Wi-Fi password form sits inside the attach step list, not a dialog (on the
+  iQOO the keyboard typed nothing inside a Compose dialog window). The fake Clicker/server debug simulators are removed
+  (no mock-only paths). `claim` rejection ATT 0x13 is ignored on any firmware, other rejections only below 0.3.0. A
+  Clicker the server doesn't know (`/app/attach` not_found) is set up as brand-new; its new server settings are kept for
+  retries so it's never created twice. If the Clicker hasn't connected 20 s after attach, the app bonds its `-T` identity
+  once, then waits up to 90 s before the test tap fails. 4004 or a 401/403 unlinks the phone ("This phone was removed.
+  Scan a new code to link it again."). Portrait lock removed (large two-column layout); predictive back on. App 0.3.0
+  (versionCode 2).

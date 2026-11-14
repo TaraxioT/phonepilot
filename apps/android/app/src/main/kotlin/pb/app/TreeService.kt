@@ -38,7 +38,7 @@ class TreeService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this
         activity.record()
-        RigState.update { it.copy(a11y = true) }
+        PhoneState.update { it.copy(a11y = true) }
         // Paired and on Android 11+: the phone can go online now, without screen sharing.
         CaptureService.sync(this)
     }
@@ -46,7 +46,7 @@ class TreeService : AccessibilityService() {
     override fun onInterrupt() {}
     override fun onDestroy() {
         if (instance === this) instance = null
-        RigState.update { it.copy(a11y = false) }
+        PhoneState.update { it.copy(a11y = false) }
         CaptureService.sourcesChanged()
         shots.shutdown()
         super.onDestroy()

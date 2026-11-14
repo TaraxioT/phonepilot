@@ -1,17 +1,21 @@
 package pb.app.ui
 
-import android.provider.Settings
-import androidx.compose.animation.AnimatedVisibility
+import android.animation.ValueAnimator
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import android.view.View
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,11 +27,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -35,8 +37,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
@@ -44,9 +47,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,305 +58,371 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 import pb.app.R
 
-// Board components (design/system.md "Phone app: Board"): same names on web and iOS where they exist.
+// Neo primitives (design/system.md "Primitives"): same names on the computer and iPhone where they exist.
 
-/** Whether the user turned animations off (animator duration scale 0): then nothing blinks and the trace snaps. */
+/** The OS asked for no animations (Settings → Remove animations: ValueAnimator.areAnimatorsEnabled() is false). */
 @Composable
-fun animationsOff(): Boolean {
-    val ctx = LocalContext.current
-    return remember { Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+fun reducedMotion(): Boolean = remember { !ValueAnimator.areAnimatorsEnabled() }
+
+private fun ease(p: FloatArray) = CubicBezierEasing(p[0], p[1], p[2], p[3])
+val EaseStandard = ease(Neo.Motion.standard)
+val EaseOut = ease(Neo.Motion.out)
+val EaseIn = ease(Neo.Motion.inEase)
+val EaseStamp = ease(Neo.Motion.stampEase)
+
+// ---- haptics (design/system.md "Platform notes: Android") ----
+
+object Haptics {
+    /** Primary actions. */
+    fun click(v: View) = v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+    /** A setup step done, a task done. */
+    fun confirm(v: View) = v.performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
+    /** Something failed. */
+    fun reject(v: View) = v.performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS)
 }
 
-// ---- the slab: ink border, hard shadow, physical press ----
+// ---- the slab: border, hard shadow, physical press ----
 
 /**
- * Everything raised off the board: a flat [fill], a 2.5 dp ink border and a hard ink shadow [shadow] down-right.
- * The shadow is a plain ink rounded rect drawn behind the element (zero blur; Compose's `shadow()` blurs). Pressing
- * slides the element onto its shadow, so the shadow disappears (100 ms). Disabled: no shadow, 45% ink border.
+ * Everything raised: a flat [fill], an outline and a hard zero-blur shadow [shadow] down-right, in the theme's shadow
+ * colour. Pressing slides the element onto its shadow (90 ms down, 140 ms up); with reduced motion it moves without a
+ * transition. Disabled: sunken fill, subtle outline, no shadow.
  */
 @Composable
 fun Slab(
     modifier: Modifier = Modifier,
     fill: Color,
     shadow: Dp,
+    radius: Dp = Neo.Radius.md,
+    borderWidth: Dp = Neo.Border.strong,
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     role: Role = Role.Button,
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val c = Neo.colors
+    val still = reducedMotion()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val focused by interaction.collectIsFocusedAsState()
-    val press by animateFloatAsState(if (pressed && enabled && onClick != null) 1f else 0f, tween(Board.pressMs), label = "press")
+    val down = pressed && enabled && onClick != null
+    val press by animateFloatAsState(if (down) 1f else 0f,
+        if (still) snap() else tween(if (down) Neo.Motion.press else Neo.Motion.release, easing = if (down) EaseStandard else EaseOut), label = "press")
     val lift = if (enabled) shadow else 0.dp
+    val shape = RoundedCornerShape(radius)
     Box(
         modifier
-            // Not moved by the press below: the element slides onto it.
             .drawBehind {
                 val o = lift.toPx()
-                val r = Board.radius.toPx()
-                if (o > 0f) drawRoundRect(Board.ink, Offset(o, o), size, CornerRadius(r))
-                if (focused) focusRing(r)
+                val r = radius.toPx()
+                if (o > 0f) drawRoundRect(c.shadow, Offset(o, o), size, CornerRadius(r))
+                if (focused) focusRing(c.focus, r)
             }
             .graphicsLayer { val d = press * lift.toPx(); translationX = d; translationY = d }
-            .clip(Board.shape)
-            .background(fill)
-            .border(Board.border, if (enabled) Board.ink else Board.ink.copy(alpha = 0.45f), Board.shape)
+            .clip(shape)
+            .background(if (enabled) fill else c.surfaceSunken)
+            .border(borderWidth, if (enabled) c.border else c.inkSubtle, shape)
             .then(if (onClick != null) Modifier.clickable(interaction, indication = null, enabled = enabled, role = role, onClick = onClick) else Modifier),
         contentAlignment = contentAlignment,
         content = content,
     )
 }
 
-/** 3 dp focus outline, 2 dp outside the element. */
-private fun DrawScope.focusRing(radiusPx: Float) {
-    val w = Board.focusWidth.toPx()
-    val out = Board.focusGap.toPx() + w / 2
-    drawRoundRect(Board.focus, Offset(-out, -out), Size(size.width + 2 * out, size.height + 2 * out),
-        CornerRadius(radiusPx + out), style = Stroke(w))
+/** 3 dp focus ring, 2 dp outside the element and its shadow. */
+private fun DrawScope.focusRing(color: Color, radiusPx: Float) {
+    val w = Neo.Border.focus.toPx()
+    val out = Neo.Border.focusOffset.toPx() + w / 2
+    drawRoundRect(color, Offset(-out, -out), Size(size.width + 2 * out, size.height + 2 * out), CornerRadius(radiusPx + out), style = Stroke(w))
 }
 
 // ---- buttons ----
 
-private val buttonText = BoardType.row
-private val compactText = BoardType.row.copy(fontSize = 14.sp, lineHeight = 18.sp)
+enum class ButtonKind { PRIMARY, SECONDARY, DANGER }
 
+/**
+ * Neo button. [large] = 52 tall and full width (the phone's main action); otherwise 44 and as wide as its label.
+ * [busy]: the label stays, a spinner leads, presses are ignored. Primary presses tick the haptic.
+ */
 @Composable
-private fun SlabButton(text: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean, fill: Color, textColor: Color, compact: Boolean) {
-    val m = if (compact) modifier.heightIn(min = Board.touchTarget) else modifier.fillMaxWidth().height(Board.buttonHeight)
-    Slab(m, fill = if (enabled) fill else Board.off, shadow = Board.shadowControl, enabled = enabled, onClick = onClick,
-        contentAlignment = Alignment.Center) {
-        Text(text.uppercase(), style = if (compact) compactText else buttonText, color = if (enabled) textColor else Board.ink,
-            modifier = Modifier.padding(horizontal = if (compact) 14.dp else Board.Space.s16))
+fun NeoButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    kind: ButtonKind = ButtonKind.PRIMARY,
+    large: Boolean = kind == ButtonKind.PRIMARY,
+    enabled: Boolean = true,
+    busy: Boolean = false,
+    icon: Int? = null,
+) {
+    val c = Neo.colors
+    val view = LocalView.current
+    val (fill, ink) = when (kind) {
+        ButtonKind.PRIMARY -> c.accent to c.onAccent
+        ButtonKind.SECONDARY -> c.surface to c.ink
+        ButtonKind.DANGER -> c.danger to c.onDanger
+    }
+    val m = if (large) modifier.fillMaxWidth().height(Neo.Size.buttonLg) else modifier.heightIn(min = Neo.Size.buttonMd)
+    Slab(m.semantics { if (busy) contentDescription = "$text, working" }, fill = fill, shadow = Neo.Shadow.md, radius = Neo.Radius.sm,
+        borderWidth = Neo.Border.default, enabled = enabled, contentAlignment = Alignment.Center,
+        onClick = { if (!busy) { if (kind == ButtonKind.PRIMARY) Haptics.click(view); onClick() } }) {
+        Row(Modifier.padding(horizontal = Neo.Space.s16), verticalAlignment = Alignment.CenterVertically) {
+            val tint = if (enabled) ink else c.inkSubtle
+            when {
+                busy -> { CircularProgressIndicator(Modifier.size(16.dp), color = tint, strokeWidth = 2.dp); Spacer(Modifier.width(Neo.Space.s8)) }
+                icon != null -> { Icon(painterResource(icon), null, Modifier.size(20.dp), tint = tint); Spacer(Modifier.width(Neo.Space.s8)) }
+            }
+            Text(text, style = NeoType.bodyStrong, color = tint)
+        }
     }
 }
 
-/** Gold, onGold ink, height 52, full width. One per screen. */
+/** No fill, no border: Details, inline links. Accent text, 48 tall hit area. */
 @Composable
-fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) =
-    SlabButton(text, onClick, modifier, enabled, Board.gold, Board.onGold, compact = false)
-
-/** Silk with ink text. [compact] = a trailing one-tap fix inside a row (still a 48 dp target). */
-@Composable
-fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, compact: Boolean = false) =
-    SlabButton(text, onClick, modifier, enabled, Board.silk, Board.ink, compact)
-
-/** Danger fill, ink text: confirming something destructive. */
-@Composable
-fun DangerButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, compact: Boolean = false) =
-    SlabButton(text, onClick, modifier, true, Board.danger, Board.ink, compact)
-
-/** An underlined text link (gold on the board, purple on silk). */
-@Composable
-fun LinkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val color = Ink.link
-    Box(modifier.heightIn(min = Board.touchTarget).clip(Board.shape).clickable(role = Role.Button, onClick = onClick)
-        .padding(horizontal = Board.Space.s8), contentAlignment = Alignment.CenterStart) {
-        Text(text, style = BoardType.smallStrong.copy(textDecoration = TextDecoration.Underline), color = color)
+fun GhostButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = Neo.colors.accentText) {
+    Box(modifier.heightIn(min = Neo.Size.touchTarget).clip(Neo.shapeSm).clickable(role = Role.Button, onClick = onClick)
+        .padding(horizontal = Neo.Space.s8), contentAlignment = Alignment.CenterStart) {
+        Text(text, style = NeoType.bodyStrong, color = color)
     }
 }
 
 // ---- type helpers ----
 
-/** Silkscreen legend: display face, uppercase, wide tracking. */
+/** Card and section label: display face, uppercase, tracked. */
 @Composable
-fun Legend(text: String, modifier: Modifier = Modifier, color: Color = Ink.fg2) =
-    Text(text.uppercase(), style = BoardType.label, color = color, modifier = modifier)
-
-/** A display-face heading, uppercase. */
-@Composable
-fun Heading(text: String, modifier: Modifier = Modifier, style: TextStyle = BoardType.title, color: Color = Ink.fg) =
-    Text(text.uppercase(), style = style, color = color, modifier = modifier)
+fun Label(text: String, modifier: Modifier = Modifier, color: Color = Neo.colors.inkMuted) =
+    Text(text.uppercase(), style = NeoType.label, color = color, modifier = modifier.semantics { heading() })
 
 // ---- card ----
 
-/** Silk on purple: ink border, 4/4 hard shadow, padding 16; optional legend above an optional title. Text inside is ink. */
+/** Surface, strong border, radius 12, hard 4/4 shadow, padding 16; a LABEL header with an optional trailing piece. */
 @Composable
-fun Card(modifier: Modifier = Modifier, legend: String? = null, title: String? = null, padded: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+fun Card(
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    padded: Boolean = true,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     // Leaves room for the shadow so a parent's clip never cuts it.
-    Slab(modifier.fillMaxWidth().padding(end = Board.shadowCard, bottom = Board.shadowCard), fill = Board.silk, shadow = Board.shadowCard) {
-        WithInks(OnSilk) {
-            Column(Modifier.fillMaxWidth().padding(if (padded) Board.Space.s16 else 0.dp)) {
-                if (legend != null || title != null) {
-                    Column(Modifier.padding(if (padded) 0.dp else Board.Space.s16).padding(bottom = if (padded) Board.Space.s12 else 0.dp)) {
-                        if (legend != null) Legend(legend)
-                        if (title != null) { if (legend != null) Spacer(Modifier.height(Board.Space.s4)); Heading(title) }
-                    }
+    Slab(modifier.fillMaxWidth().padding(end = Neo.Shadow.lg, bottom = Neo.Shadow.lg), fill = Neo.colors.surface, shadow = Neo.Shadow.lg) {
+        Column(Modifier.fillMaxWidth().padding(if (padded) Neo.Space.s16 else 0.dp)) {
+            if (label != null || trailing != null) {
+                Row(Modifier.fillMaxWidth().padding(if (padded) 0.dp else Neo.Space.s16).padding(bottom = if (padded) Neo.Space.s12 else 0.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (label != null) Label(label, Modifier.weight(1f))
+                    trailing?.invoke(this)
                 }
-                content()
             }
+            content()
         }
     }
 }
 
-/** A 2 dp ink rule between rows inside a card (no hairlines). */
+/** A thin rule between rows inside a card. */
 @Composable
-fun LineDivider(modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(2.dp).background(Board.ink))
+fun Rule(modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(Neo.Border.thin).background(Neo.colors.border.copy(alpha = 0.25f)))
 
-// ---- pad lamp ----
+// ---- stamp ----
 
-/** ok/live/danger/off/working. WORKING blinks (stepped) unless animations are off. */
-enum class LampState { OK, LIVE, DANGER, OFF, WORKING }
-
-private fun LampState.words() = when (this) {
-    LampState.OK -> "ok"
-    LampState.LIVE -> "live"
-    LampState.DANGER -> "problem"
-    LampState.OFF -> "off"
-    LampState.WORKING -> "working"
-}
+/** design/system.md "Stamp". */
+enum class StampState { PENDING, CURRENT, DONE, FAILED, NEEDS_YOU, SKIPPED }
 
 /**
- * The lamp: a square pad with a via hole. OK = solid gold (ENIG), LIVE = cyan, DANGER = red, OFF = an outline,
- * WORKING = cyan that blinks in 1.2 s steps (on, off), steady with animations off.
+ * The square that shows a step's state. Entering DONE or FAILED lands hard: scale 1.6 → 1, −8° → 0, 160 ms, its
+ * shadow appearing on landing (like the Clicker's DONE stamp). Reduced motion: no animation.
  */
 @Composable
-fun Pad(state: LampState, modifier: Modifier = Modifier, size: Dp = Board.padSize) {
-    val blink = state == LampState.WORKING && !animationsOff()
-    var lit by remember(state) { mutableStateOf(true) }
-    if (blink) LaunchedEffect(Unit) { while (true) { delay(Board.blinkMs / 2L); lit = !lit } }
-    val fill: Color? = when (state) {
-        LampState.OK -> Board.gold
-        LampState.LIVE -> Board.live
-        LampState.DANGER -> Board.danger
-        LampState.OFF -> null
-        LampState.WORKING -> if (lit || !blink) Board.live else null
+fun Stamp(state: StampState, modifier: Modifier = Modifier, size: Dp = Neo.Size.stamp) {
+    val c = Neo.colors
+    val still = reducedMotion()
+    val landing = state == StampState.DONE || state == StampState.FAILED
+    val anim = remember { Animatable(1f) }
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(state) {
+        if (first) { first = false; anim.snapTo(1f); return@LaunchedEffect } // only live changes animate
+        if (landing && !still) { anim.snapTo(0f); anim.animateTo(1f, tween(Neo.Motion.stamp, easing = EaseStamp)) } else anim.snapTo(1f)
     }
-    val edge = when {
-        fill != null -> Board.ink
-        state == LampState.WORKING -> Board.live
-        else -> Board.off
+    val (fill, ink) = when (state) {
+        StampState.PENDING -> c.surface to c.ink
+        StampState.CURRENT -> c.working to c.onWorking
+        StampState.DONE -> c.success to c.onSuccess
+        StampState.FAILED -> c.danger to c.onDanger
+        StampState.NEEDS_YOU -> c.warning to c.onWarning
+        StampState.SKIPPED -> c.neutral to c.onNeutral
     }
-    Canvas(modifier.size(size)) {
-        val b = Board.border.toPx()
-        val r = 3.dp.toPx()
-        if (fill != null) drawRoundRect(fill, cornerRadius = CornerRadius(r))
-        drawRoundRect(edge, Offset(b / 2, b / 2), Size(this.size.width - b, this.size.height - b), CornerRadius(r - b / 2), style = Stroke(b))
-        val via = Board.padVia.toPx() / 2
-        if (fill != null) drawCircle(Board.ink, via) else drawCircle(edge, via, style = Stroke(1.5.dp.toPx()))
-    }
-}
-
-/** Pad + LEGEND + optional value ("BOARD · online"). */
-@Suppress("ModifierParameter") // value is positional at every call site
-@Composable
-fun Lamp(state: LampState, legend: String, value: String? = null, modifier: Modifier = Modifier) {
-    Row(modifier.semantics(mergeDescendants = true) { contentDescription = "$legend: ${value ?: state.words()}" },
-        verticalAlignment = Alignment.CenterVertically) {
-        Pad(state, size = 16.dp)
-        Spacer(Modifier.width(Board.Space.s8))
-        Legend(legend, color = Ink.fg)
-        if (value != null) {
-            Text("  ·  ", style = BoardType.label, color = Ink.fg2)
-            Text(value, style = BoardType.small, color = Ink.fg2)
+    val t = anim.value
+    Canvas(modifier.size(size).clearAndSetSemantics { }.graphicsLayer {
+        val s = 1.6f - 0.6f * t
+        scaleX = s; scaleY = s; rotationZ = -8f * (1f - t); alpha = t
+    }) {
+        val b = Neo.Border.default.toPx()
+        val r = Neo.Radius.xs.toPx()
+        if (landing && t >= 1f) drawRoundRect(c.shadow, Offset(Neo.Shadow.sm.toPx(), Neo.Shadow.sm.toPx()), this.size, CornerRadius(r))
+        drawRoundRect(fill, cornerRadius = CornerRadius(r))
+        drawRoundRect(c.border, Offset(b / 2, b / 2), Size(this.size.width - b, this.size.height - b), CornerRadius(r - b / 2), style = Stroke(b))
+        val w = this.size.width
+        val stroke = Stroke(w / 12f * 1.4f, cap = StrokeCap.Round)
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(ink, Offset(w * x1, w * y1), Offset(w * x2, w * y2), stroke.width, StrokeCap.Round)
+        when (state) {
+            StampState.DONE -> { line(0.27f, 0.52f, 0.43f, 0.68f); line(0.43f, 0.68f, 0.74f, 0.34f) }
+            StampState.FAILED -> { line(0.32f, 0.32f, 0.68f, 0.68f); line(0.68f, 0.32f, 0.32f, 0.68f) }
+            StampState.NEEDS_YOU -> { line(0.5f, 0.26f, 0.5f, 0.56f); drawCircle(ink, stroke.width * 0.6f, Offset(w * 0.5f, w * 0.72f)) }
+            StampState.SKIPPED -> line(0.32f, 0.5f, 0.68f, 0.5f)
+            else -> Unit
         }
     }
 }
 
-/** Pad + label + value + an optional trailing one-tap fix. */
-@Suppress("ModifierParameter") // value is positional at every call site
+// ---- status dot: the Clicker's light on screen ----
+
+/** design/system.md "Status dot": same colour and motion as the Clicker's LED for the same state. */
+enum class DotState { OFFLINE, READY, WORKING, ATTACHING, CONNECTING, SWITCHING, NEEDS_YOU, ERROR }
+
+/**
+ * A round dot with a border ring. Motion follows the LED (tokens.json led.patterns), with the level mapped into
+ * [0.35, 1] so the dot never vanishes: attaching breathes (3 s), connecting pulses (1 s), switching sweeps (600 ms).
+ * Reduced motion: still; the colour and the line next to it carry the state.
+ */
 @Composable
-fun StatusRow(state: LampState, label: String, value: String? = null, modifier: Modifier = Modifier, action: (@Composable RowScope.() -> Unit)? = null) {
-    Row(modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = Board.Space.s12, vertical = Board.Space.s8)
-        .semantics(mergeDescendants = action == null) {},
-        verticalAlignment = Alignment.CenterVertically) {
-        Pad(state)
-        Spacer(Modifier.width(Board.Space.s12))
-        Column(Modifier.weight(1f)) {
-            Text(label, style = BoardType.strong, color = Ink.fg)
-            if (value != null) Text(value, style = BoardType.small, color = Ink.fg2)
-        }
-        if (action != null) { Spacer(Modifier.width(Board.Space.s8)); action() }
+fun StatusDot(state: DotState, modifier: Modifier = Modifier, size: Dp = Neo.Size.dot) {
+    val c = Neo.colors
+    val fill = when (state) {
+        DotState.OFFLINE -> c.neutral
+        DotState.READY -> c.success
+        DotState.WORKING -> c.working
+        DotState.ATTACHING -> c.accent
+        DotState.CONNECTING, DotState.NEEDS_YOU -> c.warning
+        DotState.SWITCHING -> c.switching
+        DotState.ERROR -> c.danger
     }
+    val level = if (reducedMotion()) 1f else when (state) {
+        DotState.ATTACHING -> breathe()
+        DotState.CONNECTING -> pulse()
+        DotState.SWITCHING -> sweep()
+        else -> 1f
+    }
+    Box(modifier.size(size).clearAndSetSemantics { }.drawBehind {
+        val b = Neo.Border.default.toPx()
+        drawCircle(fill.copy(alpha = 0.35f + 0.65f * level))
+        drawCircle(c.border, this.size.minDimension / 2 - b / 2, style = Stroke(b))
+    })
 }
 
-// ---- the trace checklist ----
+/** Raised cosine over 3 s, 8% → 100%. */
+@Composable
+private fun breathe(): Float {
+    val t by rememberInfiniteTransition(label = "breathe").animateFloat(0f, 1f, infiniteRepeatable(tween(3_000, easing = LinearEasing)), label = "b")
+    return 0.08f + 0.92f * (0.5f - 0.5f * kotlin.math.cos(2 * Math.PI.toFloat() * t))
+}
 
-/** One step of a [TraceChecklist]. [content] is the current step's one inline action; it only shows while [current]. */
-data class ChecklistItem(
+/** Full at the start of each second, linear fade to off over 400 ms. */
+@Composable
+private fun pulse(): Float {
+    val t by rememberInfiniteTransition(label = "pulse").animateFloat(1f, 0f, infiniteRepeatable(keyframes {
+        durationMillis = 1_000
+        1f at 0
+        0f at 400 using LinearEasing
+        0f at 1_000
+    }), label = "p")
+    return t
+}
+
+/** Triangle 0 → 1 → 0 over 600 ms. */
+@Composable
+private fun sweep(): Float {
+    val t by rememberInfiniteTransition(label = "sweep").animateFloat(0f, 1f, infiniteRepeatable(tween(300, easing = LinearEasing), RepeatMode.Reverse), label = "s")
+    return t
+}
+
+// ---- the Clicker glyph ----
+
+enum class GlyphState { BASE, ATTACHED, ELSEWHERE, NONE }
+
+/** design/icons/android/ic_clicker*.xml, tinted. Decorative: the words next to it say the same thing. */
+@Composable
+fun ClickerGlyph(state: GlyphState, modifier: Modifier = Modifier, size: Dp = Neo.Size.glyphCard, tint: Color = Neo.colors.ink) {
+    val res = when (state) {
+        GlyphState.BASE -> R.drawable.ic_clicker
+        GlyphState.ATTACHED -> R.drawable.ic_clicker_attached
+        GlyphState.ELSEWHERE -> R.drawable.ic_clicker_elsewhere
+        GlyphState.NONE -> R.drawable.ic_clicker_none
+    }
+    Icon(painterResource(res), contentDescription = null, modifier = modifier.size(size), tint = tint)
+}
+
+// ---- the setup step list ----
+
+/** One row of a [StepList]. [action] shows under the row only while it is the current one. */
+data class StepRow(
     val key: String,
-    val label: String,
-    val state: LampState,
-    val value: String? = null,
-    val current: Boolean = false,
-    val content: (@Composable ColumnScope.() -> Unit)? = null,
+    val title: String,
+    val state: StampState,
+    val detail: String? = null,
+    val action: (@Composable ColumnScope.() -> Unit)? = null,
 )
 
-private val gutter = 44.dp
-private val rowTop = 12.dp
-/** Pad top so its centre lines up with the row label's first line (BoardType.row is 20 sp tall). */
-private val padTop = rowTop + 10.dp - Board.padSize / 2
-
 /**
- * The signature: steps are pads on a vertical copper trace drawn on the board. Done pads are gold, the current pad
- * blinks cyan, later pads are outlines. Each segment fills gold, top to bottom, once the step above it is done
- * (animated over 450 ms; snaps with animations off). The current step opens its action in a silk card beside its pad.
- *
- * The trace is drawn behind the column from the pads' measured centres, so rows can be any height (inline forms).
+ * design/system.md "Setup step list": a 28 stamp per step, title, a muted detail, and the current step's action. A
+ * 2.5 line joins the stamps' centres: border colour up to the current step, neutral after it. The line is drawn behind
+ * the column from the stamps' measured centres, so rows can be any height. A step landing done ticks the haptic.
  */
 @Composable
-fun TraceChecklist(items: List<ChecklistItem>, modifier: Modifier = Modifier) {
-    val still = animationsOff()
+fun StepList(rows: List<StepRow>, modifier: Modifier = Modifier) {
+    val c = Neo.colors
+    val view = LocalView.current
     val density = LocalDensity.current
-    val padCentre = with(density) { (padTop + Board.padSize / 2).toPx() }
-    /** Each row's pad centre (px, in this column), by key. */
+    val stampTop = 2.dp
+    val centre = with(density) { (stampTop + Neo.Size.stampLarge / 2).toPx() }
     val centres = remember { mutableStateMapOf<String, Float>() }
-    val fills = items.mapIndexed { i, item ->
-        key(item.key) {
-            val target = if (i < items.lastIndex && item.state == LampState.OK) 1f else 0f
-            animateFloatAsState(target, if (still) snap() else tween(Board.traceFillMs, easing = LinearEasing), label = "trace").value
-        }
-    }
+    val reached = rows.indexOfLast { it.state != StampState.PENDING }.coerceAtLeast(0)
     Column(modifier.fillMaxWidth().drawBehind {
-        val x = gutter.toPx() / 2
-        val w = Board.traceWidth.toPx()
-        val edge = 1.5.dp.toPx()
-        for (i in 0 until items.lastIndex) {
-            val y0 = centres[items[i].key] ?: continue
-            val y1 = centres[items[i + 1].key] ?: continue
-            // Ink edge, then bare copper under the mask, then gold up to the fill level.
-            drawRect(Board.ink, Offset(x - w / 2 - edge, y0), Size(w + 2 * edge, y1 - y0))
-            drawRect(Board.off, Offset(x - w / 2, y0), Size(w, y1 - y0))
-            val f = fills[i]
-            if (f > 0f) drawRect(Board.gold, Offset(x - w / 2, y0), Size(w, (y1 - y0) * f))
+        val x = Neo.Size.stampLarge.toPx() / 2
+        val w = Neo.Border.strong.toPx()
+        for (i in 0 until rows.lastIndex) {
+            val y0 = centres[rows[i].key] ?: continue
+            val y1 = centres[rows[i + 1].key] ?: continue
+            drawLine(if (i < reached) c.border else c.neutral, Offset(x, y0), Offset(x, y1), w)
         }
-    }) {
-        items.forEach { item ->
-            key(item.key) {
-                Row(Modifier.fillMaxWidth().onPlaced { centres[item.key] = it.positionInParent().y + padCentre }) {
-                    Box(Modifier.width(gutter).padding(top = padTop), contentAlignment = Alignment.TopCenter) { Pad(item.state) }
-                    Column(Modifier.weight(1f).padding(top = rowTop, bottom = Board.Space.s12)
-                        .semantics(mergeDescendants = !item.current) {}) {
-                        Text(item.label.uppercase(), style = BoardType.row,
-                            color = if (item.state == LampState.OFF && !item.current) Ink.fg2 else Ink.fg)
-                        if (item.value != null) Text(item.value, style = BoardType.small, color = Ink.fg2)
-                        AnimatedVisibility(item.current && item.content != null,
-                            enter = if (still) fadeIn(snap()) else fadeIn(tween(200)) + expandVertically(tween(200)),
-                            exit = if (still) fadeOut(snap()) else fadeOut(tween(150)) + shrinkVertically(tween(150))) {
-                            Card(Modifier.padding(top = Board.Space.s12)) {
-                                Column(verticalArrangement = Arrangement.spacedBy(Board.Space.s12)) { item.content?.invoke(this) }
-                            }
-                        }
+    }, verticalArrangement = Arrangement.spacedBy(Neo.Space.s20)) {
+        rows.forEach { row ->
+            key(row.key) {
+                var was by remember { mutableStateOf(row.state) }
+                LaunchedEffect(row.state) {
+                    if (row.state != was) {
+                        if (row.state == StampState.DONE) Haptics.confirm(view)
+                        if (row.state == StampState.FAILED) Haptics.reject(view)
+                        was = row.state
+                    }
+                }
+                Row(Modifier.fillMaxWidth().onPlaced { centres[row.key] = it.positionInParent().y + centre }) {
+                    Box(Modifier.padding(top = stampTop)) { Stamp(row.state, size = Neo.Size.stampLarge) }
+                    Spacer(Modifier.width(Neo.Space.s16))
+                    Column(Modifier.weight(1f).semantics(mergeDescendants = row.action == null) {
+                        contentDescription = "${row.title}: ${words(row.state)}${row.detail?.let { ". $it" } ?: ""}"
+                    }) {
+                        Text(row.title, style = NeoType.heading, color = if (row.state == StampState.PENDING) c.inkMuted else c.ink)
+                        if (row.detail != null) Text(row.detail, style = NeoType.small, color = if (row.state == StampState.FAILED) c.dangerText else c.inkMuted)
+                        if (row.action != null) Column(Modifier.padding(top = Neo.Space.s12), verticalArrangement = Arrangement.spacedBy(Neo.Space.s12)) { row.action.invoke(this) }
                     }
                 }
             }
@@ -361,84 +430,59 @@ fun TraceChecklist(items: List<ChecklistItem>, modifier: Modifier = Modifier) {
     }
 }
 
-// ---- notes and errors ----
+private fun words(s: StampState) = when (s) {
+    StampState.PENDING -> "to do"
+    StampState.CURRENT -> "in progress"
+    StampState.DONE -> "done"
+    StampState.FAILED -> "didn't work"
+    StampState.NEEDS_YOU -> "needs you"
+    StampState.SKIPPED -> "not needed"
+}
 
-/** A quiet note: deep panel on the board, ink edge. */
-@Composable
-fun Note(text: String, modifier: Modifier = Modifier) =
-    Text(text, style = BoardType.small, color = Board.onBoard2,
-        modifier = modifier.fillMaxWidth().clip(Board.shape).background(Board.boardDeep).border(Board.border, Board.ink, Board.shape).padding(Board.Space.s12))
+// ---- notes ----
 
-/** A one-line error: a flat danger block with ink text. Nothing when [text] is null. */
+/** A one-line message: danger-filled for errors, sunken otherwise. Nothing when [text] is null. */
 @Composable
-fun ErrorText(text: String?, modifier: Modifier = Modifier) {
+fun Banner(text: String?, modifier: Modifier = Modifier, error: Boolean = true) {
     if (text == null) return
-    Row(modifier.fillMaxWidth().clip(Board.shape).background(Board.danger).border(Board.border, Board.ink, Board.shape)
-        .padding(horizontal = Board.Space.s12, vertical = Board.Space.s8), verticalAlignment = Alignment.CenterVertically) {
-        Text("!", style = BoardType.title, color = Board.ink)
-        Spacer(Modifier.width(Board.Space.s12))
-        Text(text, style = BoardType.smallStrong, color = Board.ink, modifier = Modifier.weight(1f))
+    val c = Neo.colors
+    Row(modifier.fillMaxWidth().clip(Neo.shapeSm).background(if (error) c.danger else c.surfaceSunken)
+        .border(Neo.Border.default, c.border, Neo.shapeSm).padding(horizontal = Neo.Space.s12, vertical = Neo.Space.s12)
+        .semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
+        if (error) { Stamp(StampState.FAILED, Modifier.padding(top = 1.dp)); Spacer(Modifier.width(Neo.Space.s12)) }
+        Text(text, style = if (error) NeoType.smallStrong else NeoType.small, color = if (error) c.onDanger else c.inkMuted, modifier = Modifier.weight(1f))
     }
 }
 
-/** 0–4 Wi-Fi/Bluetooth signal bars. */
+/** 0–4 signal bars. */
 @Composable
-fun SignalBars(bars: Int, modifier: Modifier = Modifier, color: Color = Ink.fg) {
-    val dim = Board.off
-    Canvas(modifier.size(width = 20.dp, height = 16.dp)) {
+fun SignalBars(bars: Int, modifier: Modifier = Modifier) {
+    val on = Neo.colors.ink
+    val off = Neo.colors.neutral
+    Canvas(modifier.size(width = 18.dp, height = 14.dp).clearAndSetSemantics { }) {
         val w = size.width / 4f
         for (i in 0 until 4) {
             val h = size.height * (i + 1) / 4f
-            drawRect(if (i < bars) color else dim, Offset(i * w + w * 0.15f, size.height - h), Size(w * 0.7f, h))
+            drawRect(if (i < bars) on else off, Offset(i * w + w * 0.15f, size.height - h), Size(w * 0.7f, h))
         }
     }
 }
 
-// ---- brand ----
-
-/** The adaptive icon's two layers (Compose can't draw an <adaptive-icon> directly), in an ink frame. */
+/** Text fields: ink text, surface fill, border; accent when focused. */
 @Composable
-fun AppIcon(size: Dp, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(Board.radius)
-    Box(modifier.size(size).clip(shape).border(Board.border, Board.ink, shape)) {
-        Image(painterResource(R.drawable.ic_launcher_background), null, Modifier.fillMaxSize())
-        // The foreground is drawn for a 108-unit canvas of which 72 show; scale it up to fill.
-        Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.fillMaxSize().graphicsLayer { scaleX = 1.5f; scaleY = 1.5f })
-    }
-}
-
-/** App icon, legend and title on the board, with an optional trailing control: the top of Status and Settings. */
-@Composable
-fun BrandHeader(modifier: Modifier = Modifier, legend: String = "PhoneBridge", title: String = "This phone", trailing: @Composable RowScope.() -> Unit = {}) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        AppIcon(40.dp)
-        Spacer(Modifier.width(Board.Space.s12))
-        Column(Modifier.weight(1f)) {
-            Legend(legend)
-            Heading(title)
-        }
-        trailing()
-    }
+fun neoFieldColors(): TextFieldColors {
+    val c = Neo.colors
+    return OutlinedTextFieldDefaults.colors(
+        focusedTextColor = c.ink, unfocusedTextColor = c.ink, disabledTextColor = c.inkSubtle,
+        focusedContainerColor = c.surface, unfocusedContainerColor = c.surface,
+        focusedBorderColor = c.focus, unfocusedBorderColor = c.border,
+        focusedLabelColor = c.accentText, unfocusedLabelColor = c.inkMuted, cursorColor = c.ink,
+    )
 }
 
 @Composable
 fun VSpace(h: Dp) = Spacer(Modifier.height(h))
 
-/** Text fields sit in silk cards: ink text and edges, purple when focused. */
+/** Text in the theme's muted ink. */
 @Composable
-fun boardFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = Board.ink, unfocusedTextColor = Board.ink, disabledTextColor = Board.ink2,
-    focusedContainerColor = Color.White, unfocusedContainerColor = Color.White,
-    focusedBorderColor = Board.board, unfocusedBorderColor = Board.ink,
-    focusedLabelColor = Board.board, unfocusedLabelColor = Board.ink2,
-    cursorColor = Board.ink,
-)
-
-@Composable
-fun boardSwitchColors() = SwitchDefaults.colors(
-    checkedTrackColor = Board.gold, checkedThumbColor = Board.ink, checkedBorderColor = Board.ink,
-    uncheckedTrackColor = Board.silk, uncheckedThumbColor = Board.ink, uncheckedBorderColor = Board.ink,
-)
-
-/** Padding for a screen on the board (16 sides). */
-val ScreenPadding = PaddingValues(horizontal = Board.Space.s16, vertical = Board.Space.s16)
+fun Muted(text: String, modifier: Modifier = Modifier, style: TextStyle = NeoType.small) = Text(text, style = style, color = Neo.colors.inkMuted, modifier = modifier)
