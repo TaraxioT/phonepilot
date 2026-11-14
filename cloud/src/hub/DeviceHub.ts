@@ -421,6 +421,12 @@ export class DeviceHub extends DurableObject<Env> {
     const phone = s.roster?.find((p) => p.id === phoneId);
     if (!phone) throw new HubError("not_found", `phone ${phoneId}`);
     if (await this.runHolds()) throw new HubError("busy", "a run is using this rig");
+    // A phone that never said hello only has the default platform (android), and the board's mode follows the
+    // platform: switching now could put an iPhone's board in touch mode. Wait for its first connection.
+    if (phone.id !== s.activePhoneId && !s.phones[phone.id]) {
+      throw new HubError("bad_request", `${phone.name} hasn't connected yet. Open PhoneBridge on it (on an iPhone, start `
+        + "screen sharing) so it can say what kind of phone it is, then switch.");
+    }
     if (!(await setActivePhoneRow(this.env.DB, this.rigId(), phone.id, phone.platform))) throw new HubError("not_found", "rig");
     this.update((st) => { st.activePhoneId = phone.id; st.platform = phone.platform; st.modeOverride = null; });
     await this.syncMode();

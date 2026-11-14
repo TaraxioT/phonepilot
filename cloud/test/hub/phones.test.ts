@@ -219,6 +219,23 @@ describe("POST /api/rigs/:rigId/active-phone", () => {
     expect((await api(`/api/rigs/${rig.rigId}/active-phone`, { method: "POST", body: "{}" })).status).toBe(400);
   });
 
+  it("a phone that never connected can't be made active (its platform is only the default); after its hello it can", async () => {
+    const rig = await createRig("android", "board");
+    const added = await addPhone(rig.rigId, "iPhone");
+    const bridge = await openBridge(rig.rigId, rig.bridgeToken, { mode: "touch" });
+    autoAck(bridge);
+    const res = await switchTo(rig.rigId, added.phoneId);
+    expect(res.status).toBe(400);
+    expect(ApiError.parse(await res.json()).detail).toMatch(/hasn't connected yet/);
+    await sleep(50);
+    expect(bridge.all(isSetMode)).toHaveLength(0);
+    const hub = hubFor(env, rig.rigId);
+    await openPhone(rig.rigId, added.phoneToken, "ios");
+    await waitFor(async () => (await hub.status()).phones!.find((p) => p.id === added.phoneId)!.platform === "ios");
+    expect((await switchTo(rig.rigId, added.phoneId)).status).toBe(200);
+    expect(CmdEnvelope.parse(await bridge.next(isSetMode)).cmd).toEqual({ op: "set_mode", mode: "abs_mouse" });
+  });
+
   it("bridge offline during the switch: set_mode goes out when it says hello", async () => {
     const { rig, second } = await rigWithTwoPhones();
     expect((await switchTo(rig.rigId, second.phoneId)).status).toBe(200);
