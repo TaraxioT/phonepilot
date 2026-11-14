@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { RigStatus, StartAgentRun } from "@esp-auto/contracts";
 import { describe, expect, it } from "vitest";
-import { buildSystemPrompt } from "../src/prompt.js";
+import { buildSystemPrompt, phoneInWords } from "../src/prompt.js";
 
 const agent: StartAgentRun = { runId: "run_01", rigId: "rig_01", kind: "agent", prompt: "Open Settings", platform: "ios" };
 const repair: StartAgentRun = { ...agent, kind: "repair", prompt: "Repair recipe", repair: { recipeId: "rcp_9", version: 3, failedIndex: 2, error: "expect_timeout" } };
@@ -102,7 +102,34 @@ describe("buildSystemPrompt", () => {
     expect(p).toContain("expect_timeout");
   });
 
-  it("works without a rig status", () => {
+  it("names the phone in plain words; a start from an older Worker speaks of the user's phone", () => {
+    const p = buildSystemPrompt({ ...agent, platform: "android", phoneId: "ph_01", phoneName: "iQOO" }, status);
+    expect(p).toMatch(/^You are working on the phone "iQOO" \(Android\) for the user\./);
+    expect(buildSystemPrompt({ ...agent, phoneId: "ph_02", phoneName: "George's iPhone" }, status)).toContain('the phone "George\'s iPhone" (iOS)');
+    expect(buildSystemPrompt(agent, status)).toMatch(/^You are working on the user's iOS phone for the user\./);
+    expect(phoneInWords({ platform: "android", phoneName: "  " })).toBe("the user's Android phone");
+  });
+
+  it("speaks of the Clicker and the phone, never a rig, board or bridge", () => {
+    for (const a of [agent, repair, { ...agent, platform: "android" as const, phoneName: "iQOO" }]) {
+      for (const approvals of [false, true]) {
+        const p = buildSystemPrompt(a, status, { approvals });
+        expect(p).toContain("The Clicker");
+        expect(p).toContain("Clicker pointer mode abs_mouse");
+        expect(p.replaceAll("bridge_offline", "").replaceAll("PhoneBridge", "")).not.toMatch(/\brigs?\b|\bboards?\b|\bbridge\b/i);
+      }
+    }
+  });
+
+  it("needs_clicker and a Clicker that stays offline end the run: never retried or worked around", () => {
+    const p = buildSystemPrompt(agent, status);
+    expect(p).toContain("needs_clicker (the Clicker is no longer attached to this phone)");
+    expect(p).toContain("bridge_offline after the retries (the Clicker is offline), the run ends there");
+    expect(p).toContain("Never retry, and never work around a missing Clicker.");
+    expect(p).toContain("the user paused the AI on this phone");
+  });
+
+  it("works without a hub status", () => {
     const p = buildSystemPrompt(agent, undefined);
     expect(p).toContain("iOS");
     expect(p).toContain("unknown");

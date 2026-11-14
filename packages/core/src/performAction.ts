@@ -33,10 +33,13 @@ export interface ActionEnv {
 /**
  * `frame` or `tree` (at most one) is the latest screen performAction looked at (tap_text, expect, open_app); it may
  * predate the action. A tree comes from a phone-side wait and has no image. `saved` is the screenshot op's file name.
+ * `needsClicker` (with error bridge_offline): the hub said needs_clicker, i.e. the phone has no attached Clicker serving
+ * it now. ActionError has no such code, so bridge_offline carries it (not repairable, nothing reached the phone) and this
+ * flag tells callers that waiting for a reconnect will not help.
  */
 export type ActionResult =
   | { ok: true; frame?: Frame; tree?: TreeSnapshot; saved?: { name: string }; launched?: { pkg: string; label: string } }
-  | { ok: false; error: ActionError; detail: string; frame?: Frame; tree?: TreeSnapshot };
+  | { ok: false; error: ActionError; detail: string; frame?: Frame; tree?: TreeSnapshot; needsClicker?: true };
 
 /** A screen performAction looked at: a frame, or a tree from a phone-side wait. */
 type Seen = Frame | TreeSnapshot;
@@ -77,7 +80,7 @@ const WAIT_TEXT_MAX = 200;
 const HID_TYPABLE = /^[\x20-\x7E\n]*$/;
 
 class Fail extends Error {
-  constructor(readonly error: ActionError, readonly detail: string, readonly seen?: Seen) {
+  constructor(readonly error: ActionError, readonly detail: string, readonly seen?: Seen, readonly needsClicker?: true) {
     super(`${error}: ${detail}`);
   }
 }
@@ -87,6 +90,7 @@ function mapHubError(e: unknown): Fail {
   const code = hubErrorCode(e);
   const detail = e instanceof Error ? e.message : String(e);
   if (code === "bridge_offline" || code === "phone_offline" || code === "paused" || code === "unsupported_on_platform") return new Fail(code, detail);
+  if (code === "needs_clicker") return new Fail("bridge_offline", detail.startsWith(code) ? detail : `${code}: ${detail}`, undefined, true);
   return new Fail("bridge_error", detail);
 }
 
@@ -393,7 +397,8 @@ function renderAction(a: Action, params: Record<string, string>): Action {
 
 /**
  * Executes one Action against a rig. Hub failures become ActionErrors (bridge_offline, phone_offline and paused keep
- * their code; everything else is bridge_error). Throws only for caller bugs: an invalid action or an unknown {{param}}.
+ * their code; needs_clicker becomes bridge_offline with needsClicker set; everything else is bridge_error). Throws only
+ * for caller bugs: an invalid action or an unknown {{param}}.
  */
 export async function performAction(action: Action, env: ActionEnv): Promise<ActionResult> {
   // Render up front so an unknown param throws before anything reaches the phone.
@@ -403,7 +408,7 @@ export async function performAction(action: Action, env: ActionEnv): Promise<Act
     return { ok: true, ...seenField(out?.seen), ...(out?.saved ? { saved: out.saved } : {}), ...(out?.launched ? { launched: out.launched } : {}) };
   } catch (e) {
     const f = mapHubError(e);
-    return { ok: false, error: f.error, detail: f.detail, ...seenField(f.seen) };
+    return { ok: false, error: f.error, detail: f.detail, ...seenField(f.seen), ...(f.needsClicker ? { needsClicker: true as const } : {}) };
   }
 }
 

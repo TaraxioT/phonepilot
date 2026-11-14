@@ -4,6 +4,16 @@ import { viewSize } from "@esp-auto/core";
 
 const PLATFORM_NAME = { ios: "iOS", android: "Android" } as const;
 
+/**
+ * The phone in plain words: `the phone "iQOO" (Android)`. A start from an older Worker has no phone name:
+ * `the user's Android phone`.
+ */
+export function phoneInWords(input: Pick<StartAgentRun, "phoneName" | "platform">): string {
+  const os = PLATFORM_NAME[input.platform];
+  const name = input.phoneName?.trim();
+  return name ? `the phone ${JSON.stringify(name)} (${os})` : `the user's ${os} phone`;
+}
+
 export function buildSystemPrompt(input: StartAgentRun, status: RigStatus | undefined, opts: { approvals?: boolean } = {}): string {
   const os = PLATFORM_NAME[input.platform];
   const native = status?.phone.screen;
@@ -14,9 +24,9 @@ export function buildSystemPrompt(input: StartAgentRun, status: RigStatus | unde
   const skill = input.platform === "ios" ? "ios-basics" : "android-basics";
 
   const sections = [
-    `You operate a real ${os} phone for the user. A Bluetooth keyboard-and-pointer bridge is your hands; a companion app on the phone shows you the screen: on Android mostly as a layout read from the accessibility tree, and as screenshots with on-screen text (OCR) when pixels are needed. The phone belongs to the user and is signed in to their real accounts, so every tap has real effects.
+    `You are working on ${phoneInWords(input)} for the user. It is a real phone. The Clicker, a small Bluetooth keyboard-and-pointer accessory attached to it, is your hands; the PhoneBridge app on the phone shows you the screen: on Android mostly as a layout read from the accessibility tree, and as screenshots with on-screen text (OCR) when pixels are needed. The phone belongs to the user and is signed in to their real accounts, so every tap has real effects.
 
-Phone: ${os}, native screen ${screen}, view ${view}, bridge pointer mode ${mode}. Read the ${skill} skill before your first action, and the recipes skill before saving a recipe.`,
+Phone: ${os}, native screen ${screen}, view ${view}, Clicker pointer mode ${mode}. Read the ${skill} skill before your first action, and the recipes skill before saving a recipe.`,
 
     `## How to look
 ${input.platform === "android"
@@ -38,8 +48,9 @@ ${input.platform === "android"
 - Do not change system settings, the Quick Settings layout or any other persistent phone configuration to work around a missing capability. If something the task needs is not possible with your tools, finish failed and say what is missing.`,
 
     `## Stopping
-- Tools ride out a brief phone or bridge disconnect themselves: they retry phone_offline and bridge_offline for about 45 s, and a result that starts "The phone was reconnecting" means it came back, so carry on. If a tool still fails with phone_offline or bridge_offline after that, stop: call finish with outcome "failed" and say the phone or bridge is offline. Do not retry it yourself.
-- If a tool fails with paused, stop: call finish with outcome "failed"; the user paused the rig.
+- Tools ride out a brief phone or Clicker disconnect themselves: they retry phone_offline (the phone) and bridge_offline (the Clicker) for about 45 s, and a result that starts "The phone was reconnecting" or "The Clicker was reconnecting" means it came back, so carry on. If a tool still fails with phone_offline after that, stop: call finish with outcome "failed" and say the phone is offline. Do not retry it yourself.
+- If a tool fails with needs_clicker (the Clicker is no longer attached to this phone) or still fails with bridge_offline after the retries (the Clicker is offline), the run ends there: the tool result gives the exact summary for finish. Never retry, and never work around a missing Clicker.
+- If a tool fails with paused, stop: call finish with outcome "failed"; the user paused the AI on this phone.
 - If the task cannot be done (the app is missing, a login is needed, the screen makes no sense after a few tries), call finish with outcome "failed" and explain briefly.
 - When the task is done, call finish with outcome "succeeded" and a short summary, including any answer the user asked for (for example the version number you read).`,
 

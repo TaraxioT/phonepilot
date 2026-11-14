@@ -50,7 +50,7 @@ description: How to drive an Android phone through the phone tools - looking wit
 - Use single tools when the next step depends on what appears (an unknown list, a dialog that may or may not show).
 
 ## Touch
-- The bridge is a touch screen on Android: taps, long presses and swipes behave like a finger.
+- The Clicker is a touch screen on Android: taps, long presses and swipes behave like a finger.
 - Swipe up (end y smaller than start y) to scroll down a list. Swipe from the very top down to open notifications.
 
 ## Typing

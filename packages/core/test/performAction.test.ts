@@ -344,6 +344,44 @@ describe("hub errors", () => {
     }
   });
 
+  test("needs_clicker → bridge_offline with needsClicker set, the code kept in the detail; nothing more is sent", async () => {
+    const { hub, env } = setup();
+    hub.onCommand = () => new HubError("needs_clicker", "the Clicker serves iPhone now");
+    const r = await performAction(act({ op: "tap", x: 0.5, y: 0.5 }), env);
+    expect(r).toEqual({ ok: false, error: "bridge_offline", detail: "needs_clicker: the Clicker serves iPhone now", needsClicker: true });
+    expect(hub.commands).toHaveLength(1);
+  });
+
+  test("needs_clicker flattened over RPC, from a frame, and without a detail", async () => {
+    const flat = setup();
+    flat.hub.onCommand = () => new Error("needs_clicker: flattened");
+    expect(await performAction(act({ op: "key", key: "a", mods: [] }), flat.env))
+      .toEqual({ ok: false, error: "bridge_offline", detail: "needs_clicker: flattened", needsClicker: true });
+    const frame = setup({ hub: new FakeHub([new HubError("needs_clicker")]) });
+    expect(await performAction(act({ op: "tap_text", text: "x" }), frame.env))
+      .toEqual({ ok: false, error: "bridge_offline", detail: "needs_clicker", needsClicker: true });
+  });
+
+  test("needs_clicker from a phone-side wait or a direct launch is not swallowed", async () => {
+    const wait = new FakeHub().useTrees([new HubError("needs_clicker", "detached")]);
+    const env = { ...setup({ hub: wait, platform: "android", pointerMode: "touch" }).env, support: {} };
+    expect(await performAction(act({ op: "expect", text: "Done", timeoutMs: 1000 }), env)).toMatchObject({ ok: false, error: "bridge_offline", needsClicker: true });
+    const launch = new FakeHub().useLaunch(new HubError("needs_clicker", "detached"));
+    const env2 = setup({ hub: launch, platform: "android", pointerMode: "touch" }).env;
+    expect(await performAction(act({ op: "open_app", name: "WhatsApp" }), env2)).toMatchObject({ ok: false, error: "bridge_offline", needsClicker: true });
+    expect(launch.commands).toEqual([]);
+  });
+
+  test("plain bridge_offline and other errors carry no needsClicker", async () => {
+    for (const e of [new HubError("bridge_offline"), new HubError("timeout"), new Error("boom")]) {
+      const { hub, env } = setup();
+      hub.onCommand = () => e;
+      const r = await performAction(act({ op: "tap", x: 0.5, y: 0.5 }), env);
+      expect(r.ok).toBe(false);
+      expect(r).not.toHaveProperty("needsClicker");
+    }
+  });
+
   test("clipboard failure on android → mapped error", async () => {
     const { hub, env } = setup({ platform: "android" });
     hub.clipboardError = new HubError("phone_offline");

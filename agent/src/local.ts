@@ -9,7 +9,7 @@ import { loadConfig } from "./config.js";
 import { HttpHubClient } from "./hubHttp.js";
 import { InternalApi } from "./internalApi.js";
 import { KeepAwake } from "./keepAwake.js";
-import { RunnerClient } from "./runnerClient.js";
+import { phoneLabelOf, RunnerClient } from "./runnerClient.js";
 import { DEFAULT_WORKSPACE, RunStop, runAgent } from "./runner.js";
 import { RUNNER_VERSION } from "./version.js";
 
@@ -44,13 +44,15 @@ const client = new RunnerClient({
   version: RUNNER_VERSION,
   host: hostname(),
   onActiveChange: (n) => keepAwake.update(n),
+  // A start names the phone (phoneId, phoneName) and the hub the server resolved for it (rigId): the /internal/rigs/*
+  // routes take the hub; the phone is passed through to the run as is (an older Worker sends no phoneId).
   startRun: async (input, signal) => {
     const hub = new HttpHubClient(api, input.rigId, input.runId);
     let status: RigStatus | undefined;
     try {
       status = await hub.status();
     } catch (e) {
-      console.warn("run", input.runId, "rig status unavailable:", e instanceof Error ? e.message : e);
+      console.warn(`run ${input.runId}: status of ${phoneLabelOf(input)} unavailable:`, e instanceof Error ? e.message : e);
     }
     await runAgent(input, { hub, api, signal, ...(status ? { status } : {}), events: (ev) => api.postEvent(input.runId, ev) });
   },

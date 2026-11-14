@@ -62,9 +62,23 @@ export interface RunnerClientOptions {
 }
 
 interface ActiveRun {
-  rigId: string;
+  /** The phone the run works on (phoneId; a start from an older Worker has none, so its hub id stands in). */
+  phoneKey: string;
+  /** The hub (the phone's Clicker) the server resolved: two phones sharing one Clicker can't run at once. */
+  hubId: string;
+  /** The phone in logs and rejections ("iQOO", phone ph_…, the phone on hub …). */
+  label: string;
   ctl: AbortController;
   done: Promise<void>;
+}
+
+/** A start's phone key: its phoneId, else (an older Worker) its hub id. */
+export const phoneKeyOf = (run: Pick<StartAgentRun, "phoneId" | "rigId">): string => run.phoneId ?? `hub:${run.rigId}`;
+
+/** How a start's phone is named in logs and rejections. */
+export function phoneLabelOf(run: Pick<StartAgentRun, "phoneId" | "phoneName" | "rigId">): string {
+  if (run.phoneName?.trim()) return `"${run.phoneName.trim()}"`;
+  return run.phoneId ? `phone ${run.phoneId}` : `the phone on hub ${run.rigId}`;
 }
 
 export const runnerSocketUrl = (hubBaseUrl: string): string => `${hubBaseUrl.replace(/\/+$/, "").replace(/^http/, "ws")}/ws/runner`;
@@ -274,16 +288,24 @@ export class RunnerClient {
       this.send({ t: "accepted", runId: input.runId });
       return;
     }
-    // One run per rig (spec D9); different rigs run side by side.
-    const clash = [...this.active].find(([, r]) => r.rigId === input.rigId);
-    if (clash) {
-      this.send({ t: "rejected", runId: input.runId, error: "busy", detail: `run ${clash[0]} is active on rig ${input.rigId}` });
+    // One run per phone, and one per hub: a Clicker serves one phone at a time, so two phones sharing it can't run at
+    // once. Phones on different Clickers run side by side.
+    const phoneKey = phoneKeyOf(input);
+    const label = phoneLabelOf(input);
+    const samePhone = [...this.active].find(([, r]) => r.phoneKey === phoneKey);
+    const sameHub = samePhone ?? [...this.active].find(([, r]) => r.hubId === input.rigId);
+    if (sameHub) {
+      const [otherId, other] = sameHub;
+      const detail = samePhone ? `run ${otherId} is already working on ${label}`
+        : `run ${otherId} is using the Clicker on ${other.label}; a Clicker works on one phone at a time`;
+      this.log(`run ${input.runId} rejected: ${detail}`);
+      this.send({ t: "rejected", runId: input.runId, error: "busy", detail });
       return;
     }
     const ctl = new AbortController();
-    const entry: ActiveRun = { rigId: input.rigId, ctl, done: Promise.resolve() };
+    const entry: ActiveRun = { phoneKey, hubId: input.rigId, label, ctl, done: Promise.resolve() };
     this.active.set(input.runId, entry);
-    this.log(`run ${input.runId} started (rig ${input.rigId}, ${input.kind})`);
+    this.log(`run ${input.runId} started on ${label} (${input.phoneId ? `hub ${input.rigId}, ` : ""}${input.kind})`);
     entry.done = (async () => this.opts.startRun(input, ctl.signal))()
       .catch((e) => this.log(`run ${input.runId} crashed: ${e instanceof Error ? (e.stack ?? e.message) : e}`))
       .finally(() => {

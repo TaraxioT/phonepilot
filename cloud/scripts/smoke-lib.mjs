@@ -1,0 +1,53 @@
+// Pure helpers for smoke-live.mjs (no I/O), unit-tested in cloud/test/scripts/smoke-lib.test.ts.
+
+/** The public /pair page of a pairing link, without its fragment (the token lives in the fragment and is never sent). */
+export function pairPageUrl(pairingLink) {
+  const u = new URL(pairingLink);
+  return `${u.origin}${u.pathname}`;
+}
+
+/** /api/* without Cloudflare Access must be refused: 401/403 from the Worker, or Access's 302 to its login page. */
+export function isRefused(status) {
+  return status === 401 || status === 403 || status === 302;
+}
+
+/** The first online Clicker of a ClickerListResponse, or null. */
+export function pickClicker(list) {
+  return (list?.clickers ?? []).find((c) => c && c.online === true) ?? null;
+}
+
+/** Replaces every secret (non-empty) in `text` with "***", so tokens never reach the output. */
+export function redact(text, secrets) {
+  let out = String(text);
+  for (const s of secrets) if (s) out = out.split(s).join("***");
+  return out;
+}
+
+const cell = (v) => String(v).replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+
+/** Rows {check, expected, got, pass: true | false | "skipped"} as a markdown table. */
+export function markdownTable(rows) {
+  const lines = ["| check | expected | got | pass |", "|---|---|---|---|"];
+  for (const r of rows) {
+    const pass = r.pass === "skipped" ? "skipped" : r.pass ? "yes" : "**NO**";
+    lines.push(`| ${cell(r.check)} | ${cell(r.expected)} | ${cell(r.got)} | ${pass} |`);
+  }
+  return lines.join("\n");
+}
+
+/** Counts; the run fails when any row failed (skipped rows don't fail it). */
+export function tally(rows) {
+  const passed = rows.filter((r) => r.pass === true).length;
+  const skipped = rows.filter((r) => r.pass === "skipped").length;
+  const failed = rows.length - passed - skipped;
+  return { passed, failed, skipped, ok: failed === 0 };
+}
+
+/** Normalises ORIGIN to its origin (no path, no trailing slash): https, or http for a local `wrangler dev`. Throws otherwise. */
+export function normaliseOrigin(raw) {
+  if (!raw) throw new Error("ORIGIN is not set (e.g. ORIGIN=https://esp-auto.mathew.workers.dev)");
+  const u = new URL(raw);
+  const local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
+  if (u.protocol !== "https:" && !(local && u.protocol === "http:")) throw new Error("ORIGIN must be https:// (http:// only for localhost)");
+  return u.origin;
+}

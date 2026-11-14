@@ -75,7 +75,7 @@ with the same token and land on the new hub.
 **Clicker credentials** stay in `rigs.bridge_token_hash`; the reset never touches `rigs`. A Clicker with no attached
 phone is "Clicker · not attached" and stays online.
 
-**Reset ("clear phones")**: `tools/clear-phones.sql` deletes `phones` and `rig_phones` rows, sets
+**Reset ("clear phones")**: `cloud/scripts/clear-phones.sql` deletes `phones` and `rig_phones` rows, sets
 `rigs.active_phone_id = NULL`, sets `schedules.phone_id = NULL` (they pause, "needs a phone"); `runs`, `run_events`,
 `recipes`, `recipe_versions`, `schedules`, `approvals` and `rigs` are untouched.
 
@@ -234,3 +234,30 @@ Large layouts (tablet / foldable unfolded): two columns, status left, AI activit
 - **D-5 Legacy routes.** `/api/rigs*` routes stay (the old web build and tests use them), implemented on top of the new
   tables. New web code uses `/api/phones*` and `/api/clickers` only.
 - **D-6 Desktop app.** No Electron/Tauri. Settings shows "Desktop app coming soon".
+- **D-7 AI side (agent lane).** `needs_clicker` is never retried: the run ends at once with "The Clicker isn't attached
+  to this phone any more. Attach it and try again." `bridge_offline` keeps the ~45 s reconnect ride-out, then the runner
+  ends the run with "The Clicker is offline … Check that it is plugged in and on Wi-Fi, then try again." The runner allows
+  one run per phone and one per hub (an older Worker's start without phoneId counts its hub as the phone). A hub status
+  that names a different active phone is ignored for that run.
+- **D-8 `needs_clicker` in core.** `packages/core` reports it as `ActionError` `bridge_offline` with `needsClicker: true`.
+  The lane asked for a new `ActionError` value; declined for now (it would touch recipe events, web and both apps for
+  no user-visible gain, since the run ends with the plain-English summary either way).
+- **D-9 Cloud lane rulings.**
+  - Deleting a phone closes its sockets with 4004 (removed; its token is dead). Attach, move and detach use 4005 (moved).
+  - When the phone a Clicker serves is deleted, detached or moved away, the Clicker serves no phone ("not attached"); it
+    never switches to another phone by itself, so nothing changes mode unexpectedly.
+  - Attach (from `/api`, `/app` or `/internal`) skips the same-kind 409 and the "hasn't connected yet" check and always
+    makes the phone the one the Clicker serves, with attach "pending". Re-attaching the same Clicker keeps "attached".
+  - A phone the Clicker serves can take tasks while its attach is still pending. `needs_clicker` also covers "the Clicker
+    is on another phone" ("Tap Use it here on <name> first").
+  - A Clicker that never said hello counts as fw < 0.3.0. `select_phone`/`ui`/`set_hw` sent by hand to older firmware get
+    422 `unsupported_on_platform`.
+  - `ui` goes outside the command queue and rate limit; its ack is only logged. A cancelled task shows as idle.
+  - New code never writes `rig_phones`; legacy `/api/rigs*` routes create `phones` rows. Phones added after the migration
+    survive a code rollback only through the D1 backup.
+  - Each hub reloads its phones from D1 at least every 30 s and closes sockets of phones that are gone (4005); that is how
+    the reset reaches live hubs.
+  - Clicker name: hello `Clicker-F429` → "Clicker F429"; without a name, "Clicker" + the MAC's last 4 hex digits.
+  - A webhook without a phone uses the schedule's phone, then the routine's default phone, then the only phone of that
+    kind. Schedules on a phone without a Clicker are kept; each run is skipped with `needs_clicker`.
+  - Migration 0004 also adds index `runs_phone_started` (additive).

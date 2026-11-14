@@ -24,7 +24,7 @@ export interface LayoutSnapshot { fg?: string; w: number; h: number; nodes: A11y
 export class RunState {
   /**
    * The run's one pixel space: the phone screen scaled so its longest side is 1024 (1440×3200 → 461×1024). Every
-   * observation reports coordinates in it and every pointer tool takes it. Fixed the first time a size is known (the rig
+   * observation reports coordinates in it and every pointer tool takes it. Fixed the first time a size is known (the hub
    * status at start, else the first tree or screenshot) and never changed afterwards.
    */
   view: { w: number; h: number } | undefined;
@@ -41,8 +41,11 @@ export class RunState {
   /** Set by the finish tool; runAgent prefers it over the SDK result. */
   finish: { outcome: "succeeded" | "failed"; summary: string } | undefined;
 
-  /** Set when retries for an offline phone or bridge ran out; cleared by the next tool call that reaches them. */
-  offline: { code: "phone_offline" | "bridge_offline"; summary: string } | undefined;
+  /**
+   * Set when retries for an offline phone or Clicker ran out, or the hub said needs_clicker; cleared by the next tool call
+   * that reaches them. The summary is what the user reads when the run ends on it.
+   */
+  offline: { code: "phone_offline" | "bridge_offline" | "needs_clicker"; summary: string } | undefined;
 
   /** Last time the run showed signs of life (an SDK message, a tool starting or ending, an approval poll). */
   lastProgressAt = Date.now();

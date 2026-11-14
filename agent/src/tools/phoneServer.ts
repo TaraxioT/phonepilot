@@ -13,7 +13,7 @@ import { type ActionResult, nodeLabel, performAction, pxToNorm, QUIET_MS, useful
 import { z } from "zod";
 import { type CallToolResult, type Content, fail, imageBlock, ok, textBlock } from "./result.js";
 import { blankNotice, diffLayouts, diffText, LAYOUT_BUDGET_AFTER_ACTION, LAYOUT_BUDGET_SCREEN, layoutLines } from "./layout.js";
-import { type Attempt, attemptHub, offlineCode, type Reconnected, withReconnect } from "./reconnect.js";
+import { type Attempt, attemptHub, clickerSummary, type LostCode, offlineCode, type Reconnected, withReconnect } from "./reconnect.js";
 import type { LayoutSnapshot, RunState } from "./state.js";
 
 /** Longest side of every screenshot: the view space, so the image's pixels are the pixels the pointer tools take. */
@@ -43,9 +43,14 @@ export interface ToolContext {
   sleep?: (ms: number) => Promise<void>;
   /** User-visible progress line (the runner posts it as agent_text), e.g. while the phone reconnects. */
   notify?: (text: string) => Promise<void>;
+  /**
+   * Ends the run at once as failed with this plain-English summary. Called when the phone lost its Clicker (needs_clicker)
+   * or the Clicker stayed offline through the retries: the model is not left to try again.
+   */
+  endRun?: (summary: string) => void;
   /** Tools added by later tasks (request_approval). */
   extraTools?: SdkMcpToolDefinition<any>[];
-  /** The phone's native screen size (rig status), which fixes the view space before the first look. */
+  /** The phone's native screen size (hub status), which fixes the view space before the first look. */
   screen?: { w: number; h: number };
   /** The run's cancel / stop signal: steps starts no further step once it fired. */
   signal?: AbortSignal;
@@ -187,11 +192,19 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
   const notes = (...n: (string | null)[]) => n.filter((x): x is string => x !== null).map((x) => textBlock(x));
   if (ctx.screen) state.ensureView(ctx.screen);
 
-  /** Retries ran out: remember it for the run's summary and tell the model to stop. */
+  /**
+   * Retries ran out, or the phone has no Clicker: remember it for the run's summary and tell the model to stop. Without
+   * its Clicker (needs_clicker, or bridge_offline after the retries) the run ends here with a plain-English summary.
+   */
   function giveUp(r: Extract<Reconnected<unknown>, { ok: false }>): CallToolResult {
+    const plain = clickerSummary(r.code, r.waitedMs);
+    if (plain) {
+      state.offline = { code: r.code, summary: plain };
+      ctx.endRun?.(plain);
+      return fail(`${r.message}\n${plain}\nThe run cannot continue: call finish with outcome "failed" and exactly this summary. Do not retry.`);
+    }
     state.offline = { code: r.code, summary: r.message };
-    const what = r.code === "phone_offline" ? "phone" : "bridge";
-    return fail(`${r.message}\nThe run cannot continue: call finish with outcome "failed" and say the ${what} is offline.`);
+    return fail(`${r.message}\nThe run cannot continue: call finish with outcome "failed" and say the phone is offline.`);
   }
 
   /** A screenshot at the view's size (the phone may round a pixel either way). */
@@ -233,7 +246,7 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
   const NO_VIEW = "call screen first (or layout on Android): pointer tools need a look at the screen before they act";
 
   /**
-   * A point in px of the view → normalized, or an error message. Even when the rig status fixed the view up front, a
+   * A point in px of the view → normalized, or an error message. Even when the hub status fixed the view up front, a
    * point needs a look at the screen first: nothing is tapped blind.
    */
   function norm(x: number, y: number): { x: number; y: number } | string {
@@ -243,17 +256,18 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
     return pxToNorm({ x, y }, v);
   }
 
-  /** Runs an action, riding out a brief disconnect. `failed` = no ActionResult (gave up offline, or an unexpected error). */
+  /** Runs an action, riding out a brief disconnect. `failed` = no ActionResult (gave up, no Clicker, or an unexpected error). */
   async function perform(action: ActionInput): Promise<{ res: ActionResult; note: string | null } | { failed: CallToolResult }> {
     try {
-      // An offline phone or bridge means the action did not get through; it is sent again once they are back.
+      // An offline phone or Clicker means the action did not get through; it is sent again once they are back.
+      // needs_clicker (core reports it as bridge_offline + needsClicker) is never sent again.
       const sent = await withReconnect(rc, async (): Promise<Attempt<ActionResult>> => {
         const o = state.observation;
         const r = await performAction(Action.parse(action), {
           hub, platform: input.platform, pointerMode: ctx.pointerMode, runId, sleep, support: state.support,
           ...(state.lastFrame ? { lastFrame: state.lastFrame } : {}), ...(o ? { lastScreen: { w: o.w, h: o.h } } : {}),
         });
-        const code = r.ok ? null : offlineCode(r.error);
+        const code: LostCode | null = r.ok ? null : r.needsClicker ? "needs_clicker" : offlineCode(r.error);
         return code && !r.ok ? { offline: code, detail: r.detail } : { value: r };
       });
       if (!sent.ok) return { failed: giveUp(sent) };
@@ -377,7 +391,7 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
       last = res;
     }
     if (failure?.result) {
-      // Gave up on an offline phone or bridge, or an unexpected error: no screen to read.
+      // Gave up on an offline phone or Clicker, no Clicker at all, or an unexpected error: no screen to read.
       const [first, ...rest] = failure.result.content;
       const msg = first?.type === "text" ? first.text : "the step failed";
       return { ...failure.result, content: [textBlock(`${line()}\n${msg}`), ...rest] };

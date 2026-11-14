@@ -1,9 +1,9 @@
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { RunEvent, StartAgentRun } from "@esp-auto/contracts";
+import { HubError, type RigStatus, type RunEvent, type StartAgentRun } from "@esp-auto/contracts";
 import { FakeHub } from "@esp-auto/core/testing";
 import { describe, expect, it } from "vitest";
-import { agentModel, approvalsEnabled, DEFAULT_WORKSPACE, placementNote, type QueryFn, RunStop, runAgent, sdkEnv, usesClaudeLogin,
-  workspaceDir } from "../src/runner.js";
+import { agentModel, approvalsEnabled, DEFAULT_WORKSPACE, placementNote, pointerModeFor, type QueryFn, RunStop, runAgent, sdkEnv,
+  statusForPhone, usesClaudeLogin, workspaceDir } from "../src/runner.js";
 import { RunState } from "../src/tools/state.js";
 
 const input: StartAgentRun = { runId: "run_01", rigId: "rig_01", kind: "agent", prompt: "Open Settings", platform: "ios" };
@@ -63,7 +63,7 @@ describe("runAgent", () => {
     expect(o.env).toBeDefined();
   });
 
-  it("the rig's screen size fixes the run's view space before the model looks", async () => {
+  it("the hub status's screen size fixes the run's view space before the model looks", async () => {
     const { q } = fakeQuery(async function* () {
       yield result("success");
     });
@@ -72,6 +72,94 @@ describe("runAgent", () => {
       phone: { online: true, platform: "android" as const, screen: { w: 1440, h: 3200 }, lastSeen: 1 } };
     await runAgent({ ...input, platform: "android" }, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q, state, status });
     expect(state.view).toEqual({ w: 461, h: 1024 });
+  });
+
+  describe("runs by phone", () => {
+    const byPhone: StartAgentRun = { runId: "run_03", rigId: "rig_01", phoneId: "ph_01", phoneName: "iQOO", kind: "agent", prompt: "Open Settings", platform: "android" };
+    const hubStatus = (active: string): RigStatus => ({ rigId: "rig_01", paused: false, activeRunId: "run_03",
+      bridge: { online: true, bleConnected: true, lastSeen: 1, mode: active === "ph_01" ? "touch" : "abs_mouse" },
+      phone: { online: true, platform: active === "ph_01" ? "android" : "ios", screen: active === "ph_01" ? { w: 1440, h: 3200 } : { w: 1206, h: 2622 }, lastSeen: 1 },
+      phones: [
+        { id: "ph_01", name: "iQOO", platform: "android", online: true, active: active === "ph_01", lastSeen: 1 },
+        { id: "ph_02", name: "iPhone", platform: "ios", online: true, active: active === "ph_02", lastSeen: 1 },
+      ] });
+
+    it("the prompt names the phone; the hub status of this phone fixes the view and pointer mode", async () => {
+      const { q, seen } = fakeQuery(async function* () {
+        yield result("success");
+      });
+      const state = new RunState();
+      await runAgent(byPhone, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q, state, status: hubStatus("ph_01") });
+      expect(seen[0]!.options.systemPrompt).toEqual(expect.stringContaining('You are working on the phone "iQOO" (Android)'));
+      expect(seen[0]!.options.systemPrompt).toEqual(expect.stringContaining("native screen 1440×3200"));
+      expect(state.view).toEqual({ w: 461, h: 1024 });
+    });
+
+    it("a hub status that describes another phone is ignored (not this phone's screen or mode)", async () => {
+      expect(statusForPhone(byPhone, hubStatus("ph_02"))).toBeUndefined();
+      expect(pointerModeFor(byPhone, statusForPhone(byPhone, hubStatus("ph_02")))).toBe("touch");
+      const { q, seen } = fakeQuery(async function* () {
+        yield result("success");
+      });
+      const state = new RunState();
+      await runAgent(byPhone, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q, state, status: hubStatus("ph_02") });
+      expect(state.view).toBeUndefined();
+      expect(seen[0]!.options.systemPrompt).toEqual(expect.stringContaining("view W×H px (stated with your first look)"));
+    });
+
+    it("a start from an older Worker (no phoneId), or an older hub (no phones list), keeps the status", () => {
+      const legacy = { ...byPhone, phoneId: undefined, phoneName: undefined };
+      delete legacy.phoneId;
+      delete legacy.phoneName;
+      expect(statusForPhone(legacy, hubStatus("ph_02"))).toEqual(hubStatus("ph_02"));
+      const { phones: _phones, ...oldHub } = hubStatus("ph_02");
+      expect(statusForPhone(byPhone, oldHub)).toEqual(oldHub);
+      expect(statusForPhone(byPhone, undefined)).toBeUndefined();
+    });
+
+    it("a legacy start still runs, and its prompt speaks of the user's phone", async () => {
+      const { q, seen } = fakeQuery(async function* () {
+        yield result("success", "ok");
+      });
+      const out = await runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q });
+      expect(out.outcome).toBe("succeeded");
+      expect(seen[0]!.options.systemPrompt).toEqual(expect.stringContaining("You are working on the user's iOS phone"));
+    });
+  });
+
+  /** Calls a tool on the run's in-process phone MCP server, as the SDK would. */
+  const callTool = (o: Options, name: string, args: Record<string, unknown> = {}) =>
+    (o.mcpServers!.phone as unknown as { instance: { _registeredTools: Record<string, { handler: (a: unknown, e: unknown) => Promise<unknown> }> } })
+      .instance._registeredTools[name]!.handler(args, {});
+
+  it("needs_clicker mid-run ends the run at once with a plain-English summary, whatever the model says next", async () => {
+    const hub = new FakeHub([{ w: 512, h: 1024 }]);
+    hub.onCommand = () => new HubError("needs_clicker", "the Clicker serves iPhone now");
+    const { q } = fakeQuery(async function* (opts) {
+      await callTool(opts, "screen");
+      await callTool(opts, "tap", { x: 100, y: 200 });
+      yield assistant("I will try again.");
+      yield result("success", "Done.");
+    });
+    const { events, sink } = collect();
+    const out = await runAgent(input, { hub, events: sink, signal: new AbortController().signal, queryImpl: q });
+    const plain = "The Clicker isn't attached to this phone any more. Attach it and try again.";
+    expect(out).toMatchObject({ outcome: "failed", summary: plain });
+    expect(events.at(-1)).toEqual({ type: "done", outcome: "failed", summary: plain });
+    expect(events).not.toContainEqual({ type: "agent_text", text: "I will try again." });
+    expect(hub.commands.filter((c) => c.op === "tap")).toHaveLength(1);
+  });
+
+  it("a RunStop for the Clicker without a detail still has a plain summary", async () => {
+    const { q } = fakeQuery(async function* (opts) {
+      yield assistant("working");
+      await new Promise<void>((_, reject) => opts.abortController!.signal.addEventListener("abort", () => reject(new Error("aborted"))));
+    });
+    const ctl = new AbortController();
+    const p = runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: ctl.signal, queryImpl: q });
+    await new Promise((r) => setTimeout(r, 5));
+    ctl.abort(new RunStop("clicker"));
+    expect(await p).toMatchObject({ outcome: "failed", summary: "The Clicker can't reach this phone any more, so the run was stopped." });
   });
 
   it("an error result → done failed", async () => {

@@ -14,7 +14,7 @@ description: How to drive an iPhone through the phone tools - looking with scree
   screen); use single tools when the next step depends on what appears.
 
 ## The pointer
-- iOS sees the bridge as a mouse through AssistiveTouch. A tap moves the pointer and clicks; you may see a grey round pointer on screenshots. Ignore it.
+- iOS sees the Clicker as a mouse through AssistiveTouch. A tap moves the pointer and clicks; you may see a grey round pointer on screenshots. Ignore it.
 - Taps land well on buttons and list rows. Very small targets (under about 30 px of the view) can miss; prefer `tap_text` on their label, or tap the centre of the row.
 - Swipes scroll lists: swipe up (end y smaller than start y) to see content further down. In relative mouse mode swipes are unsupported and return `unsupported_on_platform`; scroll with the keyboard instead (Page Down / arrow keys) or tap visible items.
 - Long press opens context menus and app icon menus.

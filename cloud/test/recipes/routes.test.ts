@@ -225,7 +225,8 @@ describe("schedules", () => {
 
     const res = await api(`/api/recipes/${id}/schedule`, put({ cron: "0 7 * * *", rigId: rig.rigId, params: {} }));
     expect(res.status).toBe(200);
-    expect(RecipeSummary.parse(await res.json()).schedule).toEqual({ cron: "0 7 * * *", rigId: rig.rigId, params: {} });
+    expect(RecipeSummary.parse(await res.json()).schedule).toEqual({ cron: "0 7 * * *", rigId: rig.rigId, params: {}, phoneId: `ph_${rig.rigId}`,
+      needsPhone: false });
 
     const del = await api(`/api/recipes/${id}/schedule`, put({ cron: null, rigId: rig.rigId }));
     expect(RecipeSummary.parse(await del.json()).schedule).toBeNull();

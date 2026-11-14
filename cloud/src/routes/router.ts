@@ -1,5 +1,5 @@
 // Lane C. Tiny method + path matcher shared by api.ts, internal.ts and ws.ts.
-import { HubError } from "@esp-auto/contracts";
+import { HUB_ERROR_STATUS, HubError, hubErrorCode } from "@esp-auto/contracts";
 
 export type Params = Record<string, string>;
 
@@ -50,3 +50,16 @@ export const json = (data: unknown, status = 200): Response => Response.json(dat
 export const noContent = (): Response => new Response(null, { status: 204 });
 /** 409 with an ApiError body (HubErrorCode has no generic conflict code). */
 export const conflict = (detail: string): Response => Response.json({ error: "conflict", detail }, { status: 409 });
+
+/**
+ * A hub error as ApiError JSON with the bare detail ("Attach a Clicker so the AI can work on this phone.", not
+ * "needs_clicker: Attach…"): the website and the apps show `detail` to people. Null for anything that isn't a hub error
+ * (env.ts withJsonErrors still turns those into 500 internal).
+ */
+export function hubErrorResponse(e: unknown): Response | null {
+  const code = hubErrorCode(e);
+  if (!code) return null;
+  const message = e instanceof Error ? e.message : "";
+  const detail = message.startsWith(`${code}: `) ? message.slice(code.length + 2) : message === code ? undefined : message;
+  return Response.json({ error: code, ...(detail ? { detail } : {}) }, { status: HUB_ERROR_STATUS[code] });
+}

@@ -1,7 +1,8 @@
 import { RUNNER_HEARTBEAT_MS, RunnerToWorker, type StartAgentRun } from "@esp-auto/contracts";
 import startFixture from "@esp-auto/contracts/fixtures/StartAgentRun.agent.json" with { type: "json" };
+import byPhoneFixture from "@esp-auto/contracts/fixtures/StartAgentRun.by_phone.json" with { type: "json" };
 import { describe, expect, it } from "vitest";
-import { backoffDelay, RunnerClient, runnerSocketUrl, type Timers, type WsLike } from "../src/runnerClient.js";
+import { backoffDelay, phoneKeyOf, phoneLabelOf, RunnerClient, runnerSocketUrl, type Timers, type WsLike } from "../src/runnerClient.js";
 
 class FakeTimers implements Timers {
   now = 0;
@@ -196,7 +197,68 @@ describe("RunnerClient", () => {
     expect(started).toHaveLength(1);
   });
 
-  it("a second run on the same rig is rejected busy; another rig runs side by side", () => {
+  it("a start by phone is accepted and handed to the run with its phone and hub as sent", () => {
+    const { client, ws, started, logs } = setup();
+    client.start();
+    ws().open();
+    ws().deliver({ t: "start", run: byPhoneFixture });
+    expect(ws().messages.at(-1)).toEqual({ t: "accepted", runId: "run_03" });
+    expect(started[0]!.input).toEqual(byPhoneFixture);
+    expect(logs).toContain('run run_03 started on "iQOO" (hub rig_01, agent)');
+  });
+
+  it("one run per phone: a second task on the same phone is rejected busy, naming the phone", () => {
+    const { client, ws, started } = setup();
+    client.start();
+    ws().open();
+    ws().deliver({ t: "start", run: run({ runId: "run_a", rigId: "rig_1", phoneId: "ph_1", phoneName: "iQOO" }) });
+    ws().deliver({ t: "start", run: run({ runId: "run_b", rigId: "rig_1", phoneId: "ph_1", phoneName: "iQOO" }) });
+    expect(ws().messages.at(-1)).toEqual({ t: "rejected", runId: "run_b", error: "busy", detail: 'run run_a is already working on "iQOO"' });
+    expect(started.map((s) => s.input.runId)).toEqual(["run_a"]);
+  });
+
+  it("one run per hub: two phones sharing one Clicker can't run at once; phones on other Clickers can", () => {
+    const { client, ws, started } = setup();
+    client.start();
+    ws().open();
+    ws().deliver({ t: "start", run: run({ runId: "run_a", rigId: "rig_1", phoneId: "ph_1", phoneName: "iQOO" }) });
+    ws().deliver({ t: "start", run: run({ runId: "run_b", rigId: "rig_1", phoneId: "ph_2", phoneName: "iPhone" }) });
+    expect(ws().messages.at(-1)).toEqual({ t: "rejected", runId: "run_b", error: "busy",
+      detail: 'run run_a is using the Clicker on "iQOO"; a Clicker works on one phone at a time' });
+    ws().deliver({ t: "start", run: run({ runId: "run_c", rigId: "rig_2", phoneId: "ph_3", phoneName: "Pixel" }) });
+    expect(ws().messages.at(-1)).toEqual({ t: "accepted", runId: "run_c" });
+    expect(started.map((s) => s.input.runId)).toEqual(["run_a", "run_c"]);
+  });
+
+  it("the same phone is busy even when a start names another hub (its Clicker changed between runs)", () => {
+    const { client, ws } = setup();
+    client.start();
+    ws().open();
+    ws().deliver({ t: "start", run: run({ runId: "run_a", rigId: "rig_1", phoneId: "ph_1" }) });
+    ws().deliver({ t: "start", run: run({ runId: "run_b", rigId: "rig_2", phoneId: "ph_1" }) });
+    expect(ws().messages.at(-1)).toEqual({ t: "rejected", runId: "run_b", error: "busy", detail: "run run_a is already working on phone ph_1" });
+  });
+
+  it("a start from an older Worker (no phoneId) is keyed by its hub, and still clashes with a phone run on that hub", () => {
+    const { client, ws, logs } = setup();
+    client.start();
+    ws().open();
+    ws().deliver({ t: "start", run: run({ runId: "run_a", rigId: "rig_1" }) });
+    expect(logs).toContain("run run_a started on the phone on hub rig_1 (agent)");
+    ws().deliver({ t: "start", run: run({ runId: "run_b", rigId: "rig_1", phoneId: "ph_1", phoneName: "iQOO" }) });
+    expect(ws().messages.at(-1)).toMatchObject({ t: "rejected", runId: "run_b", error: "busy" });
+    expect(JSON.stringify(ws().messages.at(-1))).not.toMatch(/\brig\b|board/);
+  });
+
+  it("phoneKeyOf and phoneLabelOf fall back to the hub for an older Worker", () => {
+    expect(phoneKeyOf({ rigId: "rig_1", phoneId: "ph_1" })).toBe("ph_1");
+    expect(phoneKeyOf({ rigId: "rig_1" })).toBe("hub:rig_1");
+    expect(phoneLabelOf({ rigId: "rig_1", phoneId: "ph_1", phoneName: " iQOO " })).toBe('"iQOO"');
+    expect(phoneLabelOf({ rigId: "rig_1", phoneId: "ph_1", phoneName: "" })).toBe("phone ph_1");
+    expect(phoneLabelOf({ rigId: "rig_1" })).toBe("the phone on hub rig_1");
+  });
+
+  it("a second legacy run on the same hub is rejected busy; another hub runs side by side", () => {
     const { client, ws, started } = setup();
     client.start();
     ws().open();
@@ -209,7 +271,7 @@ describe("RunnerClient", () => {
     expect(client.activeRunIds).toEqual(["run_a", "run_c"]);
   });
 
-  it("the rig is free again once its run ends", async () => {
+  it("the phone and its hub are free again once its run ends", async () => {
     const { client, ws, started, activeCounts } = setup();
     client.start();
     ws().open();

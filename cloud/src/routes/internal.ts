@@ -1,7 +1,23 @@
-// Lane C. /internal/* (INTERNAL_TOKEN) except /internal/recipes.
-import { SetActivePhoneRequest,
-  ClipboardRequest, CommandInput, CreateApprovalRequest, type FrameOptions, HubError, type InternalFrameResponse, LaunchAppRequest,
-  type LaunchAppResponse, RunEvent, type SaveScreenshotResponse, TreeOptions,
+// Lane C. /internal/* (Bearer INTERNAL_TOKEN) except /internal/recipes.
+//
+// Used by the local agent runner (rigId = the Clicker hub a run holds; contracts/src/api.ts route table):
+//   POST /internal/rigs/:rigId/{commands,frame,tree,wait,screenshot,launch,clipboard,active-phone} · GET /internal/rigs/:rigId/status
+//   POST /internal/approvals · GET /internal/approvals/:id?waitMs= · POST /internal/runs/:runId/events
+//
+// Phones-first mirrors of the website routes, for automation and the live smoke test (cloud/scripts/smoke-live.mjs).
+// They behave exactly like their /api/* twins, only the auth differs:
+//   POST   /internal/phones {name?}                    → CreatePhoneResponse (201; pairing link #p=<phoneId>&t=<token>)
+//   GET    /internal/phones/:phoneId                   → PhoneSummary
+//   DELETE /internal/phones/:phoneId                   → 204 (409 busy during its run; its token stops working)
+//   POST   /internal/phones/:phoneId/attach {clickerId} → PhoneSummary (attach "pending" until Bluetooth connects)
+//   POST   /internal/phones/:phoneId/use-clicker       → PhoneSummary ("Use it here"; 409 conflict "Update the Clicker…")
+//   POST   /internal/phones/:phoneId/detach            → PhoneSummary
+//   POST   /internal/runs {phoneId, prompt}            → StartRunResponse (201; 409 needs_clicker without a serving Clicker)
+//   GET    /internal/clickers                          → ClickerListResponse
+import {
+  AttachClickerRequest, type ClickerListResponse, ClipboardRequest, CommandInput, CreateApprovalRequest, CreatePhoneRequest, type FrameOptions,
+  HubError, type InternalFrameResponse, LaunchAppRequest, type LaunchAppResponse, RunEvent, type SaveScreenshotResponse, SetActivePhoneRequest,
+  StartRunRequest, TreeOptions,
 } from "@esp-auto/contracts";
 import { requireInternal } from "../auth.js";
 import { getApproval, getRig, getRun, setRunStatus } from "../db.js";
@@ -9,7 +25,11 @@ import type { Env, Handler } from "../env.js";
 import { WaitOptions } from "../hub/DeviceHub.js";
 import { hubFor } from "../hub/client.js";
 import { encodeBase64, frameMeta } from "../hub/frames.js";
-import { body, json, match, noContent } from "./router.js";
+import {
+  attachPhone, clickerSummaries, createPhone, deletePhone, detachPhone, phoneSummary, Refused, useClickerFor,
+} from "../phones/service.js";
+import { startRunFor } from "./api.js";
+import { body, conflict, json, match, noContent, optionalBody, hubErrorResponse } from "./router.js";
 
 async function rigHub(env: Env, rigId: string) {
   if (!(await getRig(env.DB, rigId))) throw new HubError("not_found", `rig ${rigId}`);
@@ -34,10 +54,58 @@ const WaitBody = WaitOptions.extend({ runId });
 /** POST /internal/rigs/:rigId/screenshot: { runId? }. */
 const ScreenshotBody = CommandInput.pick({ runId: true });
 
+/** The phones-first mirrors listed at the top; null when the request is not one of them. */
+async function phoneMirrors(req: Request, env: Env, pathname: string): Promise<Response | null> {
+  const m = req.method;
+  if (pathname === "/internal/clickers" && m === "GET") {
+    const res: ClickerListResponse = { clickers: await clickerSummaries(env) };
+    return json(res);
+  }
+  if (pathname === "/internal/phones" && m === "POST") {
+    const { name } = await optionalBody(req, CreatePhoneRequest);
+    return json(await createPhone(env, new URL(req.url).origin, name), 201);
+  }
+  if (pathname === "/internal/runs" && m === "POST") {
+    const { phoneId, rigId, prompt } = await body(req, StartRunRequest);
+    return startRunFor(env, { phoneId, rigId }, prompt);
+  }
+  let p;
+  if ((p = match("/internal/phones/:phoneId", pathname))) {
+    if (m === "GET") return json(await phoneSummary(env, p.phoneId!));
+    if (m === "DELETE") {
+      await deletePhone(env, p.phoneId!);
+      return noContent();
+    }
+    return null;
+  }
+  if ((p = match("/internal/phones/:phoneId/:action", pathname)) && m === "POST") {
+    const phoneId = p.phoneId!;
+    if (p.action === "attach") await attachPhone(env, phoneId, (await body(req, AttachClickerRequest)).clickerId);
+    else if (p.action === "use-clicker") await useClickerFor(env, phoneId);
+    else if (p.action === "detach") await detachPhone(env, phoneId);
+    else return null;
+    return json(await phoneSummary(env, phoneId));
+  }
+  return null;
+}
+
 export const handleInternal: Handler = async (req, env) => {
   await requireInternal(req, env);
+  try {
+    return await route(req, env);
+  } catch (e) {
+    if (e instanceof Refused) return e.response();
+    const res = hubErrorResponse(e);
+    if (res) return res;
+    throw e;
+  }
+};
+
+async function route(req: Request, env: Env): Promise<Response> {
   const { pathname } = new URL(req.url);
   const m = req.method;
+  const mirrored = await phoneMirrors(req, env, pathname);
+  if (mirrored) return mirrored;
   let p;
   if ((p = match("/internal/rigs/:rigId/commands", pathname)) && m === "POST") {
     const input = await body(req, CommandInput);
@@ -76,7 +144,8 @@ export const handleInternal: Handler = async (req, env) => {
   }
   if ((p = match("/internal/rigs/:rigId/active-phone", pathname)) && m === "POST") {
     const { phoneId } = await body(req, SetActivePhoneRequest);
-    return json(await (await rigHub(env, p.rigId!)).setActivePhone(phoneId));
+    const res = await (await rigHub(env, p.rigId!)).useClicker(phoneId);
+    return res.ok ? json(res.status) : conflict(res.conflict);
   }
   if ((p = match("/internal/rigs/:rigId/status", pathname)) && m === "GET") {
     return json(await (await rigHub(env, p.rigId!)).status());
@@ -117,4 +186,4 @@ export const handleInternal: Handler = async (req, env) => {
     return noContent();
   }
   throw new HubError("not_found", `${m} ${pathname}`);
-};
+}

@@ -1,12 +1,13 @@
 // Lane R. /api/recipes*, /hooks/*, /internal/recipes.
 import {
-  HookRunRequest, HubError, RecipeDraft, type RecipeListResponse, type RecipeSummary, RunRecipeRequest, type SaveRecipeResponse, SaveRecipeRequest, ScheduleRequest,
+  HookRunRequest, HubError, hubErrorCode, RecipeDraft, type RecipeListResponse, type RecipeSummary, RunRecipeRequest, type SaveRecipeResponse, SaveRecipeRequest, ScheduleRequest,
   type StartRunResponse, type WebhookTokenResponse,
 } from "@esp-auto/contracts";
 import { bearer, newToken, requireAccess, requireInternal, safeEqual, sha256Hex } from "../auth.js";
-import { getRig, listRigs } from "../db.js";
+import { getClicker, getPhone, hubIdOf, listPhones, type PhoneRow } from "../db.js";
 import type { Env, Handler } from "../env.js";
-import { body, conflict, json, match } from "../routes/router.js";
+import { phoneOr404 } from "../phones/service.js";
+import { body, conflict, hubErrorResponse, json, match } from "../routes/router.js";
 import { nextCronTime } from "./cron.js";
 import { paramsProblem, RecipeConflict, startRecipeRun } from "./runs.js";
 import {
@@ -30,6 +31,15 @@ async function putVersion(req: Request, env: Env, id: string): Promise<Response>
   return json({ recipeId: id, version } satisfies SaveRecipeResponse);
 }
 
+/** The phone a schedule targets: phoneId, or (legacy rigId) the phone that Clicker serves now. */
+async function schedulePhone(env: Env, s: { phoneId?: string | undefined; rigId?: string | undefined }): Promise<PhoneRow> {
+  if (s.phoneId) return phoneOr404(env, s.phoneId);
+  const clicker = (await getClicker(env.DB, s.rigId ?? "")) ?? notFound(`rig ${s.rigId}`);
+  const phone = clicker.activePhoneId ? await getPhone(env.DB, clicker.activePhoneId) : null;
+  if (!phone) throw new HubError("needs_clicker", "This Clicker isn't serving a phone. Pick the phone the routine runs on.");
+  return phone;
+}
+
 async function putSchedule(req: Request, env: Env, id: string): Promise<Response> {
   const s = await body(req, ScheduleRequest);
   const row = (await getRecipeRow(env.DB, id)) ?? notFound(`recipe ${id}`);
@@ -43,14 +53,14 @@ async function putSchedule(req: Request, env: Env, id: string): Promise<Response
   } catch (e) {
     throw new HubError("bad_request", e instanceof Error ? e.message : "invalid cron");
   }
-  const rig = (await getRig(env.DB, s.rigId)) ?? notFound(`rig ${s.rigId}`);
-  if (rig.platform !== row.platform) throw new HubError("bad_request", `recipe is for ${row.platform}, rig ${rig.id} is ${rig.platform}`);
+  const phone = await schedulePhone(env, s);
+  if (phone.platform !== row.platform) throw new HubError("bad_request", `this routine is for ${row.platform}, ${phone.name} is ${phone.platform}`);
   if (row.active_version !== null) {
     const active = await getRecipe(env.DB, id, row.active_version);
     const problem = active && paramsProblem(active, s.params);
     if (problem) throw new HubError("bad_request", problem);
   }
-  await upsertSchedule(env.DB, id, { cron: s.cron.trim(), rigId: s.rigId, params: s.params }, next);
+  await upsertSchedule(env.DB, id, { cron: s.cron.trim(), rigId: hubIdOf(phone), phoneId: phone.id, params: s.params }, next);
   return json(await summaryOr404(env, id));
 }
 
@@ -69,8 +79,8 @@ async function api(req: Request, env: Env, pathname: string): Promise<Response> 
     if (!Number.isInteger(v) || !(await promoteVersion(env.DB, p.id!, v))) notFound(`recipe ${p.id} v${p.v}`);
     return json(await summaryOr404(env, p.id!));
   } else if ((p = match("/api/recipes/:id/run", pathname)) && m === "POST") {
-    const { rigId, params } = await body(req, RunRecipeRequest);
-    const res: StartRunResponse = await startRecipeRun(env, { rigId, recipeId: p.id!, params, trigger: "manual" });
+    const { phoneId, rigId, params } = await body(req, RunRecipeRequest);
+    const res: StartRunResponse = await startRecipeRun(env, { phoneId, rigId, recipeId: p.id!, params, trigger: "manual" });
     return json(res, 202);
   } else if ((p = match("/api/recipes/:id/schedule", pathname)) && m === "PUT") {
     return putSchedule(req, env, p.id!);
@@ -92,14 +102,20 @@ async function hook(req: Request, env: Env, pathname: string): Promise<Response>
   if (!token || !row?.webhook_token_hash || !(await safeEqual(await sha256Hex(token), row.webhook_token_hash))) {
     throw new HubError("unauthorized", "bad webhook token");
   }
-  const { rigId: given, params } = await body(req, HookRunRequest);
-  let rigId = given ?? (await getSchedule(env.DB, row.id))?.rigId;
-  if (!rigId) {
-    const candidates = (await listRigs(env.DB)).filter((r) => r.platform === row.platform);
-    if (candidates.length !== 1) throw new HubError("bad_request", "rigId is required (no schedule and not exactly one matching rig)");
-    rigId = candidates[0]!.id;
+  const { phoneId: given, rigId, params } = await body(req, HookRunRequest);
+  // The phone: given (phoneId, or legacy rigId → that Clicker's served phone), else the schedule's phone, else the
+  // routine's default phone, else the only phone of the routine's kind.
+  let phoneId = given;
+  if (!phoneId && !rigId) {
+    phoneId = (await getSchedule(env.DB, row.id))?.phoneId ?? undefined;
+    if (!phoneId && row.phone_id && (await getPhone(env.DB, row.phone_id))) phoneId = row.phone_id;
+    if (!phoneId) {
+      const candidates = (await listPhones(env.DB)).filter((p) => p.platform === row.platform);
+      if (candidates.length !== 1) throw new HubError("bad_request", "phoneId is required (no schedule, no default phone, and not exactly one phone of this kind)");
+      phoneId = candidates[0]!.id;
+    }
   }
-  const res: StartRunResponse = await startRecipeRun(env, { rigId, recipeId: row.id, params, trigger: "webhook" });
+  const res: StartRunResponse = await startRecipeRun(env, { phoneId, rigId, recipeId: row.id, params, trigger: "webhook" });
   return json(res, 202);
 }
 
@@ -122,6 +138,8 @@ export const handleRecipes: Handler = async (req, env) => {
     return await api(req, env, pathname);
   } catch (e) {
     if (e instanceof RecipeConflict) return conflict(e.message);
+    // needs_clicker and friends carry a sentence for people; keep it free of the "<code>: " prefix.
+    if (hubErrorCode(e) === "needs_clicker") return hubErrorResponse(e)!;
     throw e;
   }
 };

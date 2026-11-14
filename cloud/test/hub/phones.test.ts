@@ -3,7 +3,7 @@ import { env, exports } from "cloudflare:workers";
 import type { D1Migration } from "cloudflare:test";
 import { AddPhoneResponse, ApiError, CmdEnvelope, hubErrorCode, RigStatus } from "@esp-auto/contracts";
 import { describe, expect, it } from "vitest";
-import { phoneIdForToken, sha256Hex, newToken } from "../../src/auth.js";
+import { phoneForToken, sha256Hex, newToken } from "../../src/auth.js";
 import { hubFor } from "../../src/hub/client.js";
 import { api, BASE, createRig } from "../routes/helpers.js";
 import { autoAck, bridgeHello, openBridge, openPhone, openSocket, openUi, sleep, type TestSocket } from "./sockets.js";
@@ -54,8 +54,8 @@ async function rigWithTwoPhones() {
   return { rig, second, hub, iphone, iqoo, firstId: `ph_${rig.rigId}` };
 }
 
-describe("migration 0003 backfill", () => {
-  it("an older rig's phone keeps its token: it becomes the rig's first, active phone", async () => {
+describe("migrations 0003 + 0004 backfill", () => {
+  it("an older rig's phone keeps its token: it becomes the rig's first, active, attached phone", async () => {
     const rigId = `legacy_${Date.now()}`;
     const phoneToken = newToken();
     // A rig as it was stored before 0003 (no rig_phones row, no active phone).
@@ -66,20 +66,26 @@ describe("migration 0003 backfill", () => {
     expect(backfill).toHaveLength(2);
     for (const q of backfill) await env.DB.prepare(q).run();
     for (const q of backfill) await env.DB.prepare(q).run(); // idempotent
+    // 0004 copies rig_phones into phones (the table the new code reads).
+    const m4 = (env as unknown as { TEST_MIGRATIONS: D1Migration[] }).TEST_MIGRATIONS.find((m) => m.name.startsWith("0004"))!;
+    const backfill4 = m4.queries.filter((q) => /^\s*(--[^\n]*\n\s*)*(INSERT|UPDATE)/i.test(q));
+    expect(backfill4).toHaveLength(3);
+    for (const q of [...backfill4, ...backfill4]) await env.DB.prepare(q).run(); // idempotent
 
     const phones = await env.DB.prepare("SELECT id, name, platform, created_at FROM rig_phones WHERE rig_id = ?").bind(rigId).all();
     expect(phones.results).toEqual([{ id: `ph_${rigId}`, name: "iQOO", platform: "android", created_at: 1700000000000 }]);
     const rig = await env.DB.prepare("SELECT active_phone_id FROM rigs WHERE id = ?").bind(rigId).first<{ active_phone_id: string }>();
     expect(rig!.active_phone_id).toBe(`ph_${rigId}`);
 
-    expect(await phoneIdForToken(env, rigId, phoneToken)).toBe(`ph_${rigId}`);
-    expect(await phoneIdForToken(env, rigId, newToken())).toBeNull();
+    expect((await phoneForToken(env, phoneToken))?.id ?? null).toBe(`ph_${rigId}`);
+    expect((await phoneForToken(env, newToken()))?.id ?? null).toBeNull();
     const phone = await openPhone(rigId, phoneToken, "android");
     const hub = hubFor(env, rigId);
     await waitFor(async () => (await hub.status()).phone.online);
     const status = await hub.status();
     expect(status.phone.platform).toBe("android");
-    expect(status.phones).toEqual([{ id: `ph_${rigId}`, name: "iQOO", platform: "android", online: true, active: true, lastSeen: expect.any(Number) }]);
+    expect(status.phones).toEqual([{ id: `ph_${rigId}`, name: "iQOO", platform: "android", online: true, active: true, lastSeen: expect.any(Number),
+      setup: expect.any(Object), attach: "attached", clickerConnected: false }]);
     phone.ws.close();
   });
 });
@@ -90,19 +96,20 @@ describe("several phones on one rig", () => {
     const row = await env.DB.prepare("SELECT active_phone_id FROM rigs WHERE id = ?").bind(rig.rigId).first<{ active_phone_id: string }>();
     expect(row!.active_phone_id).toBe(`ph_${rig.rigId}`);
     const status = await hubFor(env, rig.rigId).status();
-    expect(status.phones).toEqual([{ id: `ph_${rig.rigId}`, name: "Kitchen", platform: "ios", online: false, active: true, lastSeen: null }]);
+    expect(status.phones).toEqual([{ id: `ph_${rig.rigId}`, name: "Kitchen", platform: "ios", online: false, active: true, lastSeen: null,
+      setup: {}, attach: "attached", clickerConnected: false }]);
   });
 
   it("RigStatus.phones lists every phone with online / active / lastSeen; phone describes the active one", async () => {
     const { rig, second, hub, iqoo, firstId } = await rigWithTwoPhones();
     const status = RigStatus.parse(await hub.status());
-    expect(status.phones).toEqual([
-      { id: firstId, name: "board", platform: "ios", online: true, active: true, lastSeen: expect.any(Number) },
-      { id: second.phoneId, name: "iQOO", platform: "android", online: true, active: false, lastSeen: expect.any(Number) },
+    expect(status.phones).toMatchObject([
+      { id: firstId, name: "board", platform: "ios", online: true, active: true, lastSeen: expect.any(Number), attach: "attached" },
+      { id: second.phoneId, name: "iQOO", platform: "android", online: true, active: false, lastSeen: expect.any(Number), attach: "pending" },
     ]);
     expect(status.phone).toMatchObject({ online: true, platform: "ios" });
     // The second phone's hello corrected its own row, not the rig's platform (it isn't active).
-    expect((await env.DB.prepare("SELECT platform FROM rig_phones WHERE id = ?").bind(second.phoneId).first())!.platform).toBe("android");
+    expect((await env.DB.prepare("SELECT platform FROM phones WHERE id = ?").bind(second.phoneId).first())!.platform).toBe("android");
     expect((await env.DB.prepare("SELECT platform FROM rigs WHERE id = ?").bind(rig.rigId).first())!.platform).toBe("ios");
 
     iqoo.ws.close(1000, "bye");
@@ -201,7 +208,7 @@ describe("POST /api/rigs/:rigId/active-phone", () => {
     const res = await switchTo(rig.rigId, second.phoneId);
     expect(res.status).toBe(409);
     expect(ApiError.parse(await res.json()).error).toBe("busy");
-    expect(hubErrorCode(await rejection(hub.setActivePhone(second.phoneId)))).toBe("busy");
+    expect(hubErrorCode(await rejection(hub.useClicker(second.phoneId)))).toBe("busy");
     await sleep(50);
     expect(bridge.all(isSetMode)).toHaveLength(0);
     expect((await hub.status()).phones!.find((p) => p.active)!.id).toBe(firstId);
@@ -288,7 +295,7 @@ describe("bridge hello with the wrong mode", () => {
     await waitFor(async () => (await hub.status()).bridge.mode === "touch");
     await openPhone(rig.rigId, rig.phoneToken, "ios");
     expect(CmdEnvelope.parse(await bridge.next(isSetMode)).cmd).toEqual({ op: "set_mode", mode: "abs_mouse" });
-    expect((await env.DB.prepare("SELECT platform FROM rig_phones WHERE id = ?").bind(`ph_${rig.rigId}`).first())!.platform).toBe("ios");
+    expect((await env.DB.prepare("SELECT platform FROM phones WHERE id = ?").bind(`ph_${rig.rigId}`).first())!.platform).toBe("ios");
   });
 });
 
@@ -308,7 +315,7 @@ describe("POST /api/rigs/:rigId/phones", () => {
     expect([q.get("r"), q.get("t")]).toEqual([rig.rigId, added.phoneToken]);
 
     // The token from the link authenticates, as this phone.
-    expect(await phoneIdForToken(env, rig.rigId, frag.get("t")!)).toBe(added.phoneId);
+    expect((await phoneForToken(env, frag.get("t")!))?.id ?? null).toBe(added.phoneId);
     const phone = await openPhone(rig.rigId, frag.get("t")!, "android");
     const hub = hubFor(env, rig.rigId);
     await waitFor(async () => !!(await hub.status()).phones?.find((p) => p.id === added.phoneId)?.online);
@@ -327,7 +334,7 @@ describe("POST /api/rigs/:rigId/phones", () => {
     expect((await addPhone(rig.rigId)).phoneId).toBeTruthy(); // 2 phones → "Phone 2"
     const third = await addPhone(rig.rigId); // "Phone 3" is taken by the first phone → "Phone 4"
     const named = await addPhone(rig.rigId, "Work iPhone");
-    const names = (await env.DB.prepare("SELECT id, name FROM rig_phones WHERE rig_id = ? ORDER BY created_at, id").bind(rig.rigId)
+    const names = (await env.DB.prepare("SELECT id, name FROM phones WHERE clicker_id = ? ORDER BY created_at, id").bind(rig.rigId)
       .all<{ id: string; name: string }>()).results;
     expect(names.map((n) => n.name)).toEqual(["Phone 3", "Phone 2", "Phone 4", "Work iPhone"]);
     expect(names.find((n) => n.id === third.phoneId)!.name).toBe("Phone 4");

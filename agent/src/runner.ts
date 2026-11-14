@@ -2,10 +2,11 @@
 import { userInfo } from "node:os";
 import { fileURLToPath } from "node:url";
 import { type ApiKeySource, type Options, query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { HubClient, PointerMode, RigStatus, RunEvent, StartAgentRun } from "@esp-auto/contracts";
+import { type HubClient, MODE_FOR_PLATFORM, type PointerMode, type RigStatus, type RunEvent, type StartAgentRun } from "@esp-auto/contracts";
 import type { InternalApi } from "./internalApi.js";
 import { makeApprovalHook, makeRequestApprovalTool } from "./hooks/approval.js";
 import { buildSystemPrompt } from "./prompt.js";
+import { phoneLabelOf } from "./runnerClient.js";
 import { createPhoneServer } from "./tools/phoneServer.js";
 import { RunState } from "./tools/state.js";
 import { RUNNER_VERSION } from "./version.js";
@@ -36,7 +37,8 @@ export const RUN_LIMIT_MS = 30 * 60_000;
  * (`ctl.abort(new RunStop("shutdown"))`) to end it as failed with a clear summary instead of cancelled.
  */
 export class RunStop extends Error {
-  constructor(readonly kind: "shutdown" | "stalled" | "deadline" | "api_key", readonly detail?: string) {
+  /** `clicker`: the phone lost its Clicker mid-run (needs_clicker, or it stayed offline); `detail` is the summary. */
+  constructor(readonly kind: "shutdown" | "stalled" | "deadline" | "api_key" | "clicker", readonly detail?: string) {
     super(kind);
   }
 }
@@ -44,6 +46,7 @@ export class RunStop extends Error {
 function stopSummary(stop: RunStop, idleMs: number, limitMs: number): string {
   if (stop.kind === "shutdown") return "The local runner was stopped (Mac shutting down, the runner restarting or updating) while the run was going; it did not finish.";
   if (stop.kind === "api_key") return stop.detail ?? apiKeySummary("unknown");
+  if (stop.kind === "clicker") return stop.detail ?? "The Clicker can't reach this phone any more, so the run was stopped.";
   if (stop.kind === "stalled") return `The run made no progress for ${Math.round(idleMs / 60_000)} min (the model or a tool stopped responding), so it was stopped.`;
   return `The run hit its ${Math.round(limitMs / 60_000)} min limit and was stopped.`;
 }
@@ -58,7 +61,10 @@ export interface RunDeps {
   queryImpl?: QueryFn;
   /** Worker /internal/* calls beyond the hub (recipes, approvals). Missing in unit tests. */
   api?: Pick<InternalApi, "saveRecipe" | "createApproval" | "waitApproval">;
-  /** Rig status at start; fills the pointer mode and fixes the view space from the phone's screen size. */
+  /**
+   * Hub status at start; fills the pointer mode and fixes the view space from the phone's screen size. Ignored when it
+   * describes another phone (see statusForPhone).
+   */
   status?: RigStatus;
   state?: RunState;
   /** Where the runner's traffic leaves; looked up only when the API blocks the network. */
@@ -125,9 +131,21 @@ export function apiKeySummary(source: string): string {
     "(and any apiKeyHelper or Console /login key) on the runner's Mac, run `claude auth login` with your Claude subscription, and restart the runner.";
 }
 
-/** The bridge's current mode, else the platform default (Android digitizer, iOS absolute mouse pending S1). */
+/** The Clicker's current mode, else the platform default (Android digitizer, iOS absolute mouse). */
 export function pointerModeFor(input: StartAgentRun, status?: RigStatus): PointerMode {
-  return status?.bridge.mode ?? (input.platform === "android" ? "touch" : "abs_mouse");
+  return status?.bridge.mode ?? MODE_FOR_PLATFORM[input.platform];
+}
+
+/**
+ * The hub status as it applies to the run's phone. `status.phone` (screen size) and `status.bridge.mode` describe the
+ * phone the Clicker serves now; when the hub lists another phone as active, they are not this phone's, so the status is
+ * dropped (the view is then fixed by the first look, the pointer mode by the platform). A start from an older Worker (no
+ * phoneId) or an older hub (no phones list) keeps it.
+ */
+export function statusForPhone(input: StartAgentRun, status: RigStatus | undefined): RigStatus | undefined {
+  if (!status || !input.phoneId || !status.phones) return status;
+  const active = status.phones.find((p) => p.active);
+  return active && active.id !== input.phoneId ? undefined : status;
 }
 
 export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ outcome: Outcome; summary: string; costUsd?: number }> {
@@ -157,19 +175,25 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
   let outcome: Outcome = "failed";
   let summary = "the agent ended without a result";
   let costUsd: number | undefined;
-  /** A stopped run: the user's cancel, or a RunStop (runner shutdown, watchdog, API key guard). */
+  /** A stopped run: the user's cancel, or a RunStop (runner shutdown, watchdog, API key guard, Clicker lost). */
   const stopped = (): [Outcome, string] | null => {
     if (!abortController.signal.aborted) return null;
     const r: unknown = abortController.signal.reason;
     return r instanceof RunStop ? ["failed", stopSummary(r, idleMs, limitMs)] : ["cancelled", "cancelled by the user"];
   };
+  const status = statusForPhone(input, deps.status);
+  if (deps.status && !status) console.warn(`run ${input.runId}: the Clicker serves another phone, not ${phoneLabelOf(input)}; its status is ignored`);
   try {
     await emit({ type: "status", status: "running" });
     const approvals = approvalsEnabled();
     const phone = createPhoneServer({
-      input, hub: deps.hub, state, pointerMode: pointerModeFor(input, deps.status), signal: abortController.signal,
-      ...(deps.status?.phone.screen ? { screen: deps.status.phone.screen } : {}),
+      input, hub: deps.hub, state, pointerMode: pointerModeFor(input, status), signal: abortController.signal,
+      ...(status?.phone.screen ? { screen: status.phone.screen } : {}),
       notify: (text) => emit({ type: "agent_text", text }),
+      endRun: (text) => {
+        console.warn("run", input.runId, "on", phoneLabelOf(input), "ends:", text);
+        if (!abortController.signal.aborted) abortController.abort(new RunStop("clicker", text));
+      },
       api: { saveRecipe: deps.api ? (r) => deps.api!.saveRecipe(r) : notConfigured },
       extraTools: approvals
         ? [makeRequestApprovalTool({
@@ -180,7 +204,7 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
     });
     const options: Options = {
       model: agentModel(),
-      systemPrompt: buildSystemPrompt(input, deps.status, { approvals }),
+      systemPrompt: buildSystemPrompt(input, status, { approvals }),
       tools: [],
       mcpServers: { phone },
       allowedTools: ["mcp__phone__*"],
@@ -219,7 +243,7 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
       }
     }
     if (state.finish) ({ outcome, summary } = state.finish);
-    // The phone or bridge never came back and the model ended without finish: say so instead of its last words.
+    // The phone or Clicker never came back and the model ended without finish: say so instead of its last words.
     else if (state.offline) [outcome, summary] = ["failed", state.offline.summary];
     const s = stopped();
     if (s) [outcome, summary] = s;

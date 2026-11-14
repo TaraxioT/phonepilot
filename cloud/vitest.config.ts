@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
@@ -12,7 +13,11 @@ export default defineConfig({
           ACCESS_TEAM_DOMAIN: "esp-auto-test.cloudflareaccess.com",
           ACCESS_AUD: "test-access-aud",
           TEST_MIGRATIONS: await readD1Migrations("./migrations"),
+          // The phone reset script, run as-is by test/phones/reset.test.ts.
+          CLEAR_PHONES_SQL: await readFile("./scripts/clear-phones.sql", "utf8"),
         },
+        // A second, empty D1 for test/migrations.test.ts: it applies the migrations one by one with old data in between.
+        d1Databases: { MIGRATION_DB: "migration-test-db" },
       },
     })),
   ],

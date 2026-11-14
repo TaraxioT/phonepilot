@@ -91,7 +91,7 @@ export interface WaitTextResult { hit: boolean; tree: TreeSnapshot }
 // the new tables. Phone-scoped routes resolve the phone → its hub on every request.
 //  GET  /api/phones → PhoneListResponse · POST /api/phones {name?} → CreatePhoneResponse (pairing link; token shown once)
 //  GET  /api/phones/:phoneId → PhoneSummary · PATCH /api/phones/:phoneId {name} → PhoneSummary
-//  DELETE /api/phones/:phoneId → 204 (409 busy while a run uses it; its Clicker stays, "not attached" if it was the last)
+//  DELETE /api/phones/:phoneId → 204 (409 busy while a run uses it; its Clicker stays, serving no phone if it served this one)
 //  WS   /api/phones/:phoneId/ws (Access) → its hub's UI socket (UiMessage). Closed with HUB_CLOSE.moved when the phone
 //       changes hub: reconnect to the same URL.
 //  POST /api/phones/:phoneId/attach AttachClickerRequest → PhoneSummary (attach "pending" until Bluetooth connects)

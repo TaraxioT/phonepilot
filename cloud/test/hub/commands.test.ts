@@ -16,7 +16,7 @@ async function rigWithBridge() {
   const rig = await createRig();
   const bridge = await openBridge(rig.rigId, rig.bridgeToken);
   const hub = hubFor(env, rig.rigId);
-  await waitFor(async () => (await hub.status()).bridge.fw === "1.2.3");
+  await waitFor(async () => (await hub.status()).bridge.fw === "0.2.0");
   return { rig, bridge, hub };
 }
 
@@ -177,7 +177,7 @@ describe("DeviceHub commands", () => {
     const { rig, bridge, hub } = await rigWithBridge();
     const s = RigStatus.parse(await hub.status());
     expect(s).toMatchObject({ rigId: rig.rigId, paused: false, activeRunId: null,
-      bridge: { online: true, fw: "1.2.3", mode: "abs_mouse", bleConnected: true }, phone: { online: false } });
+      bridge: { online: true, fw: "0.2.0", mode: "abs_mouse", bleConnected: true }, phone: { online: false } });
     expect(s.bridge.lastSeen).toBeGreaterThanOrEqual(before);
     bridge.send({ t: "evt", kind: "ble_disconnected" });
     await waitFor(async () => !(await hub.status()).bridge.bleConnected);

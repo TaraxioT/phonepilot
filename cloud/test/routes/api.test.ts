@@ -34,7 +34,8 @@ describe("public API: runs", () => {
     expect(res.status).toBe(201);
     const { runId } = StartRunResponse.parse(await res.json());
     expect(startAgentRun).toHaveBeenCalledOnce();
-    expect(startAgentRun.mock.calls[0]![1]).toEqual({ runId, rigId: rig.rigId, kind: "agent", prompt: "Text Mom hello", platform: "android" });
+    expect(startAgentRun.mock.calls[0]![1]).toEqual({ runId, rigId: rig.rigId, phoneId: `ph_${rig.rigId}`, phoneName: "test rig", kind: "agent",
+      prompt: "Text Mom hello", platform: "android" });
     expect((await hubFor(env, rig.rigId).status()).activeRunId).toBe(runId);
     const detail = RunDetail.parse(await (await api(`/api/runs/${runId}`)).json());
     expect(detail.run).toMatchObject({ id: runId, rigId: rig.rigId, kind: "agent", status: "queued", prompt: "Text Mom hello", endedAt: null });
@@ -184,7 +185,7 @@ describe("public API: rig control", () => {
     await openBridge(rig.rigId, rig.bridgeToken);
     await sleep(50);
     const list = RigListResponse.parse(await (await api("/api/rigs")).json());
-    expect(list.rigs.find((r) => r.id === rig.rigId)!.status.bridge).toMatchObject({ online: true, fw: "1.2.3" });
+    expect(list.rigs.find((r) => r.id === rig.rigId)!.status.bridge).toMatchObject({ online: true, fw: "0.2.0" });
   });
 });
 

@@ -22,17 +22,27 @@ async function expectError(res: Response, status: number, code: string): Promise
 }
 
 describe("/app auth", () => {
-  it("rejects a missing, wrong or swapped token and an unknown rig with 401 JSON", async () => {
+  it("rejects a missing, wrong or swapped token with 401 JSON", async () => {
     const rig = await createRig();
     await expectError(await app("/app/status", rig.rigId, null), 401, "unauthorized");
-    await expectError(await app("/app/status", null, rig.phoneToken), 401, "unauthorized");
     await expectError(await app("/app/status", rig.rigId, "nope"), 401, "unauthorized");
     // The bridge token is not a phone credential.
     await expectError(await app("/app/status", rig.rigId, rig.bridgeToken), 401, "unauthorized");
-    await expectError(await app("/app/status", "no-such-rig", rig.phoneToken), 401, "unauthorized");
-    // Another rig's phone token doesn't open this rig.
+  });
+
+  it("the token alone identifies the phone: X-Rig-Id is ignored (missing, unknown, or another Clicker's)", async () => {
+    const rig = await createRig();
     const other = await createRig();
-    await expectError(await app("/app/status", rig.rigId, other.phoneToken), 401, "unauthorized");
+    for (const header of [null, "no-such-rig", other.rigId]) {
+      const res = await app("/app/status", header, rig.phoneToken);
+      expect(res.status).toBe(200);
+      const status = RigStatus.parse(await res.json());
+      expect(status.rigId).toBe(rig.rigId);
+      expect(status.you).toBe(`ph_${rig.rigId}`);
+    }
+    // Another phone's token opens that phone's hub, whatever X-Rig-Id says.
+    const res = await app("/app/status", rig.rigId, other.phoneToken);
+    expect(RigStatus.parse(await res.json()).rigId).toBe(other.rigId);
   });
 
   it("does not accept a Cloudflare Access session instead of the phone token", async () => {
@@ -63,7 +73,7 @@ describe("GET /app/status", () => {
     await bridge.next(() => false, 50).catch(() => undefined);
     const online = RigStatus.parse(await (await app("/app/status", rig.rigId, rig.phoneToken)).json());
     expect(online.bridge.online).toBe(true);
-    expect(online.bridge.fw).toBe("1.2.3");
+    expect(online.bridge.fw).toBe("0.2.0");
     bridge.ws.close();
   });
 });

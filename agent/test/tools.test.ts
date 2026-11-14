@@ -228,7 +228,7 @@ describe("reconnecting after phone_offline / bridge_offline", () => {
     expect(state.offline!.summary).toContain("did not reconnect within 44 s");
   });
 
-  it("an action that fails with bridge_offline is sent again once the bridge is back", async () => {
+  it("an action that fails with bridge_offline is sent again once the Clicker is back", async () => {
     const { call, hub, slept, notes } = setup([{ w: 512, h: 1024 }]);
     await call("screen");
     let n = 0;
@@ -237,8 +237,62 @@ describe("reconnecting after phone_offline / bridge_offline", () => {
     expect(r.isError).toBeFalsy();
     expect(hub.commands.filter((c) => c.op === "tap")).toHaveLength(2);
     expect(slept).toContain(2000);
-    expect(notes).toEqual(["The bridge is reconnecting (bridge_offline); trying again in 2 s."]);
-    expect(text(r)).toContain("The bridge was reconnecting (bridge_offline) and came back after 2 s.");
+    expect(notes).toEqual(["The Clicker is reconnecting (bridge_offline); trying again in 2 s."]);
+    expect(text(r)).toContain("The Clicker was reconnecting (bridge_offline) and came back after 2 s.");
+  });
+
+  it("a Clicker that stays offline ends the run with a plain-English summary", async () => {
+    const ended: string[] = [];
+    const { call, hub, slept, state } = setup([{ w: 512, h: 1024 }], agentRun, undefined, { endRun: (t) => void ended.push(t) });
+    await call("screen");
+    hub.onCommand = () => offline("bridge_offline");
+    const r = await call("tap", { x: 100, y: 200 });
+    expect(r.isError).toBe(true);
+    expect(slept).toEqual(BACKOFF);
+    const plain = "The Clicker is offline (it did not come back within 44 s). Check that it is plugged in and on Wi-Fi, then try again.";
+    expect(ended).toEqual([plain]);
+    expect(state.offline).toEqual({ code: "bridge_offline", summary: plain });
+    expect(text(r)).toContain(plain);
+    expect(text(r)).toContain("Do not retry.");
+  });
+
+  it("needs_clicker on an action is not retried: the run ends with the attach message", async () => {
+    const ended: string[] = [];
+    const { call, hub, slept, notes, state } = setup([{ w: 512, h: 1024 }], agentRun, undefined, { endRun: (t) => void ended.push(t) });
+    await call("screen");
+    hub.onCommand = () => new HubError("needs_clicker", "the Clicker serves iPhone now");
+    const r = await call("tap", { x: 100, y: 200 });
+    expect(r.isError).toBe(true);
+    expect(hub.commands.filter((c) => c.op === "tap")).toHaveLength(1);
+    expect(slept).toEqual([]);
+    expect(notes).toEqual([]);
+    const plain = "The Clicker isn't attached to this phone any more. Attach it and try again.";
+    expect(ended).toEqual([plain]);
+    expect(state.offline).toEqual({ code: "needs_clicker", summary: plain });
+    expect(text(r)).toMatch(/^needs_clicker: The Clicker isn't attached/);
+    expect(text(r)).toContain("the Clicker serves iPhone now");
+  });
+
+  it("needs_clicker while looking (screen, after-action look) ends the run too, without retries", async () => {
+    const ended: string[] = [];
+    const look = setup([new HubError("needs_clicker")], agentRun, undefined, { endRun: (t) => void ended.push(t) });
+    expect((await look.call("screen")).isError).toBe(true);
+    expect(look.slept).toEqual([]);
+    expect(look.hub.calls.filter((c) => c.kind === "frame")).toHaveLength(1);
+    const after = setup([{ w: 512, h: 1024 }, new HubError("needs_clicker", "detached")], agentRun, undefined, { endRun: (t) => void ended.push(t) });
+    await after.call("screen");
+    const r = await after.call("tap", { x: 100, y: 200 });
+    expect(r.isError).toBe(true);
+    expect(after.hub.commands.filter((c) => c.op === "tap")).toHaveLength(1);
+    expect(after.state.offline?.code).toBe("needs_clicker");
+    expect(ended).toEqual(Array(2).fill("The Clicker isn't attached to this phone any more. Attach it and try again."));
+  });
+
+  it("phone_offline after the retries does not end the run by itself (the model finishes)", async () => {
+    const ended: string[] = [];
+    const { call } = setup([offline("phone_offline")], agentRun, undefined, { endRun: (t) => void ended.push(t) });
+    expect((await call("screen")).isError).toBe(true);
+    expect(ended).toEqual([]);
   });
 
   it("a lost after-action screenshot is retried without repeating the action", async () => {
@@ -564,13 +618,26 @@ describe("steps", () => {
     }
   });
 
-  it("an offline phone that never comes back ends the steps with the give-up message", async () => {
+  it("an offline Clicker that never comes back ends the steps with the give-up message", async () => {
     const { call, hub, state } = setup([{ w: 512, h: 1024 }]);
     await call("screen");
     hub.onCommand = () => new HubError("bridge_offline", "gone");
     const r = await call("steps", { steps: [{ op: "key", key: "TAB" }, { op: "key", key: "TAB" }] });
     expect(r.isError).toBe(true);
-    expect(text(r)).toMatch(/^Steps: 1 failed · 2 not run\nbridge_offline: the bridge did not reconnect/);
+    expect(text(r)).toMatch(/^Steps: 1 failed · 2 not run\nbridge_offline: the Clicker did not reconnect/);
+    expect(text(r)).toContain("The Clicker is offline");
     expect(state.offline?.code).toBe("bridge_offline");
+  });
+
+  it("needs_clicker stops the steps at once: later steps are not sent", async () => {
+    const { call, hub, slept, state } = setup([{ w: 512, h: 1024 }]);
+    await call("screen");
+    hub.onCommand = () => new HubError("needs_clicker");
+    const r = await call("steps", { steps: [{ op: "key", key: "TAB" }, { op: "key", key: "TAB" }] });
+    expect(r.isError).toBe(true);
+    expect(text(r)).toMatch(/^Steps: 1 failed · 2 not run\nneeds_clicker: /);
+    expect(hub.commands).toHaveLength(1);
+    expect(slept).toEqual([]);
+    expect(state.offline?.code).toBe("needs_clicker");
   });
 });

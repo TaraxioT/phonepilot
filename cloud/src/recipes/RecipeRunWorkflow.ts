@@ -10,7 +10,11 @@ import { workflowDeps } from "./runs.js";
 
 export interface RecipeRunParams {
   runId: string;
+  /** The Clicker hub the run holds (resolved from the phone when the run started). */
   rigId: string;
+  /** The phone the routine runs on, and its name then (absent on runs started before phones-first). */
+  phoneId?: string;
+  phoneName?: string;
   recipeId: string;
   version: number;
   params: Record<string, string>;

@@ -1,6 +1,7 @@
-// Lane C. Cloudflare Access (public /api/*), INTERNAL_TOKEN (/internal/*) and rig tokens (/ws/*).
+// Lane C. Cloudflare Access (public /api/*), INTERNAL_TOKEN (/internal/*), bridge tokens (/ws/bridge) and phone tokens
+// (/app/*, /ws/phone).
 import { HubError } from "@esp-auto/contracts";
-import { rigPhoneTokenHashes } from "./db.js";
+import { getPhoneByTokenHash, hubIdOf, type PhoneRow } from "./db.js";
 import type { Env } from "./env.js";
 
 type Jwk = JsonWebKey & { kid?: string };
@@ -105,23 +106,30 @@ export function newToken(): string {
   return btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-/** True when `token` is the rig's bridge token, or (role phone) the token of one of the rig's phones. */
+/** True when `token` is the Clicker's bridge token (role bridge), or (role phone) the token of a phone whose hub is `rigId`. */
 export async function verifyRigToken(env: Env, rigId: string, role: "bridge" | "phone", token: string): Promise<boolean> {
-  if (role === "phone") return (await phoneIdForToken(env, rigId, token)) !== null;
+  if (role === "phone") {
+    const phone = await phoneForToken(env, token);
+    return phone !== null && hubIdOf(phone) === rigId;
+  }
   const row = await env.DB.prepare("SELECT bridge_token_hash AS h FROM rigs WHERE id = ?").bind(rigId).first<{ h: string }>();
   if (!row) return false;
   return safeEqual(await sha256Hex(token), row.h);
 }
 
 /**
- * The rig phone (rig_phones) whose token this is, or null. Every phone of the rig is compared (constant time each, no
- * early exit), so timing says nothing about which one matched.
+ * The phone this token belongs to, or null (phones-first: a phone token identifies the PHONE, not a rig). Looked up by
+ * its SHA-256 through the unique index phones_token; only hashes are stored, so the lookup compares hashes, never tokens.
  */
-export async function phoneIdForToken(env: Env, rigId: string, token: string): Promise<string | null> {
-  const hash = await sha256Hex(token);
-  let found: string | null = null;
-  for (const p of await rigPhoneTokenHashes(env.DB, rigId)) {
-    if ((await safeEqual(hash, p.hash)) && found === null) found = p.id;
-  }
-  return found;
+export async function phoneForToken(env: Env, token: string): Promise<PhoneRow | null> {
+  if (!token) return null;
+  return getPhoneByTokenHash(env.DB, await sha256Hex(token));
+}
+
+/** Bearer phone token → its phone; 401 (one message for a missing or unknown token). */
+export async function requirePhone(req: Request, env: Env): Promise<PhoneRow> {
+  const token = bearer(req);
+  const phone = token ? await phoneForToken(env, token) : null;
+  if (!phone) throw new HubError("unauthorized", "phone token required");
+  return phone;
 }

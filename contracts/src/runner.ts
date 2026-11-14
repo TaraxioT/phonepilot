@@ -31,7 +31,7 @@ export const RunnerHello = z.object({
 });
 export const RunnerHeartbeat = z.object({ t: z.literal("heartbeat"), activeRunIds: z.array(z.string()) });
 export const RunnerAccepted = z.object({ t: z.literal("accepted"), runId: z.string() });
-/** `busy`: that rig already has a run here · `internal`: anything else. */
+/** `busy`: that phone, or its Clicker, already has a run here · `internal`: anything else. */
 export const RunnerRejected = z.object({ t: z.literal("rejected"), runId: z.string(), error: HubErrorCode, detail: z.string().optional() });
 export const RunnerToWorker = z.discriminatedUnion("t", [RunnerHello, RunnerHeartbeat, RunnerAccepted, RunnerRejected]);
 

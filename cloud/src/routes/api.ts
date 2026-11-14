@@ -1,4 +1,5 @@
-// Lane C. Public /api/* (Cloudflare Access) except /api/recipes*.
+// Lane C. Public /api/* (Cloudflare Access) except /api/recipes*. The phones-first routes (/api/phones*, /api/clickers)
+// live in ./phones.ts; /api/rigs* are the legacy routes (decisions D-5), implemented on the phones / rigs tables.
 import {
   AddPhoneRequest, type AddPhoneResponse, ApprovalDecision, ApprovalState, CommandInput, CreateRigRequest, type CreateRigResponse,
   HubError, hubErrorCode, type Run, type RunDetail, SetActivePhoneRequest,
@@ -8,14 +9,16 @@ import {
 import { startAgentRun } from "../agent/startRun.js";
 import { newToken, requireAccess, sha256Hex } from "../auth.js";
 import {
-  deleteRigRows, getApproval, getRig, getRun, insertRig, insertRigPhone, insertRun, listApprovals, listRigPhones, listRigs, listRunEvents, listRuns, newId,
-  newRunId, rigUsage, setRunStatus,
+  deleteRigRows, getApproval, getRig, getRun, insertPhone, insertRig, insertRun, listApprovals, listClickerPhones, listRigs, listRunEvents, listRuns,
+  newId, newPhoneId, newRunId, rigUsage, setRunStatus,
 } from "../db.js";
+import { defaultPhoneName, Refused, servedPhone } from "../phones/service.js";
+import { handlePhoneRoutes } from "./phones.js";
 import { frameMeta } from "../hub/frames.js";
 import { cancelRunExecution } from "./cancel.js";
 import { hubFor } from "../hub/client.js";
 import type { Env, Handler } from "../env.js";
-import { body, conflict, json, match, noContent, optionalBody } from "./router.js";
+import { body, conflict, json, match, noContent, optionalBody, hubErrorResponse } from "./router.js";
 import { forwardSocket } from "./ws.js";
 
 /** What starts and stops run execution (lanes A and R). Tests replace these; the Worker's module graph can't be vi.mock'ed. */
@@ -24,12 +27,13 @@ export const runDeps = { startAgentRun, cancelRunExecution };
 export const offlineStatus = (rigId: string): RigStatus => ({ rigId, paused: false, activeRunId: null,
   bridge: { online: false, bleConnected: false, lastSeen: null }, phone: { online: false, lastSeen: null } });
 
-export function phonePairingUri(origin: string, rigId: string, phoneToken: string): string {
+/** Legacy (POST /api/rigs*): phonebridge://pair?u=…&r=<rigId>&t=… (apps still accept r=; the server resolves by token). */
+export function legacyPairingUri(origin: string, rigId: string, phoneToken: string): string {
   return `phonebridge://pair?u=${encodeURIComponent(origin)}&r=${encodeURIComponent(rigId)}&t=${encodeURIComponent(phoneToken)}`;
 }
 
-/** https://<origin>/pair#r=<rigId>&t=<phoneToken>: an App Link / Universal Link; the token stays in the fragment. */
-export function pairingLink(origin: string, rigId: string, phoneToken: string): string {
+/** Legacy: https://<origin>/pair#r=<rigId>&t=<phoneToken>; the token stays in the fragment. */
+export function legacyPairingLink(origin: string, rigId: string, phoneToken: string): string {
   return `${origin}/pair#r=${encodeURIComponent(rigId)}&t=${encodeURIComponent(phoneToken)}`;
 }
 
@@ -54,44 +58,42 @@ async function createRig(req: Request, env: Env): Promise<Response> {
     bridgeTokenHash: await sha256Hex(bridgeToken), phoneTokenHash: await sha256Hex(phoneToken) });
   // The origin the browser used (behind Access: the public host), so the phone reaches the same Worker that issued the token.
   const origin = new URL(req.url).origin;
-  const res: CreateRigResponse = { rigId, bridgeToken, phoneToken, phonePairingUri: phonePairingUri(origin, rigId, phoneToken),
-    pairingLink: pairingLink(origin, rigId, phoneToken) };
+  const res: CreateRigResponse = { rigId, bridgeToken, phoneToken, phonePairingUri: legacyPairingUri(origin, rigId, phoneToken),
+    pairingLink: legacyPairingLink(origin, rigId, phoneToken) };
   return json(res, 201);
 }
 
-/** "Phone N" with N = the rig's phone count + 1, bumped past any name already taken on this rig. */
-function defaultPhoneName(taken: string[]): string {
-  const names = new Set(taken);
-  let n = taken.length + 1;
-  while (names.has(`Phone ${n}`)) n++;
-  return `Phone ${n}`;
-}
-
-/** Pairs one more phone to the rig's board: a new phone token (shown once) and its pairing links, built like createRig's. */
+/**
+ * Legacy: attaches one more phone to the rig's Clicker (attach "pending" until its Bluetooth link is up): a new phone
+ * token (shown once) and its pairing links, built like createRig's.
+ */
 async function addPhone(req: Request, env: Env, rigId: string): Promise<Response> {
   const input = await optionalBody(req, AddPhoneRequest);
-  const existing = await listRigPhones(env.DB, rigId);
+  const existing = await listClickerPhones(env.DB, rigId);
   const name = input.name ?? defaultPhoneName(existing.map((p) => p.name));
-  const phoneId = `ph_${newId()}`;
+  const phoneId = newPhoneId();
   const phoneToken = newToken();
   // Platform is a placeholder until the phone's hello corrects it (DeviceHub), like createRig's default.
-  await insertRigPhone(env.DB, { id: phoneId, rigId, name, platform: "android", createdAt: Date.now(), tokenHash: await sha256Hex(phoneToken) });
-  await hubFor(env, rigId).phonesChanged().catch((e: unknown) => console.error(`rig ${rigId}: phone list not refreshed`, e));
+  await insertPhone(env.DB, { id: phoneId, name, platform: "android", tokenHash: await sha256Hex(phoneToken), createdAt: Date.now(),
+    clickerId: rigId, attachState: "pending" });
+  await hubFor(env, rigId).phonesChanged().catch((e: unknown) => console.error(`clicker ${rigId}: phone list not refreshed`, e));
   const origin = new URL(req.url).origin;
-  const res: AddPhoneResponse = { rigId, phoneId, phoneToken, phonePairingUri: phonePairingUri(origin, rigId, phoneToken),
-    pairingLink: pairingLink(origin, rigId, phoneToken) };
+  const res: AddPhoneResponse = { rigId, phoneId, phoneToken, phonePairingUri: legacyPairingUri(origin, rigId, phoneToken),
+    pairingLink: legacyPairingLink(origin, rigId, phoneToken) };
   return json(res, 201);
 }
 
-/** Switches the board to another of the rig's phones; 409 busy while a run holds the rig (contracts/src/api.ts). */
+/** Legacy "switch the board": Use it here for one of the Clicker's phones; 409 busy during a run, 409 conflict for same-kind on old firmware. */
 async function setActivePhone(req: Request, env: Env, rigId: string): Promise<Response> {
   const { phoneId } = await body(req, SetActivePhoneRequest);
+  let res;
   try {
-    return json(await hubFor(env, rigId).setActivePhone(phoneId));
+    res = await hubFor(env, rigId).useClicker(phoneId);
   } catch (e) {
-    if (hubErrorCode(e) === "busy") return Response.json({ error: "busy", detail: "a run is using this rig" }, { status: 409 });
+    if (hubErrorCode(e) === "busy") return Response.json({ error: "busy", detail: "a task is running with this Clicker" }, { status: 409 });
     throw e;
   }
+  return res.ok ? json(res.status) : conflict(res.conflict);
 }
 
 /**
@@ -128,18 +130,21 @@ async function rigOr404(env: Env, rigId: string) {
   return rig;
 }
 
-async function startRun(req: Request, env: Env): Promise<Response> {
-  const { rigId, prompt } = await body(req, StartRunRequest);
-  const rig = await rigOr404(env, rigId);
+/**
+ * Starts a task BY PHONE (legacy rigId: that Clicker's served phone). needs_clicker (409) when the phone has no Clicker
+ * that serves it now; 409 when another run holds the Clicker. The run row keeps the phone's id and name.
+ */
+export async function startRunFor(env: Env, target: { phoneId?: string | undefined; rigId?: string | undefined }, prompt: string): Promise<Response> {
+  const { phone, clickerId: rigId } = await servedPhone(env, target);
   const hub = hubFor(env, rigId);
   const runId = newRunId();
-  if (!(await hub.claimRun(runId))) return conflict("another run is active on this rig");
+  if (!(await hub.claimRun(runId))) return conflict("A task is already running with this Clicker.");
   const run: Run = { id: runId, rigId, kind: "agent", status: "queued", prompt, recipeId: null, recipeVersion: null, summary: null,
-    startedAt: Date.now(), endedAt: null };
+    startedAt: Date.now(), endedAt: null, phoneId: phone.id, phoneName: phone.name };
   try {
     await insertRun(env.DB, run);
     await hub.appendRunEvent(runId, { type: "status", status: "queued" });
-    await runDeps.startAgentRun(env, { runId, rigId, kind: "agent", prompt, platform: rig.platform });
+    await runDeps.startAgentRun(env, { runId, rigId, phoneId: phone.id, phoneName: phone.name, kind: "agent", prompt, platform: phone.platform });
   } catch (e) {
     const detail = e instanceof Error ? e.message : String(e);
     await setRunStatus(env.DB, runId, "failed", `could not start: ${detail}`);
@@ -151,8 +156,13 @@ async function startRun(req: Request, env: Env): Promise<Response> {
   return json(res, 201);
 }
 
-/** Kill switch: release all HID input, pause the rig, cancel the active run and stop whatever executes it. */
-async function stopRig(env: Env, rigId: string): Promise<Response> {
+async function startRun(req: Request, env: Env): Promise<Response> {
+  const { phoneId, rigId, prompt } = await body(req, StartRunRequest);
+  return startRunFor(env, { phoneId, rigId }, prompt);
+}
+
+/** Kill switch: release all HID input, pause the hub, cancel the active run and stop whatever executes it → RigStatus. */
+export async function stopHub(env: Env, rigId: string): Promise<RigStatus> {
   const hub = hubFor(env, rigId);
   const status = await hub.stop();
   if (status.activeRunId) {
@@ -169,7 +179,7 @@ async function stopRig(env: Env, rigId: string): Promise<Response> {
       await hub.releaseRun(runId);
     }
   }
-  return json(await hub.status());
+  return hub.status();
 }
 
 async function getFrame(env: Env, key: string): Promise<Response> {
@@ -182,8 +192,21 @@ async function getFrame(env: Env, key: string): Promise<Response> {
 
 export const handleApi: Handler = async (req, env) => {
   await requireAccess(req, env);
+  try {
+    return await route(req, env);
+  } catch (e) {
+    if (e instanceof Refused) return e.response();
+    const res = hubErrorResponse(e);
+    if (res) return res;
+    throw e;
+  }
+};
+
+async function route(req: Request, env: Env): Promise<Response> {
   const { pathname } = new URL(req.url);
   const m = req.method;
+  const phones = await handlePhoneRoutes(req, env, pathname);
+  if (phones) return phones;
   if (pathname === "/api/rigs" && m === "GET") return getRigs(env);
   if (pathname === "/api/rigs" && m === "POST") return createRig(req, env);
   let p;
@@ -200,7 +223,7 @@ export const handleApi: Handler = async (req, env) => {
     await rigOr404(env, rigId);
     const hub = hubFor(env, rigId);
     switch (p.action) {
-      case "stop": return stopRig(env, rigId);
+      case "stop": return json(await stopHub(env, rigId));
       case "resume": return json(await hub.resume());
       case "phones": return addPhone(req, env, rigId);
       case "active-phone": return setActivePhone(req, env, rigId);
@@ -217,7 +240,8 @@ export const handleApi: Handler = async (req, env) => {
   }
   if (pathname === "/api/runs" && m === "POST") return startRun(req, env);
   if (pathname === "/api/runs" && m === "GET") {
-    const res: RunListResponse = { runs: await listRuns(env.DB, new URL(req.url).searchParams.get("rigId") ?? undefined) };
+    const q = new URL(req.url).searchParams;
+    const res: RunListResponse = { runs: await listRuns(env.DB, { phoneId: q.get("phoneId") ?? undefined, rigId: q.get("rigId") ?? undefined }) };
     return json(res);
   }
   if ((p = match("/api/runs/:runId", pathname)) && m === "GET") {
@@ -251,4 +275,4 @@ export const handleApi: Handler = async (req, env) => {
     return json(await getApproval(env.DB, approval.id));
   }
   throw new HubError("not_found", `${m} ${pathname}`);
-};
+}

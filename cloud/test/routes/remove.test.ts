@@ -3,7 +3,7 @@
 import { env } from "cloudflare:workers";
 import { AddPhoneResponse, ApiError, RigListResponse, RigStatus } from "@esp-auto/contracts";
 import { describe, expect, it } from "vitest";
-import { phoneIdForToken } from "../../src/auth.js";
+import { phoneForToken } from "../../src/auth.js";
 import { hubFor } from "../../src/hub/client.js";
 import { openBridge, openPhone, openUi, sleep } from "../hub/sockets.js";
 import { api, createRig } from "./helpers.js";
@@ -42,8 +42,8 @@ describe("DELETE /api/rigs/:rigId", () => {
     expect(res.status).toBe(204);
     expect(await phone.closed).toMatchObject({ code: 4004 });
     expect(await count("SELECT COUNT(*) AS c FROM rigs WHERE id = ?", rig.rigId)).toBe(0);
-    expect(await count("SELECT COUNT(*) AS c FROM rig_phones WHERE rig_id = ?", rig.rigId)).toBe(0);
-    expect(await phoneIdForToken(env, rig.rigId, extra.phoneToken)).toBeNull();
+    expect(await count("SELECT COUNT(*) AS c FROM phones WHERE clicker_id = ?", rig.rigId)).toBe(0);
+    expect((await phoneForToken(env, extra.phoneToken))?.id ?? null).toBeNull();
     const list = RigListResponse.parse(await (await api("/api/rigs")).json());
     expect(list.rigs.some((r) => r.id === rig.rigId)).toBe(false);
     // The hub's storage is empty (a fresh state), and it still works afterwards.
@@ -101,8 +101,8 @@ describe("DELETE /api/rigs/:rigId/phones/:phoneId", () => {
     const res = await api(`/api/rigs/${rig.rigId}/phones/${second.phoneId}`, { method: "DELETE" });
     expect(res.status).toBe(204);
     expect(await phone.closed).toMatchObject({ code: 4004 });
-    expect(await count("SELECT COUNT(*) AS c FROM rig_phones WHERE id = ?", second.phoneId)).toBe(0);
-    expect(await phoneIdForToken(env, rig.rigId, second.phoneToken)).toBeNull();
+    expect(await count("SELECT COUNT(*) AS c FROM phones WHERE id = ?", second.phoneId)).toBe(0);
+    expect((await phoneForToken(env, second.phoneToken))?.id ?? null).toBeNull();
     const pushed = await ui.next((m) => m.t === "status" && !((m.status as RigStatus).phones ?? []).some((p) => p.id === second.phoneId));
     expect(((pushed.status as RigStatus).phones ?? []).map((p) => p.id)).toEqual([`ph_${rig.rigId}`]);
     expect((await hub.status()).phones!.map((p) => p.id)).toEqual([`ph_${rig.rigId}`]);
@@ -112,12 +112,12 @@ describe("DELETE /api/rigs/:rigId/phones/:phoneId", () => {
   it("409 for the active phone and for the board's last phone; 404 for a phone of another rig", async () => {
     const rig = await createRig("ios", "board");
     const firstId = `ph_${rig.rigId}`;
-    await expectConflict(await api(`/api/rigs/${rig.rigId}/phones/${firstId}`, { method: "DELETE" }), /has the board/);
+    await expectConflict(await api(`/api/rigs/${rig.rigId}/phones/${firstId}`, { method: "DELETE" }), /has the Clicker/);
 
     const second = await addPhone(rig.rigId);
-    await expectConflict(await api(`/api/rigs/${rig.rigId}/phones/${firstId}`, { method: "DELETE" }), /has the board/);
+    await expectConflict(await api(`/api/rigs/${rig.rigId}/phones/${firstId}`, { method: "DELETE" }), /has the Clicker/);
     expect((await api(`/api/rigs/${rig.rigId}/phones/${second.phoneId}`, { method: "DELETE" })).status).toBe(204);
-    expect(await count("SELECT COUNT(*) AS c FROM rig_phones WHERE rig_id = ?", rig.rigId)).toBe(1);
+    expect(await count("SELECT COUNT(*) AS c FROM phones WHERE clicker_id = ?", rig.rigId)).toBe(1);
 
     const other = await createRig("ios");
     expect((await api(`/api/rigs/${rig.rigId}/phones/ph_${other.rigId}`, { method: "DELETE" })).status).toBe(404);
