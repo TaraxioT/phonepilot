@@ -1,4 +1,6 @@
 // Lane C. One per rig: holds the bridge, phone and UI WebSockets; serializes commands and frame requests.
+// One board, several phones: every phone of the rig may hold a socket (tagged with its rig_phones id), but only the
+// ACTIVE phone gets requests (frames, trees, waits, gallery saves, launches, clipboard); the others idle.
 import {
   BridgeEvent, BridgeHello, ClipboardRequest, ClipboardSet, CmdEnvelope, CommandInput, type DeviceAck, DeviceAck as DeviceAckSchema,
   type Frame, FrameError, FrameOptions, FrameRequest, FrameResponse, HubError, PhoneAck, PhoneHello, type Platform, PointerMode, RigStatus,
@@ -8,7 +10,10 @@ import {
 } from "@esp-auto/contracts";
 import { DurableObject } from "cloudflare:workers";
 import { ulid } from "ulid";
-import { decideApprovalRow, getRig, getRun, insertApproval, insertRunEvent, isTerminal, setRigPlatform, setRunStatusIf } from "../db.js";
+import {
+  decideApprovalRow, getActivePhoneId, getRig, getRun, insertApproval, insertRunEvent, isTerminal, listRigPhones, setActivePhoneRow,
+  setPhonePlatform, setRigPlatform, setRunStatusIf,
+} from "../db.js";
 import { ApprovalBook, DEFAULT_WAIT_MS, MAX_WAIT_MS } from "./approvals.js";
 import type { Env } from "../env.js";
 import { FRAME_BASE_MS, storeFrame } from "./frames.js";
@@ -17,6 +22,8 @@ import { ACK_BASE_MS, ackTimeoutMs, Pending } from "./pending.js";
 export type SocketRole = "bridge" | "phone" | "ui";
 export const ROLE_HEADER = "X-Hub-Role";
 export const RIG_HEADER = "X-Rig-Id";
+/** Which of the rig's phones (rig_phones.id) a phone socket belongs to; set by the Worker after token auth. */
+export const PHONE_HEADER = "X-Hub-Phone-Id";
 /** Close code sent to a bridge or phone socket that a newer connection replaced. */
 export const CLOSE_REPLACED = 4000;
 /** Close code for a bridge socket whose token was rotated (POST /app/bridge-token); it must reconnect with the new token. */
@@ -37,20 +44,42 @@ export const LAUNCH_MS = 10_000;
 /** WaitRequest without the envelope: what waitText accepts (plus runId), with the contract defaults. */
 export const WaitOptions = WaitRequest.omit({ t: true, id: true });
 
+/** The board's pointer mode for each phone platform: each mode is its own Bluetooth identity with its own bond. */
+export const MODE_FOR_PLATFORM: Record<Platform, PointerMode> = { android: "touch", ios: "abs_mouse" };
+
 /** Phone capabilities from its hello that change what the hub may ask of it (absent = false, e.g. iOS). */
 interface PhoneCaps { events: boolean; saveImage: boolean; launch: boolean }
 
+/** What one phone's hello said, and when it was last heard from. */
+interface PhoneInfo { platform?: Platform; screen?: { w: number; h: number }; appVer?: string; caps?: PhoneCaps; lastSeen: number | null }
+
+/** One of the rig's phones as D1 knows it (rig_phones). */
+interface RosterPhone { id: string; name: string; platform: Platform }
+
 interface HubState {
   rigId: string | null;
+  /** The active phone's platform (= rigs.platform), cached. */
   platform: Platform | null;
   paused: boolean;
   activeRunId: string | null;
   bridge: { fw?: string; mode?: PointerMode; bleConnected: boolean; lastSeen: number | null };
-  phone: { platform?: Platform; screen?: { w: number; h: number }; appVer?: string; caps?: PhoneCaps; lastSeen: number | null };
+  /** Per phone, keyed by rig_phones.id. */
+  phones: Record<string, PhoneInfo>;
+  /** The rig's phones from D1 (names, platforms), cached; null until loaded. */
+  roster: RosterPhone[] | null;
+  /** rigs.active_phone_id, cached with the roster. */
+  activePhoneId: string | null;
+  /** A pointer mode set by hand (a set_mode command): wins over the active phone's mode until the next phone switch. */
+  modeOverride: PointerMode | null;
 }
 
+/** Stored on the bridge socket: the mode the hub already asked this connection for (set_mode at most once per target). */
+interface BridgeAttachment { modeSent?: PointerMode }
+
 const initialState = (): HubState => ({ rigId: null, platform: null, paused: false, activeRunId: null,
-  bridge: { bleConnected: false, lastSeen: null }, phone: { lastSeen: null } });
+  bridge: { bleConnected: false, lastSeen: null }, phones: {}, roster: null, activePhoneId: null, modeOverride: null });
+
+const phoneTag = (phoneId: string): string => `phone:${phoneId}`;
 
 export class DeviceHub extends DurableObject<Env> {
   /** Ack timeout base; tests lower it. */
@@ -80,7 +109,9 @@ export class DeviceHub extends DurableObject<Env> {
   // ── state ────────────────────────────────────────────────────────────────
   protected state(): HubState {
     const row = this.ctx.storage.sql.exec<{ v: string }>("SELECT v FROM hub_state WHERE k = 'state'").toArray()[0];
-    return row ? { ...initialState(), ...JSON.parse(row.v) } : initialState();
+    if (!row) return initialState();
+    const { phone: _legacy, ...stored } = JSON.parse(row.v) as Partial<HubState> & { phone?: unknown }; // pre-multi-phone shape
+    return { ...initialState(), ...stored };
   }
 
   protected update(fn: (s: HubState) => void, notify = true): HubState {
@@ -95,39 +126,83 @@ export class DeviceHub extends DurableObject<Env> {
     return this.ctx.id.name ?? this.state().rigId ?? this.ctx.id.toString();
   }
 
-  /** The rig's platform from D1 (cached), falling back to the phone's hello. */
+  /** The active phone's platform (rigs.platform in D1, cached), falling back to the active phone's hello. */
   protected async platform(): Promise<Platform | null> {
     const s = this.state();
     if (s.platform) return s.platform;
     const rig = await getRig(this.env.DB, this.rigId());
-    const platform = rig?.platform ?? s.phone.platform ?? null;
+    const active = this.activeId(s);
+    const platform = rig?.platform ?? (active ? s.phones[active]?.platform : undefined) ?? null;
     if (platform) this.update((st) => { st.platform = platform; }, false);
     return platform;
   }
 
-  protected socket(role: SocketRole): WebSocket | null {
-    return this.ctx.getWebSockets(role).find((ws) => ws.readyState === WebSocket.OPEN) ?? null;
+  /** Loads the rig's phones and active phone from D1 when not cached (or when `force`). Throws on a D1 failure. */
+  protected async ensureRoster(force = false): Promise<HubState> {
+    const s = this.state();
+    if (s.roster && !force) return s;
+    const rigId = this.rigId();
+    const [phones, active] = await Promise.all([listRigPhones(this.env.DB, rigId), getActivePhoneId(this.env.DB, rigId)]);
+    return this.update((st) => {
+      st.roster = phones.map((p) => ({ id: p.id, name: p.name, platform: p.platform }));
+      st.activePhoneId = active ?? phones[0]?.id ?? null;
+    }, false);
   }
 
-  private lastSeen(role: "bridge" | "phone", stored: number | null): number | null {
+  /** ensureRoster for paths that must keep working when D1 is briefly unavailable (status, socket accept). */
+  private async tryRoster(force = false): Promise<void> {
+    try { await this.ensureRoster(force); } catch (e) { console.error(`rig ${this.rigId()}: could not load phones`, e); }
+  }
+
+  /** The active phone's id; without one in D1 (a rig with no phones), the first connected phone stands in. */
+  private activeId(s: HubState): string | null {
+    if (s.activePhoneId) return s.activePhoneId;
+    const ws = this.ctx.getWebSockets("phone").find((w) => w.readyState === WebSocket.OPEN);
+    return ws ? this.phoneIdOf(ws) : null;
+  }
+
+  private phoneIdOf(ws: WebSocket): string | null {
+    const tag = this.ctx.getTags(ws).find((t) => t.startsWith("phone:"));
+    return tag ? tag.slice("phone:".length) : null;
+  }
+
+  /** The open socket with this tag ("bridge", "ui", or phoneTag(id)). */
+  protected socket(tag: string): WebSocket | null {
+    return this.ctx.getWebSockets(tag).find((ws) => ws.readyState === WebSocket.OPEN) ?? null;
+  }
+
+  /** The active phone's open socket, or null (an online phone that isn't active never gets requests). */
+  protected async activePhoneSocket(): Promise<{ ws: WebSocket; info: PhoneInfo | undefined } | null> {
+    const s = await this.ensureRoster().catch(() => this.state());
+    const id = this.activeId(s);
+    const ws = id ? this.socket(phoneTag(id)) : null;
+    return ws && id ? { ws, info: s.phones[id] } : null;
+  }
+
+  private lastSeen(tag: string, stored: number | null): number | null {
     let best = stored;
-    for (const ws of this.ctx.getWebSockets(role)) {
+    for (const ws of this.ctx.getWebSockets(tag)) {
       const t = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? null;
       if (t !== null && (best === null || t > best)) best = t;
     }
     return best;
   }
 
+  /** `phone` is the active phone; `phones` every phone of the rig (when the roster is loaded). */
   private currentStatus(): RigStatus {
     const s = this.state();
     const bridgeOnline = this.socket("bridge") !== null;
-    const phoneOnline = this.socket("phone") !== null;
+    const active = this.activeId(s);
+    const info = active ? s.phones[active] : undefined;
+    const phoneLastSeen = (id: string) => this.lastSeen(phoneTag(id), s.phones[id]?.lastSeen ?? null);
     return RigStatus.parse({
       rigId: this.rigId(), paused: s.paused, activeRunId: s.activeRunId,
       bridge: { online: bridgeOnline, fw: s.bridge.fw, mode: s.bridge.mode, bleConnected: bridgeOnline && s.bridge.bleConnected,
         lastSeen: this.lastSeen("bridge", s.bridge.lastSeen) },
-      phone: { online: phoneOnline, platform: s.phone.platform, screen: s.phone.screen, appVer: s.phone.appVer,
-        lastSeen: this.lastSeen("phone", s.phone.lastSeen) },
+      phone: { online: active ? this.socket(phoneTag(active)) !== null : false, platform: info?.platform, screen: info?.screen,
+        appVer: info?.appVer, lastSeen: active ? phoneLastSeen(active) : null },
+      phones: s.roster?.map((p) => ({ id: p.id, name: p.name, platform: p.platform, online: this.socket(phoneTag(p.id)) !== null,
+        active: p.id === active, lastSeen: phoneLastSeen(p.id) })),
     });
   }
 
@@ -150,20 +225,37 @@ export class DeviceHub extends DurableObject<Env> {
     if (role !== "bridge" && role !== "phone" && role !== "ui") return new Response("bad role", { status: 400 });
     const rigId = req.headers.get(RIG_HEADER);
     if (rigId && this.state().rigId !== rigId) this.update((s) => { s.rigId = rigId; }, false);
+    const phoneId = role === "phone" ? req.headers.get(PHONE_HEADER) : null;
+    if (role === "phone" && !phoneId) return new Response("missing phone id", { status: 400 });
 
+    // A phone added since the roster was cached (or a first connection) refreshes it.
+    const cached = this.state().roster;
+    await this.tryRoster(phoneId !== null && !!cached && !cached.some((p) => p.id === phoneId));
+
+    // A new socket replaces only an older socket of the same device: the bridge, or this one phone.
+    const tag = phoneId ? phoneTag(phoneId) : role;
     if (role !== "ui") {
-      for (const old of this.ctx.getWebSockets(role)) {
+      for (const old of this.ctx.getWebSockets(tag)) {
         this.socketGone(old, role);
         try { old.close(CLOSE_REPLACED, "replaced by a newer connection"); } catch { /* already closed */ }
       }
     }
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
-    this.ctx.acceptWebSocket(server, [role]);
+    this.ctx.acceptWebSocket(server, phoneId ? [role, tag] : [role]);
     if (role === "ui") server.send(JSON.stringify({ t: "status", status: this.currentStatus() } satisfies UiMessage));
-    else this.update((s) => { s[role].lastSeen = Date.now(); });
+    else this.touch(role, phoneId, true);
     if (role !== "ui") await this.scheduleAlarm();
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** Records that the bridge or a phone was just heard from. */
+  private touch(role: "bridge" | "phone", phoneId: string | null, notify = false): void {
+    const now = Date.now();
+    this.update((s) => {
+      if (role === "bridge") s.bridge.lastSeen = now;
+      else if (phoneId) s.phones[phoneId] = { ...(s.phones[phoneId] ?? { lastSeen: null }), lastSeen: now };
+    }, notify);
   }
 
   private roleOf(ws: WebSocket): SocketRole | null {
@@ -174,15 +266,16 @@ export class DeviceHub extends DurableObject<Env> {
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     const role = this.roleOf(ws);
     if (role === null || role === "ui" || typeof message !== "string") return;
-    this.update((s) => { s[role].lastSeen = Date.now(); }, false);
+    const phoneId = role === "phone" ? this.phoneIdOf(ws) : null;
+    this.touch(role, phoneId);
     let msg: unknown;
     try { msg = JSON.parse(message); } catch { return; }
     if (typeof msg !== "object" || msg === null || !("t" in msg)) return;
-    if (role === "bridge") this.onBridgeMessage(msg);
-    else await this.onPhoneMessage(msg);
+    if (role === "bridge") await this.onBridgeMessage(msg);
+    else if (phoneId) await this.onPhoneMessage(msg, phoneId);
   }
 
-  private onBridgeMessage(msg: object): void {
+  private async onBridgeMessage(msg: object): Promise<void> {
     const now = Date.now();
     const ack = DeviceAckSchema.safeParse(msg);
     if (ack.success) {
@@ -194,6 +287,7 @@ export class DeviceHub extends DurableObject<Env> {
     if (hello.success) {
       const h = hello.data;
       this.update((s) => { s.bridge = { fw: h.fw, mode: h.mode, bleConnected: h.bleConnected, lastSeen: now }; });
+      await this.syncMode();
       return;
     }
     const evt = BridgeEvent.safeParse(msg);
@@ -211,7 +305,7 @@ export class DeviceHub extends DurableObject<Env> {
     }
   }
 
-  protected async onPhoneMessage(msg: object): Promise<void> {
+  protected async onPhoneMessage(msg: object, phoneId: string): Promise<void> {
     const t = (msg as { t?: unknown }).t;
     const id = (msg as { id?: unknown }).id;
     const schema = t === "frame" ? FrameResponse : t === "frame_err" ? FrameError : t === "ack" ? PhoneAck : t === "tree" ? TreeResponse
@@ -221,34 +315,110 @@ export class DeviceHub extends DurableObject<Env> {
       const parsed = schema.safeParse(msg);
       if (parsed.success) this.pending.resolve(parsed.data.id, parsed.data);
       else if (typeof id === "string") this.pending.reject(id, new HubError("internal", `invalid ${t} from phone`));
-      this.update((s) => { s.phone.lastSeen = Date.now(); }, false);
       return;
     }
     const hello = PhoneHello.safeParse(msg);
     if (hello.success) {
       const h = hello.data;
       this.update((s) => {
-        s.phone = { platform: h.platform, screen: h.screen, appVer: h.appVer,
+        s.phones[phoneId] = { platform: h.platform, screen: h.screen, appVer: h.appVer,
           caps: { events: h.caps.events, saveImage: h.caps.saveImage, launch: h.caps.launch }, lastSeen: Date.now() };
       });
-      await this.adoptPlatform(h.platform);
+      await this.adoptPhonePlatform(phoneId, h.platform);
     }
   }
 
   /**
-   * The phone's hello is authoritative for the rig's platform (one-click "Add phone" creates every rig as android):
-   * when it differs from the cached / D1 platform, D1 and the cache are corrected. A D1 failure is logged and retried
-   * on the next hello (the cache only changes once D1 has).
+   * A phone's hello is authoritative for its platform (one-click "Add phone" creates every phone as android): its
+   * rig_phones row is corrected, and when it is the active phone, the rig's platform too (D1 and the cache), after
+   * which the board is moved to that platform's mode. A D1 failure is logged and retried on the next hello.
    */
-  private async adoptPlatform(platform: Platform): Promise<void> {
-    if (this.state().platform === platform) return;
+  private async adoptPhonePlatform(phoneId: string, platform: Platform): Promise<void> {
+    await this.tryRoster();
+    const known = this.state().roster?.find((p) => p.id === phoneId);
+    if (known && known.platform !== platform) {
+      try {
+        await setPhonePlatform(this.env.DB, phoneId, platform);
+        this.update((s) => { const p = s.roster?.find((r) => r.id === phoneId); if (p) p.platform = platform; });
+      } catch (e) {
+        console.error(`rig ${this.rigId()}: could not store platform ${platform} for phone ${phoneId}`, e);
+      }
+    }
+    if (this.activeId(this.state()) === phoneId && (await this.adoptPlatform(platform))) await this.syncMode();
+  }
+
+  /** Corrects the rig's (= active phone's) platform in D1 and the cache; true when it changed. */
+  private async adoptPlatform(platform: Platform): Promise<boolean> {
+    if (this.state().platform === platform) return false;
     try {
       await setRigPlatform(this.env.DB, this.rigId(), platform);
     } catch (e) {
       console.error(`rig ${this.rigId()}: could not store platform ${platform}`, e);
-      return;
+      return false;
     }
     this.update((s) => { s.platform = platform; }, false);
+    return true;
+  }
+
+  // ── phones: which one the board serves ────────────────────────────────────
+  /** The mode the board should be in: a hand-set override, else the active phone's platform mode. */
+  private async desiredMode(): Promise<PointerMode | null> {
+    const s = this.state();
+    if (s.modeOverride) return s.modeOverride;
+    const platform = await this.platform();
+    return platform ? MODE_FOR_PLATFORM[platform] : null;
+  }
+
+  /**
+   * When the bridge is online and reports a mode other than the one the active phone needs, sends set_mode through
+   * the normal command path (the board restarts under that mode's Bluetooth identity). At most once per bridge
+   * connection and target mode, so a board that keeps its mode can't make the hub loop; a send that fails (paused,
+   * rate limit) is retried on the next hello or resume. Does not wait for the ack.
+   */
+  private async syncMode(): Promise<void> {
+    const ws = this.socket("bridge");
+    const mode = this.state().bridge.mode;
+    if (!ws || !mode) return;
+    const want = await this.desiredMode();
+    if (!want || want === mode) return;
+    const sent = (ws.deserializeAttachment() ?? {}) as BridgeAttachment;
+    if (sent.modeSent === want) return;
+    ws.serializeAttachment({ ...sent, modeSent: want } satisfies BridgeAttachment);
+    this.command({ cmd: { op: "set_mode", mode: want } }, true).catch((e: unknown) => {
+      console.warn(`rig ${this.rigId()}: set_mode ${want} failed`, e);
+      try { ws.serializeAttachment({ ...sent, modeSent: undefined } satisfies BridgeAttachment); } catch { /* socket gone */ }
+    });
+  }
+
+  /** True while a run holds the rig (one that already ended in D1 doesn't; one with no row yet is starting and does). */
+  private async runHolds(): Promise<boolean> {
+    const held = this.state().activeRunId;
+    if (!held) return false;
+    const run = await getRun(this.env.DB, held);
+    return !run || !isTerminal(run.status);
+  }
+
+  /**
+   * Makes `phoneId` the rig's active phone: rigs.active_phone_id and rigs.platform in D1, then the board's mode
+   * (android → touch, ios → abs_mouse) via set_mode when the bridge is online in another mode; an offline bridge gets it
+   * on its next hello. not_found for a phone of another rig or none; busy while a run holds the rig.
+   */
+  async setActivePhone(phoneId: string): Promise<RigStatus> {
+    const s = await this.ensureRoster(true);
+    const phone = s.roster?.find((p) => p.id === phoneId);
+    if (!phone) throw new HubError("not_found", `phone ${phoneId}`);
+    if (await this.runHolds()) throw new HubError("busy", "a run is using this rig");
+    if (!(await setActivePhoneRow(this.env.DB, this.rigId(), phone.id, phone.platform))) throw new HubError("not_found", "rig");
+    this.update((st) => { st.activePhoneId = phone.id; st.platform = phone.platform; st.modeOverride = null; });
+    await this.syncMode();
+    return this.currentStatus();
+  }
+
+  /** The rig's phones changed in D1 (a phone was added): reload them and push the new status. */
+  async phonesChanged(): Promise<RigStatus> {
+    await this.ensureRoster(true);
+    this.broadcastStatus();
+    return this.currentStatus();
   }
 
   override async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
@@ -275,18 +445,25 @@ export class DeviceHub extends DurableObject<Env> {
     return role === "bridge" ? this.bridgeIdleMs : this.phoneIdleMs;
   }
 
-  /** When the open socket goes stale unless it sends something; null when none is open. */
-  private idleDeadline(role: "bridge" | "phone"): number | null {
-    if (!this.socket(role)) return null;
-    return (this.lastSeen(role, this.state()[role].lastSeen) ?? Date.now()) + this.idleMs(role);
+  /** Each open bridge / phone socket with the time it goes stale unless it sends something. */
+  private idleDeadlines(): { ws: WebSocket; role: "bridge" | "phone"; deadline: number }[] {
+    const s = this.state();
+    const out: { ws: WebSocket; role: "bridge" | "phone"; deadline: number }[] = [];
+    const bridge = this.socket("bridge");
+    if (bridge) out.push({ ws: bridge, role: "bridge", deadline: (this.lastSeen("bridge", s.bridge.lastSeen) ?? Date.now()) + this.idleMs("bridge") });
+    for (const ws of this.ctx.getWebSockets("phone")) {
+      if (ws.readyState !== WebSocket.OPEN) continue;
+      const id = this.phoneIdOf(ws);
+      const seen = id ? this.lastSeen(phoneTag(id), s.phones[id]?.lastSeen ?? null) : null;
+      out.push({ ws, role: "phone", deadline: (seen ?? Date.now()) + this.idleMs("phone") });
+    }
+    return out;
   }
 
-  /** Closes the bridge / phone socket that has sent nothing (auto-answered pings included) for its idle limit. */
+  /** Closes every bridge / phone socket that has sent nothing (auto-answered pings included) for its idle limit. */
   private reapIdle(now = Date.now()): void {
-    for (const role of ["bridge", "phone"] as const) {
-      const ws = this.socket(role);
-      const deadline = this.idleDeadline(role);
-      if (ws && deadline !== null && now >= deadline) this.dropSocket(ws, role, CLOSE_IDLE, `${role} idle`);
+    for (const { ws, role, deadline } of this.idleDeadlines()) {
+      if (now >= deadline) this.dropSocket(ws, role, CLOSE_IDLE, `${role} idle`);
     }
   }
 
@@ -311,6 +488,11 @@ export class DeviceHub extends DurableObject<Env> {
   }
 
   async sendCommand(input: unknown): Promise<DeviceAck> {
+    return this.command(input, false);
+  }
+
+  /** `internal`: the hub's own set_mode (syncMode), which doesn't count as a hand-set mode override. */
+  private async command(input: unknown, internal: boolean): Promise<DeviceAck> {
     const parsed = CommandInput.safeParse(input);
     if (!parsed.success) throw new HubError("bad_request", parsed.error.issues.map((i) => i.message).join("; "));
     const { cmd, runId } = parsed.data;
@@ -325,6 +507,11 @@ export class DeviceHub extends DurableObject<Env> {
         () => this.dropSocket(ws, "bridge", CLOSE_NO_REPLY, "ack timeout"));
       ws.send(JSON.stringify(env));
       const ack = await reply;
+      const sent = env.cmd;
+      if (sent.op === "set_mode" && ack.ok) {
+        // The board restarts and its next hello confirms; until then status shows the mode it accepted.
+        this.update((s) => { s.bridge.mode = sent.mode; if (!internal) s.modeOverride = sent.mode; });
+      }
       if (runId) await this.appendRunEvent(runId, { type: "command", cmd: env.cmd, ack });
       return ack;
     });
@@ -354,10 +541,12 @@ export class DeviceHub extends DurableObject<Env> {
 
   async resume(): Promise<RigStatus> {
     this.update((s) => { s.paused = false; });
+    await this.syncMode(); // a switch made while paused couldn't send set_mode
     return this.currentStatus();
   }
 
   async status(): Promise<RigStatus> {
+    await this.tryRoster();
     this.reapIdle();
     return this.currentStatus();
   }
@@ -399,7 +588,7 @@ export class DeviceHub extends DurableObject<Env> {
     if (!parsed.success) throw new HubError("bad_request", parsed.error.issues.map((i) => i.message).join("; "));
     const opts = parsed.data;
     return this.enqueue(async () => {
-      const ws = this.socket("phone");
+      const ws = (await this.activePhoneSocket())?.ws;
       if (!ws) throw new HubError("phone_offline", "no phone connected");
       const req = FrameRequest.parse({ ...opts, t: "frame_req", id: ulid() });
       const reply = this.pending.wait<FrameResponse | FrameError>(req.id, ws, this.frameBaseMs + opts.settleMs, "phone_offline",
@@ -421,7 +610,7 @@ export class DeviceHub extends DurableObject<Env> {
     if (!parsed.success) throw new HubError("bad_request", "clipboard text must be a string of at most 4000 characters");
     if ((await this.platform()) === "ios") throw new HubError("unsupported_on_platform", "clipboard_set is Android only");
     return this.enqueue(async () => {
-      const ws = this.socket("phone");
+      const ws = (await this.activePhoneSocket())?.ws;
       if (!ws) throw new HubError("phone_offline", "no phone connected");
       const msg = ClipboardSet.parse({ t: "clipboard_set", id: ulid(), text: parsed.data.text });
       const reply = this.pending.wait<PhoneAck>(msg.id, ws, this.frameBaseMs, "timeout", "no clipboard ack");
@@ -432,12 +621,12 @@ export class DeviceHub extends DurableObject<Env> {
   }
 
   // ── tree, phone-side waits and gallery screenshots (no image reaches the hub) ──
-  /** The open phone socket, or phone_offline; unsupported_on_platform when the phone lacks `cap` (iOS, older apps). */
-  private phoneWith(cap: keyof PhoneCaps, why: string): WebSocket {
-    const ws = this.socket("phone");
-    if (!ws) throw new HubError("phone_offline", "no phone connected");
-    if (!this.state().phone.caps?.[cap]) throw new HubError("unsupported_on_platform", why);
-    return ws;
+  /** The active phone's open socket, or phone_offline; unsupported_on_platform when it lacks `cap` (iOS, older apps). */
+  private async phoneWith(cap: keyof PhoneCaps, why: string): Promise<WebSocket> {
+    const phone = await this.activePhoneSocket();
+    if (!phone) throw new HubError("phone_offline", "no phone connected");
+    if (!phone.info?.caps?.[cap]) throw new HubError("unsupported_on_platform", why);
+    return phone.ws;
   }
 
   private static treeFailure(err: TreeError["err"]): HubError {
@@ -463,7 +652,7 @@ export class DeviceHub extends DurableObject<Env> {
     if (!parsed.success) throw new HubError("bad_request", parsed.error.issues.map((i) => i.message).join("; "));
     const opts = parsed.data;
     return this.enqueue(async () => {
-      const ws = this.phoneWith("events", "this phone app can't send its layout without a screenshot");
+      const ws = await this.phoneWith("events", "this phone app can't send its layout without a screenshot");
       const req = TreeRequest.parse({ ...opts, t: "tree_req", id: ulid() });
       const ms = opts.maxSettleMs + this.frameBaseMs;
       const reply = this.pending.wait<TreeResponse | TreeError>(req.id, ws, ms, "timeout", `no tree within ${ms} ms`);
@@ -485,7 +674,7 @@ export class DeviceHub extends DurableObject<Env> {
     if (!parsed.success) throw new HubError("bad_request", parsed.error.issues.map((i) => `${i.path.map(String).join(".")}: ${i.message}`).join("; "));
     const opts = parsed.data;
     return this.enqueue(async () => {
-      const ws = this.phoneWith("events", "this phone app can't wait for text on the phone");
+      const ws = await this.phoneWith("events", "this phone app can't wait for text on the phone");
       const req = WaitRequest.parse({ ...opts, t: "wait_req", id: ulid() });
       const ms = opts.timeoutMs + opts.maxSettleMs + this.frameBaseMs;
       const reply = this.pending.wait<WaitResponse | TreeError>(req.id, ws, ms, "timeout", `no wait reply within ${ms} ms`);
@@ -503,7 +692,7 @@ export class DeviceHub extends DurableObject<Env> {
    */
   async saveScreenshot(_input: { runId?: string } | undefined = {}): Promise<{ name: string }> {
     return this.enqueue(async () => {
-      const ws = this.phoneWith("saveImage", "this phone app can't save screenshots to its gallery");
+      const ws = await this.phoneWith("saveImage", "this phone app can't save screenshots to its gallery");
       const req = SaveImageRequest.parse({ t: "save_image_req", id: ulid() });
       const reply = this.pending.wait<SaveImageResponse>(req.id, ws, this.saveImageMs, "timeout", `no save_image reply within ${this.saveImageMs} ms`);
       ws.send(JSON.stringify(req));
@@ -527,7 +716,7 @@ export class DeviceHub extends DurableObject<Env> {
     if (!parsed.success) throw new HubError("bad_request", parsed.error.issues.map((i) => `${i.path.map(String).join(".")}: ${i.message}`).join("; "));
     const { name } = parsed.data;
     return this.enqueue(async () => {
-      const ws = this.phoneWith("launch", "this phone app can't open apps by name; open it from the home screen instead");
+      const ws = await this.phoneWith("launch", "this phone app can't open apps by name; open it from the home screen instead");
       const req = LaunchRequest.parse({ t: "launch_req", id: ulid(), name });
       const reply = this.pending.wait<LaunchResponse>(req.id, ws, this.launchMs, "timeout", `no launch reply within ${this.launchMs} ms`);
       ws.send(JSON.stringify(req));
@@ -601,7 +790,7 @@ export class DeviceHub extends DurableObject<Env> {
 
   /** One alarm for every job: the next approval expiry and the bridge / phone idle checks. */
   private async scheduleAlarm(): Promise<void> {
-    const times = [this.approvals.nextExpiry(), this.idleDeadline("bridge"), this.idleDeadline("phone")].filter((t): t is number => t !== null);
+    const times = [this.approvals.nextExpiry(), ...this.idleDeadlines().map((d) => d.deadline)].filter((t): t is number => t !== null);
     if (times.length) await this.ctx.storage.setAlarm(Math.min(...times));
   }
 

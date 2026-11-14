@@ -1,4 +1,4 @@
-// Lane C. D1 access for rigs, runs, run_events and approvals (schema: migrations/0001_init.sql).
+// Lane C. D1 access for rigs, rig phones, runs, run_events and approvals (schema: migrations/0001_init.sql, 0003_rig_phones.sql).
 import type { Approval, ApprovalState, Platform, Rig, Run, RunKind, RunStatus, StoredRunEvent } from "@esp-auto/contracts";
 import { RunEvent } from "@esp-auto/contracts";
 import { ulid } from "ulid";
@@ -19,9 +19,21 @@ const approval = (r: ApprovalRow): Approval => ({ id: r.id, runId: r.run_id, rig
   status: r.status, createdAt: r.created_at, decidedAt: r.decided_at });
 
 // Rigs
+/** The id of a rig's first phone (the same id migrations/0003 gave the phone of every older rig). */
+export const firstPhoneId = (rigId: string): string => `ph_${rigId}`;
+
+/**
+ * Inserts the rig and its first phone (active, named after the rig). rigs.phone_token_hash is still filled (legacy
+ * column, no longer read for auth).
+ */
 export async function insertRig(db: D1Database, r: Rig & { bridgeTokenHash: string; phoneTokenHash: string }): Promise<void> {
-  await db.prepare("INSERT INTO rigs (id, name, platform, bridge_token_hash, phone_token_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(r.id, r.name, r.platform, r.bridgeTokenHash, r.phoneTokenHash, r.createdAt).run();
+  const phoneId = firstPhoneId(r.id);
+  await db.batch([
+    db.prepare(`INSERT INTO rigs (id, name, platform, bridge_token_hash, phone_token_hash, created_at, active_phone_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(r.id, r.name, r.platform, r.bridgeTokenHash, r.phoneTokenHash, r.createdAt, phoneId),
+    db.prepare("INSERT INTO rig_phones (id, rig_id, name, platform, token_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(phoneId, r.id, r.name, r.platform, r.phoneTokenHash, r.createdAt),
+  ]);
 }
 export async function getRig(db: D1Database, id: string): Promise<Rig | null> {
   const r = await db.prepare("SELECT id, name, platform, created_at FROM rigs WHERE id = ?").bind(id).first<RigRow>();
@@ -37,6 +49,42 @@ export async function setRigPlatform(db: D1Database, id: string, platform: Platf
   const r = await db.prepare("UPDATE rigs SET platform = ? WHERE id = ? AND platform != ?").bind(platform, id, platform).run();
   return r.meta.changes > 0;
 }
+// Phones (several per rig, one active: migrations/0003_rig_phones.sql)
+export interface RigPhone { id: string; rigId: string; name: string; platform: Platform; createdAt: number }
+interface RigPhoneRow { id: string; rig_id: string; name: string; platform: Platform; created_at: number }
+const rigPhone = (r: RigPhoneRow): RigPhone => ({ id: r.id, rigId: r.rig_id, name: r.name, platform: r.platform, createdAt: r.created_at });
+
+/** The rig's phones, oldest first. */
+export async function listRigPhones(db: D1Database, rigId: string): Promise<RigPhone[]> {
+  const { results } = await db.prepare("SELECT id, rig_id, name, platform, created_at FROM rig_phones WHERE rig_id = ? ORDER BY created_at, id")
+    .bind(rigId).all<RigPhoneRow>();
+  return results.map(rigPhone);
+}
+/** Token hashes of the rig's phones (auth only). */
+export async function rigPhoneTokenHashes(db: D1Database, rigId: string): Promise<{ id: string; hash: string }[]> {
+  const { results } = await db.prepare("SELECT id, token_hash AS hash FROM rig_phones WHERE rig_id = ?").bind(rigId).all<{ id: string; hash: string }>();
+  return results;
+}
+export async function insertRigPhone(db: D1Database, p: RigPhone & { tokenHash: string }): Promise<void> {
+  await db.prepare("INSERT INTO rig_phones (id, rig_id, name, platform, token_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(p.id, p.rigId, p.name, p.platform, p.tokenHash, p.createdAt).run();
+}
+/** The rig's active phone id (null for a rig without one). */
+export async function getActivePhoneId(db: D1Database, rigId: string): Promise<string | null> {
+  const r = await db.prepare("SELECT active_phone_id AS id FROM rigs WHERE id = ?").bind(rigId).first<{ id: string | null }>();
+  return r?.id ?? null;
+}
+/** Makes `phoneId` the rig's active phone; the rig's platform follows it. False when the rig doesn't exist. */
+export async function setActivePhoneRow(db: D1Database, rigId: string, phoneId: string, platform: Platform): Promise<boolean> {
+  const r = await db.prepare("UPDATE rigs SET active_phone_id = ?, platform = ? WHERE id = ?").bind(phoneId, platform, rigId).run();
+  return r.meta.changes > 0;
+}
+/** Corrects one phone's platform (from its hello); false when unchanged or unknown. */
+export async function setPhonePlatform(db: D1Database, phoneId: string, platform: Platform): Promise<boolean> {
+  const r = await db.prepare("UPDATE rig_phones SET platform = ? WHERE id = ? AND platform != ?").bind(platform, phoneId, platform).run();
+  return r.meta.changes > 0;
+}
+
 export async function listRigs(db: D1Database): Promise<Rig[]> {
   const { results } = await db.prepare("SELECT id, name, platform, created_at FROM rigs ORDER BY created_at").all<RigRow>();
   return results.map(rig);

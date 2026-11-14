@@ -1,5 +1,6 @@
 // Lane C. Cloudflare Access (public /api/*), INTERNAL_TOKEN (/internal/*) and rig tokens (/ws/*).
 import { HubError } from "@esp-auto/contracts";
+import { rigPhoneTokenHashes } from "./db.js";
 import type { Env } from "./env.js";
 
 type Jwk = JsonWebKey & { kid?: string };
@@ -104,9 +105,23 @@ export function newToken(): string {
   return btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+/** True when `token` is the rig's bridge token, or (role phone) the token of one of the rig's phones. */
 export async function verifyRigToken(env: Env, rigId: string, role: "bridge" | "phone", token: string): Promise<boolean> {
-  const col = role === "bridge" ? "bridge_token_hash" : "phone_token_hash";
-  const row = await env.DB.prepare(`SELECT ${col} AS h FROM rigs WHERE id = ?`).bind(rigId).first<{ h: string }>();
+  if (role === "phone") return (await phoneIdForToken(env, rigId, token)) !== null;
+  const row = await env.DB.prepare("SELECT bridge_token_hash AS h FROM rigs WHERE id = ?").bind(rigId).first<{ h: string }>();
   if (!row) return false;
   return safeEqual(await sha256Hex(token), row.h);
+}
+
+/**
+ * The rig phone (rig_phones) whose token this is, or null. Every phone of the rig is compared (constant time each, no
+ * early exit), so timing says nothing about which one matched.
+ */
+export async function phoneIdForToken(env: Env, rigId: string, token: string): Promise<string | null> {
+  const hash = await sha256Hex(token);
+  let found: string | null = null;
+  for (const p of await rigPhoneTokenHashes(env.DB, rigId)) {
+    if ((await safeEqual(hash, p.hash)) && found === null) found = p.id;
+  }
+  return found;
 }

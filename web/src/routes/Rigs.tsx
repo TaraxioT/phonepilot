@@ -3,7 +3,7 @@ import { useRigs } from "../api";
 import { AddPhone } from "../components/AddPhone";
 import { ErrorNote } from "../components/ErrorNote";
 import { PhaseTag, StatusBadge } from "../components/StatusBadge";
-import { formatAgo } from "../format";
+import { activePlatform, formatAgo, rigLabel } from "../format";
 
 export function Rigs() {
   const rigs = useRigs();
@@ -29,10 +29,10 @@ export function Rigs() {
             <article className="rig-card" aria-label={r.name}>
               <Link to={`/rigs/${encodeURIComponent(r.id)}`} className="rig-card-link">
                 <span className="rig-card-top">
-                  <span className="legend">{r.platform === "ios" ? "iOS" : "Android"}</span>
+                  <span className="legend">{activePlatform(r.platform, r.status) === "ios" ? "iOS" : "Android"}</span>
                   <PhaseTag status={r.status} />
                 </span>
-                <h2 className="card-title">{r.name}</h2>
+                <h2 className="card-title">{rigLabel(r.name, r.status)}</h2>
                 <StatusBadge status={r.status} />
                 <span className="rig-meta">
                   {r.id}

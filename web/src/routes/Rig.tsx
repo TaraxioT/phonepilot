@@ -4,12 +4,13 @@ import { usePutRigStatus, useRigs, useSnapshot } from "../api";
 import { ErrorNote } from "../components/ErrorNote";
 import { FrameWithMarker } from "../components/FrameWithMarker";
 import { RigDock } from "../components/RigDock";
+import { RigPhones } from "../components/RigPhones";
 import { Card } from "../components/Card";
 import { Lamp } from "../components/Lamp";
 import { SecondaryButton } from "../components/SecondaryButton";
 import { StatusList } from "../components/StatusRow";
 import { StatusRows } from "../components/StatusBadge";
-import { formatAgo } from "../format";
+import { activePlatform, formatAgo } from "../format";
 import { useRigSocket, useRigSocketEffects } from "../ws";
 import { NewRunForm } from "./NewRun";
 import { RigRuns } from "./RigRuns";
@@ -33,7 +34,7 @@ export function Rig() {
     <section className="rig-page">
       <header className="page-head">
         <div>
-          <p className="legend crumbs"><Link to="/rigs">Phones</Link> / {rig.platform === "ios" ? "iOS" : "Android"}</p>
+          <p className="legend crumbs"><Link to="/rigs">Phones</Link> / {activePlatform(rig.platform, status) === "ios" ? "iOS" : "Android"}</p>
           <h1>{rig.name}</h1>
         </div>
         <Lamp state={live.connected ? "ok" : "off"} className="socket">{live.connected ? "Live" : "Reconnecting…"}</Lamp>
@@ -43,6 +44,7 @@ export function Rig() {
         <ScreenPanel rigId={rigId} />
         <div className="stack">
           <Readouts status={status} />
+          <RigPhones rigId={rigId} status={status} />
           <NewRunForm rigId={rigId} />
           <RigRuns rigId={rigId} status={status} />
         </div>

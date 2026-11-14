@@ -1,13 +1,15 @@
 // Lane C. Public /api/* (Cloudflare Access) except /api/recipes*.
 import {
-  ApprovalDecision, ApprovalState, CommandInput, CreateRigRequest, type CreateRigResponse, HubError, type Run, type RunDetail,
+  AddPhoneRequest, type AddPhoneResponse, ApprovalDecision, ApprovalState, CommandInput, CreateRigRequest, type CreateRigResponse,
+  HubError, hubErrorCode, type Run, type RunDetail, SetActivePhoneRequest,
   type ApprovalListResponse, type RigListResponse, type RigStatus, RUNNER_DO_NAME, type RunListResponse, type RunnerStatus, type SnapshotResponse,
   StartRunRequest, type StartRunResponse,
 } from "@esp-auto/contracts";
 import { startAgentRun } from "../agent/startRun.js";
 import { newToken, requireAccess, sha256Hex } from "../auth.js";
 import {
-  getApproval, getRig, getRun, insertRig, insertRun, listApprovals, listRigs, listRunEvents, listRuns, newId, newRunId, setRunStatus,
+  getApproval, getRig, getRun, insertRig, insertRigPhone, insertRun, listApprovals, listRigPhones, listRigs, listRunEvents, listRuns, newId,
+  newRunId, setRunStatus,
 } from "../db.js";
 import { frameMeta } from "../hub/frames.js";
 import { cancelRunExecution } from "./cancel.js";
@@ -55,6 +57,41 @@ async function createRig(req: Request, env: Env): Promise<Response> {
   const res: CreateRigResponse = { rigId, bridgeToken, phoneToken, phonePairingUri: phonePairingUri(origin, rigId, phoneToken),
     pairingLink: pairingLink(origin, rigId, phoneToken) };
   return json(res, 201);
+}
+
+/** "Phone N" with N = the rig's phone count + 1, bumped past any name already taken on this rig. */
+function defaultPhoneName(taken: string[]): string {
+  const names = new Set(taken);
+  let n = taken.length + 1;
+  while (names.has(`Phone ${n}`)) n++;
+  return `Phone ${n}`;
+}
+
+/** Pairs one more phone to the rig's board: a new phone token (shown once) and its pairing links, built like createRig's. */
+async function addPhone(req: Request, env: Env, rigId: string): Promise<Response> {
+  const input = await optionalBody(req, AddPhoneRequest);
+  const existing = await listRigPhones(env.DB, rigId);
+  const name = input.name ?? defaultPhoneName(existing.map((p) => p.name));
+  const phoneId = `ph_${newId()}`;
+  const phoneToken = newToken();
+  // Platform is a placeholder until the phone's hello corrects it (DeviceHub), like createRig's default.
+  await insertRigPhone(env.DB, { id: phoneId, rigId, name, platform: "android", createdAt: Date.now(), tokenHash: await sha256Hex(phoneToken) });
+  await hubFor(env, rigId).phonesChanged().catch((e: unknown) => console.error(`rig ${rigId}: phone list not refreshed`, e));
+  const origin = new URL(req.url).origin;
+  const res: AddPhoneResponse = { rigId, phoneId, phoneToken, phonePairingUri: phonePairingUri(origin, rigId, phoneToken),
+    pairingLink: pairingLink(origin, rigId, phoneToken) };
+  return json(res, 201);
+}
+
+/** Switches the board to another of the rig's phones; 409 busy while a run holds the rig (contracts/src/api.ts). */
+async function setActivePhone(req: Request, env: Env, rigId: string): Promise<Response> {
+  const { phoneId } = await body(req, SetActivePhoneRequest);
+  try {
+    return json(await hubFor(env, rigId).setActivePhone(phoneId));
+  } catch (e) {
+    if (hubErrorCode(e) === "busy") return Response.json({ error: "busy", detail: "a run is using this rig" }, { status: 409 });
+    throw e;
+  }
 }
 
 async function getRigs(env: Env): Promise<Response> {
@@ -136,6 +173,8 @@ export const handleApi: Handler = async (req, env) => {
     switch (p.action) {
       case "stop": return stopRig(env, rigId);
       case "resume": return json(await hub.resume());
+      case "phones": return addPhone(req, env, rigId);
+      case "active-phone": return setActivePhone(req, env, rigId);
       case "command": return json(await hub.sendCommand(await body(req, CommandInput)));
       case "snapshot": {
         const res: SnapshotResponse = { frame: frameMeta(await hub.getFrame({})) };

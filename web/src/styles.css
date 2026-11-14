@@ -603,3 +603,18 @@ pre.code { margin: 0; padding: var(--s3); background: var(--card2); border: var(
 
 /* ── Focus halo: last, so it wins over every control's hard shadow ──── */
 :is(button, a, input, textarea, select, summary, [tabindex]):focus-visible { box-shadow: 0 0 0 7px var(--ink); }
+
+/* ── Phones on this board: one board, several phones, one active ─────── */
+.phone-name { font: var(--t-strong); letter-spacing: 0; text-transform: none; overflow: hidden; text-overflow: ellipsis; }
+.phone-row .status-value { font: var(--t-small); color: var(--fg2); }
+.active-tag {
+  display: inline-block; font: var(--t-label); letter-spacing: var(--label-track); text-transform: uppercase;
+  padding: 1px var(--s2); border-radius: 2px; border: 2px solid var(--ink); background: var(--ok); color: var(--card);
+}
+.phone-confirm, .phone-next, .board-pairing {
+  display: grid; gap: var(--s3); padding: var(--s3) var(--s4); border: var(--line); border-radius: var(--radius); background: var(--card2);
+}
+.phone-confirm { border-color: var(--ink); box-shadow: inset 6px 0 0 var(--running); padding-left: calc(var(--s4) + 6px); }
+.phone-next { justify-items: start; }
+.add-board-phone { display: grid; gap: var(--s3); justify-items: start; }
+.board-pairing { background: var(--card); }

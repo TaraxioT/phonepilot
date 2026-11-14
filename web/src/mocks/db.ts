@@ -67,8 +67,14 @@ export function createMockDb(now: () => number = () => Date.now()): MockDb {
   // Fixture timestamps are fixed; make "last seen" read as live.
   android!.status.bridge.lastSeen = t - 4_000;
   android!.status.phone.lastSeen = t - 2_000;
+  // One board, two phones: the iQOO is active; the iPhone is paired too, waiting to be switched to.
+  android!.status.phones = [
+    { id: "ph_01", name: "iQOO 11", platform: "android", online: true, active: true, lastSeen: t - 2_000 },
+    { id: "ph_02", name: "iPhone 16 Pro", platform: "ios", online: false, active: false, lastSeen: t - 3_600_000 },
+  ];
   db.rigs.push(android!);
-  db.rigs.push({ ...Rig.parse({ id: "rig_02", name: "iPhone 16 Pro", platform: "ios", createdAt: t - 86_400_000 }), status: RigStatus.parse(rigOffline) });
+  db.rigs.push({ ...Rig.parse({ id: "rig_02", name: "iPhone 16 Pro", platform: "ios", createdAt: t - 86_400_000 }),
+    status: RigStatus.parse({ ...rigOffline, phones: [{ id: "ph_03", name: "iPhone 16 Pro", platform: "ios", online: false, active: true, lastSeen: null }] }) });
 
   // A running agent run (the phone is busy), and a failed recipe run.
   const agent = Run.parse({ ...runAgent, startedAt: t - 90_000 });

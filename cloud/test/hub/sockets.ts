@@ -56,9 +56,10 @@ export async function socketFrom(res: Response, what = "socket"): Promise<TestSo
 export const bridgeHello = (rigId: string, over: Record<string, unknown> = {}) =>
   ({ t: "hello", role: "bridge", fw: "1.2.3", rigId, mac: "AA:BB:CC:DD:EE:FF", mode: "abs_mouse", bleConnected: true, freeHeap: 150000, ...over });
 
-export async function openBridge(rigId: string, token: string, hello = true): Promise<TestSocket> {
+/** `hello`: false sends none; an object overrides hello fields (e.g. { mode: "touch" } for an android rig's board). */
+export async function openBridge(rigId: string, token: string, hello: boolean | Record<string, unknown> = true): Promise<TestSocket> {
   const s = await openSocket(`/ws/bridge?rig=${rigId}`, { Authorization: `Bearer ${token}` });
-  if (hello) s.send(bridgeHello(rigId));
+  if (hello) s.send(bridgeHello(rigId, hello === true ? {} : hello));
   return s;
 }
 

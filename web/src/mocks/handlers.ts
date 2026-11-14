@@ -1,10 +1,13 @@
 // MSW handlers for every /api route the UI uses. Request bodies are parsed with contract schemas; responses are
 // built from contracts/fixtures (via db.ts) and parsed before they leave, so a shape drift fails loudly here.
 import {
+  AddPhoneRequest,
+  AddPhoneResponse,
   type ApiError,
   CreateRigRequest,
   CreateRigResponse,
   type HubErrorCode,
+  type Platform,
   HUB_ERROR_STATUS,
   RecipeDraft,
   RecipeListResponse,
@@ -19,6 +22,7 @@ import {
   RunRecipeRequest,
   SaveRecipeResponse,
   ScheduleRequest,
+  SetActivePhoneRequest,
   SnapshotResponse,
   StartRunRequest,
   StartRunResponse,
@@ -106,7 +110,8 @@ export function createHandlers(db: MockDb = createMockDb(), opts: HandlerOptions
       // One-click Add phone sends {}: the hub names it "Phone N" and assumes Android until the phone says hello.
       const platform = b.platform ?? "android";
       const name = b.name ?? `Phone ${db.rigs.length + 1}`;
-      db.rigs.push({ id: rigId, name, platform, createdAt: db.now(), status: newRigStatus(rigId, platform, false) });
+      const status = { ...newRigStatus(rigId, platform, false), phones: [{ id: nextId(db, "ph"), name, platform, online: false, active: true, lastSeen: null }] };
+      db.rigs.push({ id: rigId, name, platform, createdAt: db.now(), status });
       const phoneToken = `pt_${crypto.randomUUID().replaceAll("-", "")}`;
       // Dev only: the "phone" scans the code a few seconds later, then its board joins.
       if (opts.live) {
@@ -118,6 +123,43 @@ export function createHandlers(db: MockDb = createMockDb(), opts: HandlerOptions
         phonePairingUri: `phonebridge://pair?u=${encodeURIComponent(location.origin)}&r=${rigId}&t=${phoneToken}`,
         pairingLink: `${location.origin}/pair#r=${encodeURIComponent(rigId)}&t=${phoneToken}`,
       });
+    }),
+    http.post("/api/rigs/:rigId/phones", async ({ request, params }) => {
+      const r = rig(String(params.rigId));
+      if (!r) return fail("not_found", "rig");
+      const b = await body(request, AddPhoneRequest);
+      if (b instanceof Response) return b;
+      const phones = r.status.phones ?? [];
+      const phoneId = nextId(db, "ph");
+      // The hub doesn't know the platform until the phone says hello; Android until then.
+      r.status = { ...r.status, phones: [...phones, { id: phoneId, name: b.name ?? `Phone ${phones.length + 1}`, platform: "android",
+        online: false, active: false, lastSeen: null }] };
+      broadcastStatus(r.id);
+      const phoneToken = `pt_${crypto.randomUUID().replaceAll("-", "")}`;
+      return json(AddPhoneResponse, {
+        rigId: r.id, phoneId, phoneToken,
+        phonePairingUri: `phonebridge://pair?u=${encodeURIComponent(location.origin)}&r=${r.id}&t=${phoneToken}`,
+        pairingLink: `${location.origin}/pair#r=${encodeURIComponent(r.id)}&t=${phoneToken}`,
+      });
+    }),
+    http.post("/api/rigs/:rigId/active-phone", async ({ request, params }) => {
+      const r = rig(String(params.rigId));
+      if (!r) return fail("not_found", "rig");
+      const b = await body(request, SetActivePhoneRequest);
+      if (b instanceof Response) return b;
+      const target = r.status.phones?.find((p) => p.id === b.phoneId);
+      if (!target) return fail("not_found", "phone");
+      if (r.status.activeRunId) return fail("busy", `run ${r.status.activeRunId} is active`);
+      // The board restarts in the target's mode under that mode's Bluetooth name; the rig now speaks for that phone.
+      const on = newRigStatus(r.id, target.platform, target.online);
+      r.status = RigStatus.parse({
+        ...r.status,
+        bridge: { ...r.status.bridge, mode: target.platform === "ios" ? "abs_mouse" : "touch" },
+        phone: { ...on.phone, platform: target.platform, lastSeen: target.lastSeen },
+        phones: r.status.phones!.map((p) => ({ ...p, active: p.id === target.id })),
+      });
+      broadcastStatus(r.id);
+      return json(RigStatus, r.status);
     }),
     http.post("/api/rigs/:rigId/snapshot", ({ params }) => {
       const r = rig(String(params.rigId));
@@ -251,7 +293,17 @@ export function connectMockPhone(db: MockDb, rigId: string) {
   const r = db.rigs.find((x) => x.id === rigId);
   if (!r) return;
   const on = newRigStatus(rigId, r.platform, true);
-  r.status = RigStatus.parse({ ...r.status, phone: on.phone });
+  r.status = RigStatus.parse({ ...r.status, phone: on.phone,
+    phones: r.status.phones?.map((p) => (p.active ? { ...p, online: true, lastSeen: Date.now() } : p)) });
+  pushToRig(rigId, statusMsg(r.status));
+}
+
+/** A phone added with "Add another phone" scans its code and says hello. It stays inactive until switched to. */
+export function connectMockRigPhone(db: MockDb, rigId: string, phoneId: string, platform?: Platform) {
+  const r = db.rigs.find((x) => x.id === rigId);
+  if (!r) return;
+  r.status = RigStatus.parse({ ...r.status,
+    phones: r.status.phones?.map((p) => (p.id === phoneId ? { ...p, online: true, lastSeen: Date.now(), ...(platform ? { platform } : {}) } : p)) });
   pushToRig(rigId, statusMsg(r.status));
 }
 

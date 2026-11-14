@@ -107,7 +107,7 @@ describe("getTree", () => {
   it("tree_req is sent only after the previous command's ack", async () => {
     const { rig, phone, hub } = await rigWithPhone();
     answer(phone, "tree_req", (r) => ({ t: "tree", id: r.id, ...tree() }));
-    const bridge = await openBridge(rig.rigId, rig.bridgeToken);
+    const bridge = await openBridge(rig.rigId, rig.bridgeToken, { mode: "touch" }); // android: no set_mode from the hub
     const cmd = hub.sendCommand({ cmd: { op: "tap", x: 0.5, y: 0.5 } });
     const snap = hub.getTree({});
     const sent = CmdEnvelope.parse(await bridge.next(is("cmd")));
@@ -123,7 +123,8 @@ describe("getTree", () => {
     const { hub } = await rigWithPhone();
     const row = await runInDurableObject(hub, (_h: DeviceHub, state) =>
       state.storage.sql.exec<{ v: string }>("SELECT v FROM hub_state WHERE k = 'state'").one().v);
-    expect(JSON.parse(row).phone.caps).toEqual({ events: true, saveImage: true, launch: false });
+    const phones = Object.values(JSON.parse(row).phones as Record<string, { caps?: unknown }>);
+    expect(phones.map((p) => p.caps)).toEqual([{ events: true, saveImage: true, launch: false }]);
   });
 });
 

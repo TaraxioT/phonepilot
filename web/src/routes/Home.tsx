@@ -10,6 +10,7 @@ import { AddPhone } from "../components/AddPhone";
 import { Lamp } from "../components/Lamp";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { PHASE_LABEL, PHASE_LAMP, rigPhase } from "../components/StatusBadge";
+import { activePlatform, rigLabel } from "../format";
 import { useRigSocket, useRigSocketEffects } from "../ws";
 
 const LAST_RIG_KEY = "esp-auto:rig";
@@ -117,7 +118,7 @@ export function Home() {
               return (
                 <label key={r.id} className="rig-chip" data-checked={r.id === rig.id}>
                   <input type="radio" name="rig" value={r.id} checked={r.id === rig.id} onChange={() => pick(r.id)} />
-                  <Lamp state={PHASE_LAMP[phase]} className="rig-chip-name">{r.name}</Lamp>
+                  <Lamp state={PHASE_LAMP[phase]} className="rig-chip-name">{rigLabel(r.name, s)}</Lamp>
                   <span className="rig-chip-phase">{PHASE_LABEL[phase]}</span>
                 </label>
               );
@@ -125,7 +126,7 @@ export function Home() {
           </div>
         ) : (
           <p className="rig-one" aria-label="Phone">
-            <Lamp state={PHASE_LAMP[rigPhase(status)]} className="rig-chip-name">{rig.name}</Lamp>
+            <Lamp state={PHASE_LAMP[rigPhase(status)]} className="rig-chip-name">{rigLabel(rig.name, status)}</Lamp>
             <span className="rig-chip-phase">{PHASE_LABEL[rigPhase(status)]}</span>
           </p>
         )}
@@ -138,7 +139,7 @@ export function Home() {
           {start.isPending ? "Sending…" : "Send"}
         </PrimaryButton>
         <ul className="chips" aria-label="Suggestions">
-          {suggestions(rig.platform).map((s) => (
+          {suggestions(activePlatform(rig.platform, status)).map((s) => (
             <li key={s}>
               <button type="button" className="chip" onClick={() => { setPrompt(s); box.current?.focus(); }}>{s}</button>
             </li>

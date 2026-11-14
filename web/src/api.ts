@@ -1,5 +1,7 @@
 // HTTP client for /api/*. Every body is parsed with a schema from @esp-auto/contracts; nothing here hand-rolls a shape.
 import {
+  AddPhoneRequest,
+  AddPhoneResponse,
   ApiError,
   CreateRigRequest,
   CreateRigResponse,
@@ -18,6 +20,7 @@ import {
   RunRecipeRequest,
   SaveRecipeResponse,
   ScheduleRequest,
+  SetActivePhoneRequest,
   SnapshotResponse,
   StartRunRequest,
   StartRunResponse,
@@ -91,6 +94,10 @@ export const api = {
   snapshot: (rigId: string) => request(SnapshotResponse, "POST", `/api/rigs/${seg(rigId)}/snapshot`),
   stop: (rigId: string) => request(RigStatus, "POST", `/api/rigs/${seg(rigId)}/stop`),
   resume: (rigId: string) => request(RigStatus, "POST", `/api/rigs/${seg(rigId)}/resume`),
+  addPhone: (rigId: string, body: AddPhoneRequest = {}) =>
+    request(AddPhoneResponse, "POST", `/api/rigs/${seg(rigId)}/phones`, AddPhoneRequest.parse(body)),
+  setActivePhone: (rigId: string, phoneId: string) =>
+    request(RigStatus, "POST", `/api/rigs/${seg(rigId)}/active-phone`, SetActivePhoneRequest.parse({ phoneId })),
   command: (rigId: string, body: z.input<typeof CommandInput>) => request(DeviceAck, "POST", `/api/rigs/${seg(rigId)}/command`, CommandInput.parse(body)),
   runner: () => request(RunnerStatus, "GET", "/api/runner"),
   runs: (rigId?: string) => request(RunListResponse, "GET", rigId ? `/api/runs?rigId=${seg(rigId)}` : "/api/runs"),
@@ -149,6 +156,28 @@ export function useStop(rigId: string) {
 export function useResume(rigId: string) {
   const put = usePutRigStatus();
   return useMutation({ mutationFn: () => api.resume(rigId), onSuccess: put });
+}
+
+/** Pairs one more phone to this rig's board; the result carries the pairing link (shown once, never cached). */
+export function useAddPhone(rigId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body?: AddPhoneRequest) => api.addPhone(rigId, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.rigs }),
+  });
+}
+
+/** Switches the board to another paired phone (the board restarts in that phone's mode). 409 busy during a run. */
+export function useSetActivePhone(rigId: string) {
+  const qc = useQueryClient();
+  const put = usePutRigStatus();
+  return useMutation({
+    mutationFn: (phoneId: string) => api.setActivePhone(rigId, phoneId),
+    onSuccess: (status) => {
+      put(status);
+      void qc.invalidateQueries({ queryKey: keys.rigs });
+    },
+  });
 }
 
 export const useSnapshot = (rigId: string) => useMutation({ mutationFn: () => api.snapshot(rigId) });
