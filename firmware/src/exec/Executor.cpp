@@ -28,6 +28,13 @@ void Executor::submit(const char* json, size_t len, AckSink sink) {
     return;
   }
 
+  if (it.cmd.op == Op::Ui) {  // display state only: never waits behind a gesture or takes a queue slot (F-40)
+    if (hooks_.ui) hooks_.ui(it.cmd);
+    remember(it.id);
+    ack(it, true, nullptr, 0);
+    return;
+  }
+
   if (queue_.size() >= kQueueMax) { ack(it, false, "busy", 0); return; }
   remember(it.id);
   queue_.push_back(std::move(it));
@@ -101,13 +108,24 @@ void Executor::start(Item&& it, uint32_t now) {
       if (!settings_.setRelCalibration(c.cpuX, c.cpuY)) { ack(cur_, false, "internal", 0); return; }
       ack(cur_, true, nullptr, 0);
       return;
+    case Op::SelectPhone:
+      if (hooks_.selectPhone && !hooks_.selectPhone(c)) { ack(cur_, false, "internal", 0); return; }
+      ack(cur_, true, nullptr, 0);
+      return;
+    case Op::SetHw: {
+      const char* err = hooks_.setHw ? hooks_.setHw(c.hw) : nullptr;
+      ack(cur_, err == nullptr, err ? "bad_command" : nullptr, 0);
+      return;
+    }
     case Op::ReleaseAll:  // handled in submit
+    case Op::Ui:
       return;
     default: break;
   }
   if (!hid_.connected()) { ack(cur_, false, "ble_disconnected", 0); return; }
   build(c);
   if (ops_.empty()) { ack(cur_, true, nullptr, 0); return; }
+  if (hooks_.action) hooks_.action(c);
   running_ = true;
   next_ = 0;
 }

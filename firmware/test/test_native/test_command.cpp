@@ -17,7 +17,7 @@ static void test_every_valid_cmd_fixture_parses() {
   for (auto& f : files) {
     Command c; std::string id;
     TEST_ASSERT_EQUAL_MESSAGE((int)ParseResult::Ok, (int)parse(readFixture(f), c, id), f.c_str());
-    TEST_ASSERT_EQUAL_STRING("01JCF8Z5Q7H3K9M2N4P6R8T0VW", id.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(26, id.size(), f.c_str());
   }
 }
 static void test_every_invalid_cmd_fixture_rejected_with_id() {
@@ -128,7 +128,94 @@ static void test_hello_and_event_json_match_fixtures() {
   TEST_ASSERT_TRUE(sameJson(R"({"t":"evt","kind":"mode_changed"})", eventJson("mode_changed", nullptr)));
 }
 
+// ── fw 0.3.0 ops ──
+static void test_new_ops_fixture_fields() {
+  Command c; std::string id;
+  TEST_ASSERT_EQUAL((int)ParseResult::Ok, (int)parse(readFixture("CmdEnvelope.select_phone.json"), c, id));
+  TEST_ASSERT_TRUE(c.op == Op::SelectPhone);
+  TEST_ASSERT_FALSE(c.phoneNull);
+  TEST_ASSERT_EQUAL_STRING("ph_01JCF8Z5Q7H3K9M2N4P6R8T0VW", c.phoneId.c_str());
+  TEST_ASSERT_EQUAL((int)ParseResult::Ok, (int)parse(readFixture("CmdEnvelope.select_phone_any.json"), c, id));
+  TEST_ASSERT_TRUE(c.phoneNull);
+  TEST_ASSERT_EQUAL((int)ParseResult::Ok, (int)parse(readFixture("CmdEnvelope.ui.json"), c, id));
+  TEST_ASSERT_TRUE(c.op == Op::Ui);
+  TEST_ASSERT_EQUAL_STRING("iQOO", c.uiPhone.c_str());
+  TEST_ASSERT_TRUE(c.uiRun == UiRun::Working);
+  TEST_ASSERT_TRUE(c.uiHasTask);
+  TEST_ASSERT_EQUAL_STRING("Send the photo to Mum", c.uiTask.c_str());
+  TEST_ASSERT_EQUAL(4, c.uiStep);
+  TEST_ASSERT_EQUAL((int)ParseResult::Ok, (int)parse(readFixture("CmdEnvelope.ui_idle.json"), c, id));
+  TEST_ASSERT_TRUE(c.uiRun == UiRun::Idle);
+  TEST_ASSERT_FALSE(c.uiHasTask);
+  TEST_ASSERT_EQUAL(-1, c.uiStep);
+  TEST_ASSERT_EQUAL((int)ParseResult::Ok, (int)parse(readFixture("CmdEnvelope.set_hw.json"), c, id));
+  TEST_ASSERT_TRUE(c.op == Op::SetHw);
+  TEST_ASSERT_TRUE(*c.hw.screen);
+  TEST_ASSERT_EQUAL(8, *c.hw.sda); TEST_ASSERT_EQUAL(9, *c.hw.scl); TEST_ASSERT_EQUAL(0x3C, *c.hw.addr);
+  TEST_ASSERT_TRUE(*c.hw.ws2812); TEST_ASSERT_EQUAL(16, *c.hw.ledPin);
+}
+static void test_new_ops_limits() {
+  const char* ok[] = {
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ui","phone":"","run":"done"}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ui","phone":"123456789012345678901234","run":"failed","step":999}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"set_hw"}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"set_hw","screen":false,"led":"none"}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"set_hw","i2cAddr":61,"sda":0,"scl":48}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"select_phone","phoneId":"x"}})",
+  };
+  for (auto* s : ok) { Command c; std::string id; TEST_ASSERT_EQUAL_MESSAGE((int)ParseResult::Ok, (int)parse(s, c, id), s); }
+  const char* bad[] = {
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ui","phone":"1234567890123456789012345","run":"idle"}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ui","run":"idle"}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ui","phone":"a","run":"idle","task":"tab	here"}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ui","phone":"a","run":"idle","task":"12345678901234567890123456789012345678901234567890123456789012345"}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ui","phone":"a","run":"idle","step":1000}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ui","phone":"a","run":"idle","step":1.5}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ui","phone":"a","run":"idle","step":-1}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"set_hw","sda":49}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"set_hw","scl":-1}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"set_hw","ledPin":4.5}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"set_hw","led":"neopixel"}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"set_hw","screen":"yes"}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"select_phone"}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"select_phone","phoneId":""}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"select_phone","phoneId":"12345678901234567890123456789012345678901"}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"select_phone","phoneId":7}})",
+  };
+  for (auto* s : bad) { Command c; std::string id; TEST_ASSERT_EQUAL_MESSAGE((int)ParseResult::BadCommand, (int)parse(s, c, id), s); }
+}
+static void test_select_phone_keep_extension() {
+  Command c; std::string id;
+  TEST_ASSERT_EQUAL((int)ParseResult::Ok, (int)parse(R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"select_phone","phoneId":"ph_2","keep":["ph_1","ph_2"]}})", c, id));
+  TEST_ASSERT_TRUE(c.hasKeep);
+  TEST_ASSERT_EQUAL(2, c.keep.size());
+  // Not in the contract yet: a malformed keep is ignored like any unknown field, the command still runs.
+  TEST_ASSERT_EQUAL((int)ParseResult::Ok, (int)parse(R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"select_phone","phoneId":"ph_2","keep":[7]}})", c, id));
+  TEST_ASSERT_FALSE(c.hasKeep);
+  TEST_ASSERT_EQUAL((int)ParseResult::Ok, (int)parse(readFixture("CmdEnvelope.select_phone.json"), c, id));
+  TEST_ASSERT_FALSE(c.hasKeep);
+}
+static void test_hello_v030_matches_fixtures() {
+  Hello h;
+  h.fw = "0.3.0"; h.rigId = "rig_01"; h.mac = "80:65:99:a7:f4:28"; h.mode = PointerMode::AbsMouse; h.bleConnected = true;
+  h.freeHeap = 171000; h.name = "Clicker-F429";
+  h.hw.screen = true; h.hw.sda = 8; h.hw.scl = 9; h.hw.addr = 60;
+  h.phones = {"ph_01", "ph_02"};
+  h.hasActivePhone = true; h.activePhone = "ph_02"; h.peerPhone = "ph_02";
+  TEST_ASSERT_TRUE_MESSAGE(sameJson(readFixture("BridgeHello.v030.json"), helloJson(h)), helloJson(h).c_str());
+  Hello n;
+  n.fw = "0.3.0"; n.rigId = "rig_01"; n.mac = "80:65:99:a7:f4:28"; n.mode = PointerMode::Touch; n.freeHeap = 171000;
+  n.name = "Clicker-F429"; n.hw.ws2812 = true; n.hw.ledPin = 16;
+  TEST_ASSERT_TRUE_MESSAGE(sameJson(readFixture("BridgeHello.v030_no_screen.json"), helloJson(n)), helloJson(n).c_str());
+  TEST_ASSERT_TRUE(sameJson(readFixture("BridgeEvent.phone_claimed.json"), eventJson("phone_claimed", "ph_01")));
+  TEST_ASSERT_TRUE(sameJson(readFixture("BridgeEvent.button.json"), eventJson("button", "long")));
+}
+
 void run_command_tests() {
+  RUN_TEST(test_new_ops_fixture_fields);
+  RUN_TEST(test_new_ops_limits);
+  RUN_TEST(test_hello_v030_matches_fixtures);
+  RUN_TEST(test_select_phone_keep_extension);
   RUN_TEST(test_every_valid_cmd_fixture_parses);
   RUN_TEST(test_every_invalid_cmd_fixture_rejected_with_id);
   RUN_TEST(test_tap_fixture_fields);

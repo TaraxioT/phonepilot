@@ -261,3 +261,15 @@ Large layouts (tablet / foldable unfolded): two columns, status left, AI activit
   - A webhook without a phone uses the schedule's phone, then the routine's default phone, then the only phone of that
     kind. Schedules on a phone without a Clicker are kept; each run is skipped with `needs_clicker`.
   - Migration 0004 also adds index `runs_phone_started` (additive).
+- **D-10 Clicker hardware (from the 01Space schematic).** ESP32-S3FN4R2 (4 MB flash / 2 MB PSRAM → `s3_4mb`). Screen:
+  SSD1315 (SSD1306-compatible) 72×40 at 0x3C on **SDA 41 / SCL 40** (neither candidate pair in the brief). There **is** a
+  controllable WS2812B-1515 RGB LED on **GPIO39**, so the full LED language is implemented (external WS2812 on GPIO16 via
+  `set_hw` still supported). LED colours: blue #2563EB, amber #F2B632, green #2BD576, cyan #22D3EE, red #FF5A5F, purple
+  #A855F7 (LEDGER F-42; added to `design/tokens.json` in Phase 2).
+- **D-11 B button.** Short = wake + status card; 3 s hold = attach mode for 120 s; the "erase Wi-Fi and server settings"
+  hold moved from 5 s to **10 s** (with an on-screen countdown) so it can't fire right after a 3 s attach press.
+- **D-12 `select_phone.keep`** (firmware lane request, accepted): the server sends every phone id attached to the
+  Clicker; the Clicker forgets bond records for other ids, so a handset re-added after "clear phones" (new id, pairing
+  only in Settings) isn't held by its deleted id. Bluetooth filtering relies on bond-key address resolution, unverified on
+  real phones, so advertising alternates 20 s filtered / 8 s open until the selected phone is seen getting through
+  (other phones are still dropped): worst case a slower reconnect, never a locked-out phone.

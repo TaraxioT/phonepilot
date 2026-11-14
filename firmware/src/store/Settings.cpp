@@ -24,11 +24,12 @@ char modeSuffix(PointerMode m) {
     default: return 'R';
   }
 }
-std::string bleName(const uint8_t mac[6], PointerMode m) {
-  char buf[24];
-  snprintf(buf, sizeof buf, "PhoneBridge-%02X%02X-%c", mac[4], mac[5], modeSuffix(m));
+std::string bleBaseName(const uint8_t mac[6]) {
+  char buf[16];
+  snprintf(buf, sizeof buf, "Clicker-%02X%02X", mac[4], mac[5]);
   return buf;
 }
+std::string bleName(const uint8_t mac[6], PointerMode m) { return bleBaseName(mac) + "-" + modeSuffix(m); }
 void modeAddress(const uint8_t mac[6], PointerMode m, uint8_t out[6]) {
   // Reverse into NimBLE order, then mix the mode into the top octet; the two top bits mark a static random address.
   for (int i = 0; i < 6; i++) out[i] = mac[5 - i];

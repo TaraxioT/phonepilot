@@ -55,8 +55,13 @@ MemKv kv;
 Settings* settings = nullptr;
 Executor* ex = nullptr;
 Sink sink;
-int restarts = 0, statusCalls = 0, otaCalls = 0;
+int restarts = 0, statusCalls = 0, otaCalls = 0, uiCalls = 0, selectCalls = 0, actionCalls = 0;
 PointerMode restartMode;
+std::string lastSelect, lastUiPhone;
+bool lastSelectNull = false, selectResult = true;
+const char* setHwResult = nullptr;
+hw::Patch lastHw;
+Command lastAction;
 
 void fresh(PointerMode mode) {
   gNow = 1000;
@@ -69,6 +74,13 @@ void fresh(PointerMode mode) {
   hooks.restart = [](PointerMode m) { restarts++; restartMode = m; };
   hooks.status = [] { statusCalls++; };
   hooks.ota = [](const std::string&, const std::string&) { otaCalls++; };
+  uiCalls = selectCalls = actionCalls = 0;
+  selectResult = true;
+  setHwResult = nullptr;
+  hooks.selectPhone = [](const Command& c) { selectCalls++; lastSelect = c.phoneId; lastSelectNull = c.phoneNull; return selectResult; };
+  hooks.ui = [](const Command& c) { uiCalls++; lastUiPhone = c.uiPhone; };
+  hooks.setHw = [](const hw::Patch& p) { lastHw = p; return setHwResult; };
+  hooks.action = [](const Command& c) { actionCalls++; lastAction = c; };
   ex = new Executor(hid, *settings, hooks);
   sink = Sink();
 }
@@ -333,7 +345,62 @@ static void test_unparseable_is_dropped_without_ack() {
   TEST_ASSERT_EQUAL_STRING("123", sink.last.id.c_str());
 }
 
+// ── fw 0.3.0 ──
+static void test_ui_runs_at_once_even_behind_a_long_press_and_full_queue() {
+  fresh(PointerMode::Touch);
+  submit(LONG_PRESS_2000); runFor(50);
+  for (int i = 0; i < 8; i++) {
+    char id[27]; snprintf(id, sizeof id, "01JCF8Z5Q7H3K9M2N4P6R8T1%02d", i);
+    submit(env(id, R"({"op":"key","key":"a"})"));
+  }
+  const int before = sink.acks;
+  submit(readFixtureCmd("ui"));
+  TEST_ASSERT_EQUAL(1, uiCalls);           // applied immediately
+  TEST_ASSERT_EQUAL(before + 1, sink.acks);  // acked ok, not busy
+  TEST_ASSERT_TRUE(sink.last.ok);
+  TEST_ASSERT_EQUAL_STRING("iQOO", lastUiPhone.c_str());
+  TEST_ASSERT_TRUE(hid.fingerDown);        // the long press is untouched
+  submit(readFixtureCmd("ui"));            // duplicate id: re-acked, not applied again
+  TEST_ASSERT_EQUAL(1, uiCalls);
+}
+static void test_select_phone_and_set_hw_hooks() {
+  fresh(PointerMode::Touch);
+  hid.isConnected = false;  // neither needs BLE
+  submit(readFixtureCmd("select_phone")); run();
+  TEST_ASSERT_TRUE(sink.last.ok);
+  TEST_ASSERT_EQUAL(1, selectCalls);
+  TEST_ASSERT_EQUAL_STRING("ph_01JCF8Z5Q7H3K9M2N4P6R8T0VW", lastSelect.c_str());
+  submit(readFixtureCmd("select_phone_any")); run();
+  TEST_ASSERT_TRUE(lastSelectNull);
+  selectResult = false;  // e.g. NVS write failed
+  submit(env(ID3, R"({"op":"select_phone","phoneId":"ph_x"})")); run();
+  TEST_ASSERT_FALSE(sink.last.ok);
+  TEST_ASSERT_EQUAL_STRING("internal", sink.last.err.c_str());
+  submit(readFixtureCmd("set_hw")); run();
+  TEST_ASSERT_TRUE(sink.last.ok);
+  TEST_ASSERT_EQUAL(16, *lastHw.ledPin);
+  setHwResult = "set_hw: led pin not usable";
+  submit(env(ID1, R"({"op":"set_hw","ledPin":20})")); run();
+  TEST_ASSERT_FALSE(sink.last.ok);
+  TEST_ASSERT_EQUAL_STRING("bad_command", sink.last.err.c_str());
+}
+static void test_action_hook_only_for_hid_commands_that_run() {
+  fresh(PointerMode::Touch);
+  submit(TAP_ID1); run();
+  TEST_ASSERT_EQUAL(1, actionCalls);
+  TEST_ASSERT_TRUE(lastAction.op == Op::Tap);
+  TEST_ASSERT_FLOAT_WITHIN(1e-6, 0.5f, lastAction.x);
+  submit(readFixtureCmd("status")); run();
+  TEST_ASSERT_EQUAL(1, actionCalls);
+  hid.isConnected = false;  // acked ble_disconnected: nothing to echo
+  submit(TAP_ID2); run();
+  TEST_ASSERT_EQUAL(1, actionCalls);
+}
+
 void run_exec_tests() {
+  RUN_TEST(test_ui_runs_at_once_even_behind_a_long_press_and_full_queue);
+  RUN_TEST(test_select_phone_and_set_hw_hooks);
+  RUN_TEST(test_action_hook_only_for_hid_commands_that_run);
   RUN_TEST(test_duplicate_id_reacked_not_executed);
   RUN_TEST(test_disconnect_releases_all);
   RUN_TEST(test_type_non_ascii_rejected_bad_command);

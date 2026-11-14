@@ -161,7 +161,8 @@ static void test_setup_status_worst_case_fits() {
   s.rigId = std::string(64, 'r');
   s.err = std::string(64, 'e');
   s.bleConnected = true;
-  TEST_ASSERT_TRUE(statusJson(s).size() <= kMaxValueBytes);
+  s.phoneId = std::string(40, 'p');
+  TEST_ASSERT_TRUE_MESSAGE(statusJson(s).size() <= kMaxValueBytes, std::to_string(statusJson(s).size()).c_str());
 }
 
 // ── WifiNetworkList ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -246,7 +247,25 @@ static void test_setup_server_tracker() {
   TEST_ASSERT_EQUAL((int)ServerState::Unset, (int)t.state());
 }
 
+static void test_setup_claim_and_status_phone() {
+  Command c;
+  TEST_ASSERT_EQUAL((int)Parse::Ok, (int)parse(readFixture("SetupCommand.claim.json"), &c));
+  TEST_ASSERT_EQUAL((int)Op::Claim, (int)c.op);
+  TEST_ASSERT_EQUAL_STRING("ph_01", c.phoneId.c_str());
+  TEST_ASSERT_EQUAL((int)Parse::Invalid, (int)parse("{\"op\":\"claim\"}"));
+  TEST_ASSERT_EQUAL((int)Parse::Invalid, (int)parse("{\"op\":\"claim\",\"phoneId\":7}"));
+  TEST_ASSERT_EQUAL((int)Parse::Invalid, (int)parse("{\"op\":\"claim\",\"phoneId\":\"" + std::string(41, 'p') + "\"}"));
+  Status s;
+  s.fw = "0.3.0"; s.mode = PointerMode::Touch; s.wifi = WifiState::Connected; s.ssid = "Home"; s.ip = "192.168.1.40";
+  s.hasRssi = true; s.rssi = -52; s.server = ServerState::Online; s.rigId = "rig_01"; s.bleConnected = true;
+  s.phoneId = "ph_01";
+  assertSameJson(readFixture("SetupStatus.claimed.json"), statusJson(s));
+  s.phoneId.clear();
+  TEST_ASSERT_TRUE(statusJson(s).find("phoneId") == std::string::npos);
+}
+
 void run_setup_tests() {
+  RUN_TEST(test_setup_claim_and_status_phone);
   RUN_TEST(test_setup_valid_fixtures_parse);
   RUN_TEST(test_setup_invalid_fixtures_rejected);
   RUN_TEST(test_setup_bad_json_vs_invalid);

@@ -3,6 +3,10 @@
   "id": "01JCF8Z5Q7H3K9M2N4P6R8T0VX",
   "cmd": {
     "op": "select_phone",
-    "phoneId": "ph_01JCF8Z5Q7H3K9M2N4P6R8T0VW"
+    "phoneId": "ph_01JCF8Z5Q7H3K9M2N4P6R8T0VW",
+    "keep": [
+      "ph_01JCF8Z5Q7H3K9M2N4P6R8T0VW",
+      "ph_02"
+    ]
   }
 }

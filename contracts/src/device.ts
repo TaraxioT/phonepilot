@@ -35,8 +35,11 @@ export const DeviceCommand = z.discriminatedUnion("op", [
    * has no bond for yet opens advertising to new bonds: the next new bond is recorded for this phoneId (also when the
    * phone never sends a setup `claim`, e.g. an iPhone pairing in Settings). null = no filter (any bond, plus new ones).
    * The mode (touch / abs_mouse) is still set with set_mode; send set_mode first when the kind changes.
+   * keep (optional): every phone id the server still has attached to this Clicker; the Clicker forgets its bond records
+   * for any other id, so a handset re-added under a new id (after "clear phones") isn't held by its deleted id.
    */
-  z.object({ op: z.literal("select_phone"), phoneId: z.string().min(1).max(40).nullable() }),
+  z.object({ op: z.literal("select_phone"), phoneId: z.string().min(1).max(40).nullable(),
+    keep: z.array(z.string().min(1).max(40)).max(16).optional() }),
   /**
    * What only the hub knows, for the Clicker's screen and LEDs. Sent on run events and phone switches, throttled
    * (≤ 2/s). Text is printable ASCII (the screen font); the hub transliterates names.

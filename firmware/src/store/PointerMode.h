@@ -9,7 +9,9 @@ const char* modeName(PointerMode m);
 bool parseMode(const char* s, PointerMode& out);
 /** BLE name suffix: T (touch), A (abs_mouse), R (rel_mouse). */
 char modeSuffix(PointerMode m);
-/** `PhoneBridge-XXXX-<M>`; XXXX = last 4 hex digits of the MAC. `mac` is in display order (mac[0] = first octet). */
+/** `Clicker-XXXX` (fw ≥ 0.3.0; was PhoneBridge-XXXX); XXXX = last 4 hex digits of the MAC (display order, mac[0] first). */
+std::string bleBaseName(const uint8_t mac[6]);
+/** `Clicker-XXXX-<M>`: the advertised name, one per mode. */
 std::string bleName(const uint8_t mac[6], PointerMode m);
 /**
  * Static random BLE address for a mode, derived from the MAC. Output is in NimBLE byte order (out[5] = most

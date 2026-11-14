@@ -20,6 +20,15 @@ struct ExecHooks {
   std::function<void()> status;
   /** ota: already acked; start the verified download (F5). */
   std::function<void(const std::string& url, const std::string& sha256)> ota;
+  // ── fw 0.3.0 ──
+  /** select_phone: persist the choice and apply it (drop other links, filter advertising). false → ack internal. */
+  std::function<bool(const Command&)> selectPhone;
+  /** ui: hub state for the screen and LEDs. Runs at once (not queued behind gestures), acked ok. */
+  std::function<void(const Command&)> ui;
+  /** set_hw: validate and store; returns nullptr, or a reason (acked bad_command). */
+  std::function<const char*(const hw::Patch&)> setHw;
+  /** A HID command is starting (tap echo on the screen). Called only when it will actually run. */
+  std::function<void(const Command&)> action;
 };
 
 class Executor {

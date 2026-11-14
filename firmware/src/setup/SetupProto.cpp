@@ -2,6 +2,7 @@
 #include <ArduinoJson.h>
 #include <algorithm>
 #include <cstring>
+#include "bond/PhoneBonds.h"
 
 namespace bridgesetup {
 namespace {
@@ -60,6 +61,11 @@ Parse parseCommand(const char* json, size_t len, Command& out) {
     c.op = Op::SetServer;
     if (!str(o["origin"], 1, 120, c.origin) || !httpsOrigin(c.origin)) return Parse::Invalid;
     if (!str(o["rigId"], 1, 64, c.rigId) || !str(o["bridgeToken"], 1, 128, c.bridgeToken)) return Parse::Invalid;
+  } else if (op == "claim") {
+    c.op = Op::Claim;
+    if (!o["phoneId"].is<const char*>()) return Parse::Invalid;
+    c.phoneId = o["phoneId"].as<const char*>();
+    if (!bonds::validPhoneId(c.phoneId)) return Parse::Invalid;
   } else {
     return Parse::Invalid;
   }
@@ -123,6 +129,7 @@ std::string statusJson(const Status& s, bool withRssi) {
   if (!s.rigId.empty()) d["rigId"] = s.rigId;
   if (!s.err.empty()) d["err"] = s.err;
   d["bleConnected"] = s.bleConnected;
+  if (!s.phoneId.empty()) d["phoneId"] = s.phoneId;
   std::string out;
   serializeJson(d, out);
   return out;

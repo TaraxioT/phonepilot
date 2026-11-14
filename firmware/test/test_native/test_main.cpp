@@ -8,6 +8,10 @@ void run_exec_tests();
 void run_backoff_tests();
 void run_ota_tests();
 void run_setup_tests();
+void run_bond_tests();
+void run_hw_tests();
+void run_ui_tests();
+void run_screen_tests();
 
 void setUp() {}
 void tearDown() {}
@@ -21,5 +25,9 @@ int main(int, char**) {
   run_backoff_tests();
   run_ota_tests();
   run_setup_tests();
+  run_bond_tests();
+  run_hw_tests();
+  run_ui_tests();
+  run_screen_tests();
   return UNITY_END();
 }

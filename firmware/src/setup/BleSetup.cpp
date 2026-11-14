@@ -3,6 +3,7 @@
 #include <NimBLEDevice.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
+#include <algorithm>
 #include <deque>
 #include <map>
 #include <mutex>
@@ -32,7 +33,11 @@ NimBLECharacteristic* networksChr = nullptr;
 NimBLECharacteristic* controlChr = nullptr;
 
 std::mutex mu;                       // guards everything below that the BLE host / Wi-Fi event tasks touch
-std::deque<bridgesetup::Command> queue;
+struct Queued {
+  bridgesetup::Command cmd;
+  bonds::Addr peer;  // identity address of the link that wrote it (claim)
+};
+std::deque<Queued> queue;
 struct Sub { std::string peer; bool on; };
 std::map<const NimBLECharacteristic*, std::map<uint16_t, Sub>> subs;
 struct {
@@ -57,7 +62,9 @@ class ControlCallbacks : public NimBLECharacteristicCallbacks {
     if (p == bridgesetup::Parse::Invalid) { pendingRc = kAttInvalid; return; }
     std::lock_guard<std::mutex> l(mu);
     if (queue.size() >= kMaxQueued) { pendingRc = kAttBusy; return; }
-    queue.push_back(cmd);
+    std::string id = info.getIdAddress().toString();
+    std::transform(id.begin(), id.end(), id.begin(), [](unsigned char ch) { return (char)std::tolower(ch); });
+    queue.push_back(Queued{cmd, bonds::Addr{id, (uint8_t)(info.getIdAddress().getType() & 1)}});
     log_i("setup command %d from %s", (int)cmd.op, info.getAddress().toString().c_str());
   }
 };
@@ -144,7 +151,7 @@ void finishScan(int n) {
   publish(networksChr, json, true);
 }
 
-void run(const bridgesetup::Command& c, uint32_t now) {
+void run(const bridgesetup::Command& c, const bonds::Addr& peer, uint32_t now) {
   switch (c.op) {
     case bridgesetup::Op::ScanWifi: {
       if (scanning) break;  // the running scan answers this one too
@@ -185,6 +192,10 @@ void run(const bridgesetup::Command& c, uint32_t now) {
       provisioning::forget();
       deps.restart(300);
       break;
+    case bridgesetup::Op::Claim:
+      log_i("setup: %s claims to be %s", peer.mac.c_str(), c.phoneId.c_str());
+      if (deps.claim) deps.claim(c.phoneId, peer);
+      break;
   }
 }
 
@@ -213,6 +224,7 @@ bridgesetup::Status status() {
   if (s.wifi != WifiState::Connected && !wifiErr.empty()) s.err = wifiErr;
   else if (s.server == ServerState::AuthFailed || s.server == ServerState::Unreachable) s.err = t.err();
   s.bleConnected = deps.hid->connected();
+  if (deps.peerPhone) s.phoneId = deps.peerPhone();
   return s;
 }
 
@@ -246,14 +258,14 @@ void begin(const Deps& d) {
 void loop(uint32_t now) {
   if (!statusChr) return;
   for (;;) {
-    bridgesetup::Command c;
+    Queued q;
     {
       std::lock_guard<std::mutex> l(mu);
       if (queue.empty()) break;
-      c = queue.front();
+      q = queue.front();
       queue.pop_front();
     }
-    run(c, now);
+    run(q.cmd, q.peer, now);
   }
   if (scanning) {
     const int16_t n = WiFi.scanComplete();
@@ -279,6 +291,11 @@ void loop(uint32_t now) {
     publish(statusChr, bridgesetup::statusJson(s), changed);
     if (changed) log_i("setup status %s", key.c_str());
   }
+}
+
+WifiState wifiState() {
+  std::lock_guard<std::mutex> l(mu);
+  return wifi.state;
 }
 
 }  // namespace blesetup

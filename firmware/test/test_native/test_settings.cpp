@@ -75,8 +75,8 @@ static void test_pointer_mode_names() {
 }
 static void test_ble_name_and_mode_address() {
   const uint8_t mac[6] = {0x80, 0x65, 0x99, 0xa7, 0xf4, 0x2a};
-  TEST_ASSERT_EQUAL_STRING("PhoneBridge-F42A-T", bleName(mac, PointerMode::Touch).c_str());
-  TEST_ASSERT_EQUAL_STRING("PhoneBridge-F42A-R", bleName(mac, PointerMode::RelMouse).c_str());
+  TEST_ASSERT_EQUAL_STRING("Clicker-F42A-T", bleName(mac, PointerMode::Touch).c_str());
+  TEST_ASSERT_EQUAL_STRING("Clicker-F42A-R", bleName(mac, PointerMode::RelMouse).c_str());
   uint8_t a[6], b[6];
   modeAddress(mac, PointerMode::Touch, a);
   modeAddress(mac, PointerMode::AbsMouse, b);

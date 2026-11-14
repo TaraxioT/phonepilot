@@ -2,6 +2,7 @@
 #include <ArduinoJson.h>
 #include <cmath>
 #include <cstring>
+#include "bond/PhoneBonds.h"
 #include "hid/Keymap.h"
 
 namespace {
@@ -47,6 +48,29 @@ bool httpsUrl(const char* s) {
   const size_t hostLen = strcspn(host, "/?#");
   if (hostLen == 0) return false;
   for (const char* p = s; *p; p++) if ((unsigned char)*p <= 0x20 || (unsigned char)*p >= 0x7F) return false;
+  return true;
+}
+/** Printable ASCII (0x20–0x7E) of at most maxLen chars (z.string().max(n).regex(/^[\x20-\x7E]*$/)). */
+bool printable(JsonVariantConst v, size_t maxLen, std::string& out) {
+  const char* s;
+  if (!str(v, s)) return false;
+  const size_t n = strlen(s);
+  if (n > maxLen) return false;
+  for (size_t i = 0; i < n; i++) if ((unsigned char)s[i] < 0x20 || (unsigned char)s[i] > 0x7E) return false;
+  out.assign(s, n);
+  return true;
+}
+/** True when the object has the key at all (null counts as present: zod .nullable() without .optional()). */
+bool hasKey(JsonObjectConst o, const char* key) {
+  for (JsonPairConst kv : o) if (kv.key() == key) return true;
+  return false;
+}
+bool optPin(JsonObjectConst c, const char* key, std::optional<uint8_t>& out) {
+  JsonVariantConst v = c[key];
+  if (v.isNull()) return true;
+  long n;
+  if (!integer(v, 0, 48, 0, false, n)) return false;
+  out = (uint8_t)n;
   return true;
 }
 bool sha256Hex(const char* s) {
@@ -126,6 +150,70 @@ bool parseCmd(JsonObjectConst c, Command& out) {
     out.op = Op::SetRelCalibration;
     return positive(c["countsPerUnitX"], out.cpuX) && positive(c["countsPerUnitY"], out.cpuY);
   }
+  if (!strcmp(op, "select_phone")) {
+    out.op = Op::SelectPhone;
+    if (!hasKey(c, "phoneId")) return false;
+    // `keep` is not in the contract yet (F-37): when it is a valid list it is used, otherwise ignored like any
+    // unknown field.
+    if (c["keep"].is<JsonArrayConst>() && c["keep"].size() <= 16) {
+      std::vector<std::string> keep;
+      bool ok = true;
+      for (JsonVariantConst k : c["keep"].as<JsonArrayConst>()) {
+        const char* s;
+        if (!str(k, s) || !bonds::validPhoneId(s)) { ok = false; break; }
+        keep.push_back(s);
+      }
+      if (ok) { out.hasKeep = true; out.keep = std::move(keep); }
+    }
+    JsonVariantConst v = c["phoneId"];
+    if (v.isNull()) { out.phoneNull = true; return true; }
+    const char* s;
+    if (!str(v, s) || !bonds::validPhoneId(s)) return false;
+    out.phoneId = s;
+    return true;
+  }
+  if (!strcmp(op, "ui")) {
+    out.op = Op::Ui;
+    if (!printable(c["phone"], 24, out.uiPhone)) return false;
+    const char* r;
+    if (!str(c["run"], r)) return false;
+    if (!strcmp(r, "idle")) out.uiRun = UiRun::Idle;
+    else if (!strcmp(r, "working")) out.uiRun = UiRun::Working;
+    else if (!strcmp(r, "done")) out.uiRun = UiRun::Done;
+    else if (!strcmp(r, "failed")) out.uiRun = UiRun::Failed;
+    else return false;
+    if (!c["task"].isNull()) {
+      if (!printable(c["task"], 64, out.uiTask)) return false;
+      out.uiHasTask = true;
+    }
+    if (!c["step"].isNull()) {
+      long n;
+      if (!integer(c["step"], 0, 999, 0, false, n)) return false;
+      out.uiStep = (int16_t)n;
+    }
+    return true;
+  }
+  if (!strcmp(op, "set_hw")) {
+    out.op = Op::SetHw;
+    JsonVariantConst s = c["screen"];
+    if (!s.isNull()) { if (!s.is<bool>()) return false; out.hw.screen = s.as<bool>(); }
+    if (!optPin(c, "sda", out.hw.sda) || !optPin(c, "scl", out.hw.scl) || !optPin(c, "ledPin", out.hw.ledPin)) return false;
+    JsonVariantConst a = c["i2cAddr"];
+    if (!a.isNull()) {
+      long n;
+      if (!integer(a, 0x3c, 0x3d, 0, false, n)) return false;
+      out.hw.addr = (uint8_t)n;
+    }
+    JsonVariantConst l = c["led"];
+    if (!l.isNull()) {
+      const char* m;
+      if (!str(l, m)) return false;
+      if (!strcmp(m, "ws2812")) out.hw.ws2812 = true;
+      else if (!strcmp(m, "none")) out.hw.ws2812 = false;
+      else return false;
+    }
+    return true;
+  }
   if (!strcmp(op, "ota")) {
     out.op = Op::Ota;
     const char *u, *h;
@@ -177,6 +265,30 @@ std::string helloJson(const char* fw, const std::string& rigId, const std::strin
   doc["mode"] = modeName(mode);
   doc["bleConnected"] = bleConnected;
   doc["freeHeap"] = freeHeap;
+  std::string s;
+  serializeJson(doc, s);
+  return s;
+}
+
+std::string helloJson(const Hello& h) {
+  JsonDocument doc;
+  doc["t"] = "hello";
+  doc["role"] = "bridge";
+  doc["fw"] = h.fw;
+  doc["rigId"] = h.rigId;
+  doc["mac"] = h.mac;
+  doc["mode"] = modeName(h.mode);
+  doc["bleConnected"] = h.bleConnected;
+  doc["freeHeap"] = h.freeHeap;
+  doc["name"] = h.name;
+  JsonDocument hwDoc;
+  deserializeJson(hwDoc, hw::reportJson(h.hw));
+  doc["hw"] = hwDoc.as<JsonVariantConst>();
+  JsonArray ph = doc["phones"].to<JsonArray>();
+  for (size_t i = 0; i < h.phones.size() && i < 16; i++) ph.add(h.phones[i]);
+  if (h.hasActivePhone) doc["activePhone"] = h.activePhone;
+  else doc["activePhone"] = nullptr;
+  if (!h.peerPhone.empty()) doc["peerPhone"] = h.peerPhone;
   std::string s;
   serializeJson(doc, s);
   return s;

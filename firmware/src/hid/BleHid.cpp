@@ -4,6 +4,14 @@
 #include <NimBLEHIDDevice.h>
 #include <esp_mac.h>
 #include "hid/ReportMap.h"
+#include <algorithm>
+
+static bonds::Addr toAddr(const NimBLEAddress& a) {
+  // Identity addresses come back as public (0) / random static (1), or the *_ID variants (2/3) in some paths.
+  std::string s = a.toString();  // "aa:bb:…" (NimBLE's default format; lower-cased in case it was built uppercase)
+  std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+  return bonds::Addr{s, (uint8_t)(a.getType() & 1)};
+}
 
 namespace {
 constexpr uint16_t kAppearanceKeyboard = 0x03C1, kAppearanceMouse = 0x03C2;
@@ -23,8 +31,18 @@ class ServerCallbacks : public NimBLEServerCallbacks {
     NimBLEDevice::startAdvertising();
   }
   void onAuthenticationComplete(NimBLEConnInfo& info) override {
-    log_i("BLE auth encrypted=%d bonded=%d", info.isEncrypted(), info.isBonded());
-    if (info.isEncrypted()) hid_.setLink(true, info.getAddress().toString());
+    log_i("BLE auth encrypted=%d bonded=%d id=%s", info.isEncrypted(), info.isBonded(), info.getIdAddress().toString().c_str());
+    if (!info.isEncrypted()) return;
+    const bonds::Addr id = toAddr(info.getIdAddress());
+    if (!hid_.admits(id)) {
+      // select_phone picked another phone (or attach mode wants a new one): this bond may not stay.
+      log_i("BLE gate: dropping %s/%u", id.mac.c_str(), id.type);
+      hid_.countRejected();
+      if (NimBLEServer* s = hid_.server()) s->disconnect(info.getConnHandle());
+      return;
+    }
+    hid_.admitted();
+    hid_.setLink(true, info.getAddress().toString(), id);
   }
  private:
   BleHid& hid_;
@@ -95,15 +113,86 @@ bool BleHid::begin(PointerMode m) {
   return ok;
 }
 
-void BleHid::setLink(bool up, const std::string& peer) {
-  peer_ = peer;
+void BleHid::setLink(bool up, const std::string& peer, const bonds::Addr& id) {
+  {
+    std::lock_guard<std::mutex> l(mu_);
+    peer_ = peer;
+    peerId_ = up ? id : bonds::Addr{};
+  }
   ready_.store(up);
   changed_.store(true);
 }
 
-std::string BleHid::peer() const { return peer_; }
+std::string BleHid::peer() const {
+  std::lock_guard<std::mutex> l(mu_);
+  return peer_;
+}
+
+bonds::Addr BleHid::peerId() const {
+  std::lock_guard<std::mutex> l(mu_);
+  return peerId_;
+}
+
+bool BleHid::admits(const bonds::Addr& id) const {
+  std::lock_guard<std::mutex> l(mu_);
+  return bonds::admit(policy_, id);
+}
+
+bool BleHid::isBonded(const bonds::Addr& a) const { return NimBLEDevice::isBonded(NimBLEAddress(a.mac, a.type)); }
+
+void BleHid::setPolicy(const bonds::LinkPolicy& p) {
+  {
+    std::lock_guard<std::mutex> l(mu_);
+    policy_ = p;
+  }
+  if (!server_) return;
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  const bool wasAdvertising = adv->isAdvertising();
+  if (wasAdvertising) adv->stop();  // the white list cannot change while advertising
+  bool filtered = false;
+  if (p.kind == bonds::Filter::Only && !p.allow.empty()) {
+    filtered = true;
+    // Add the allowed identities first, then remove the rest, so the list is never empty on the way.
+    for (const bonds::Addr& a : p.allow)
+      if (!NimBLEDevice::whiteListAdd(NimBLEAddress(a.mac, a.type))) filtered = false;
+    for (int i = (int)NimBLEDevice::getWhiteListCount() - 1; i >= 0; i--) {
+      const NimBLEAddress w = NimBLEDevice::getWhiteListAddress((size_t)i);
+      if (std::find(p.allow.begin(), p.allow.end(), toAddr(w)) == p.allow.end()) NimBLEDevice::whiteListRemove(w);
+    }
+    if (!filtered) log_w("BLE white list update failed; the gate alone filters links");
+  }
+  cycle_.start(millis(), filtered);
+  adv->setScanFilter(false, filtered);  // scan requests stay open: the setup service UUID is in the scan response
+  advFiltered_.store(filtered);
+  // Drop every encrypted link the new policy does not admit (unencrypted ones meet the gate when they encrypt).
+  for (uint16_t h : server_->getPeerDevices()) {
+    const NimBLEConnInfo info = server_->getPeerInfoByHandle(h);
+    if (info.isEncrypted() && !bonds::admit(p, toAddr(info.getIdAddress()))) {
+      log_i("BLE policy: dropping %s", info.getIdAddress().toString().c_str());
+      server_->disconnect(h);
+    }
+  }
+  // Advertise again unless a link is up (onDisconnect restarts it for the ones just dropped).
+  if (wasAdvertising || server_->getConnectedCount() == 0) NimBLEDevice::startAdvertising();
+  log_i("BLE policy kind=%d allow=%u deny=%u filtered=%d", (int)p.kind, (unsigned)p.allow.size(), (unsigned)p.deny.size(), filtered);
+}
+
+void BleHid::setAdvFilter(bool on) {
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  const bool was = adv->isAdvertising();
+  if (was) adv->stop();
+  adv->setScanFilter(false, on);  // scan requests stay open: the setup service UUID is in the scan response
+  advFiltered_.store(on);
+  if (was || (server_ && server_->getConnectedCount() == 0)) NimBLEDevice::startAdvertising();
+}
 
 void BleHid::loop() {
+  if (filterWorked_.exchange(false)) cycle_.verified();
+  // Open/filtered advertising windows until the white list is seen to work (F-36); only while nobody is connected.
+  if (server_ && server_->getConnectedCount() == 0) {
+    const bool want = cycle_.filtered(millis());
+    if (want != advFiltered_.load()) setAdvFilter(want);
+  }
   if (!changed_.exchange(false)) return;
   const bool up = ready_.load();
   if (up == reported_) return;

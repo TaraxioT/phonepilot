@@ -12,11 +12,12 @@ namespace bridgesetup {
 constexpr size_t kMaxValueBytes = 512;  // SETUP_MAX_VALUE_BYTES
 constexpr size_t kMaxNetworks = 7;      // SETUP_MAX_NETWORKS
 
-enum class Op { ScanWifi, SetWifi, SetServer, Reboot, Forget };
+enum class Op { ScanWifi, SetWifi, SetServer, Reboot, Forget, Claim };
 struct Command {
   Op op = Op::ScanWifi;
   std::string ssid, password;               // set_wifi
   std::string origin, rigId, bridgeToken;   // set_server
+  std::string phoneId;                      // claim (fw 0.3.0)
 };
 enum class Parse { Ok, BadJson, Invalid };
 /** Parses and validates a SetupCommand exactly as the contract's zod schema does (unknown keys are ignored). */
@@ -37,6 +38,7 @@ struct Status {
   ServerState server = ServerState::Unset;
   std::string rigId, err;  // omitted when empty
   bool bleConnected = false;
+  std::string phoneId;  // fw 0.3.0: the phone this link is claimed as; omitted when empty
 };
 /** SetupStatus JSON. `withRssi=false` leaves rssi out (used to notice changes without notifying on every dBm). */
 std::string statusJson(const Status& s, bool withRssi = true);

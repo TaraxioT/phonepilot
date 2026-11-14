@@ -4,9 +4,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
+#include "hw/HwConfig.h"
 #include "store/PointerMode.h"
 
-enum class Op : uint8_t { Tap, LongPress, Swipe, Type, Key, Consumer, ReleaseAll, SetMode, SetRelCalibration, Ota, Status };
+enum class Op : uint8_t {
+  Tap, LongPress, Swipe, Type, Key, Consumer, ReleaseAll, SetMode, SetRelCalibration, Ota, Status,
+  SelectPhone, Ui, SetHw,  // fw 0.3.0
+};
+
+/** `ui` run state (contract: idle | working | done | failed). */
+enum class UiRun : uint8_t { Idle, Working, Done, Failed };
 
 struct Command {
   Op op = Op::Status;
@@ -19,6 +27,15 @@ struct Command {
   PointerMode mode = PointerMode::RelMouse;
   float cpuX = 0, cpuY = 0;
   std::string url, sha256;
+  std::string phoneId;                 // select_phone; empty with phoneNull = null
+  bool phoneNull = false;
+  bool hasKeep = false;                // select_phone `keep` (proposed contract field, F-37): server's phone ids
+  std::vector<std::string> keep;
+  std::string uiPhone, uiTask;         // ui: printable ASCII (≤ 24 / ≤ 64)
+  UiRun uiRun = UiRun::Idle;
+  bool uiHasTask = false;
+  int16_t uiStep = -1;                 // -1 = absent
+  hw::Patch hw;                        // set_hw
 };
 
 enum class ParseResult : uint8_t {
@@ -41,5 +58,20 @@ struct Ack {
 std::string ackJson(const Ack& a);
 std::string helloJson(const char* fw, const std::string& rigId, const std::string& mac, PointerMode mode, bool bleConnected,
                       uint32_t freeHeap);
+
+/** BridgeHello with the fw 0.3.0 fields (name, hw, phones, activePhone, peerPhone). */
+struct Hello {
+  std::string fw, rigId, mac;
+  PointerMode mode = PointerMode::RelMouse;
+  bool bleConnected = false;
+  uint32_t freeHeap = 0;
+  std::string name;                 // BLE name without the mode suffix, e.g. "Clicker-F429"
+  hw::Report hw;
+  std::vector<std::string> phones;  // ≤ 16
+  bool hasActivePhone = false;      // false → "activePhone": null
+  std::string activePhone;
+  std::string peerPhone;            // "" → omitted
+};
+std::string helloJson(const Hello& h);
 /** BridgeEvent JSON; `detail` omitted when null. */
 std::string eventJson(const char* kind, const char* detail);

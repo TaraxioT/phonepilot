@@ -557,7 +557,8 @@ export class DeviceHub extends DurableObject<Env> {
     const sent = (ws.deserializeAttachment() ?? {}) as BridgeAttachment;
     if (sent.selectSent === active) return;
     ws.serializeAttachment({ ...sent, selectSent: active } satisfies BridgeAttachment);
-    this.command({ cmd: { op: "select_phone", phoneId: active } }, true).catch((e: unknown) => {
+    const keep = (s.roster ?? []).map((p) => p.id).slice(0, 16);
+    this.command({ cmd: { op: "select_phone", phoneId: active, keep } }, true).catch((e: unknown) => {
       console.warn(`clicker ${this.rigId()}: select_phone ${active} failed`, e);
       try { ws.serializeAttachment({ ...(ws.deserializeAttachment() ?? {}), selectSent: undefined } satisfies BridgeAttachment); } catch { /* socket gone */ }
     });

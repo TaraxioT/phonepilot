@@ -69,13 +69,13 @@ describe("Use it here", () => {
     expect(bridge.all(isCmd("select_phone"))).toHaveLength(0); // it already serves b
 
     expect((await use(a.phoneId)).status).toBe(200);
-    expect(cmdOf(await bridge.next(isCmd("select_phone")))).toEqual({ op: "select_phone", phoneId: a.phoneId });
+    expect(cmdOf(await bridge.next(isCmd("select_phone")))).toMatchObject({ op: "select_phone", phoneId: a.phoneId, keep: expect.arrayContaining([a.phoneId]) });
     expect(bridge.all(isCmd("set_mode"))).toHaveLength(0);
 
     // A new connection that still reports b is told again; one that reports a is left alone.
     const next = await openBridge(c.clickerId, c.bridgeToken, { fw: "0.3.0", mode: "touch", activePhone: b.phoneId });
     autoAck(next);
-    expect(cmdOf(await next.next(isCmd("select_phone")))).toEqual({ op: "select_phone", phoneId: a.phoneId });
+    expect(cmdOf(await next.next(isCmd("select_phone")))).toMatchObject({ op: "select_phone", phoneId: a.phoneId, keep: expect.arrayContaining([a.phoneId]) });
     const third = await openBridge(c.clickerId, c.bridgeToken, { fw: "0.3.0", mode: "touch", activePhone: a.phoneId });
     autoAck(third);
     await sleep(100);
@@ -98,7 +98,7 @@ describe("Use it here", () => {
     bridge.ws.close(1000, "restart");
     const back = await openBridge(c.clickerId, c.bridgeToken, { fw: "0.3.0", mode: "touch", activePhone: iphone.phoneId });
     autoAck(back);
-    expect(cmdOf(await back.next(isCmd("select_phone")))).toEqual({ op: "select_phone", phoneId: iqoo.phoneId });
+    expect(cmdOf(await back.next(isCmd("select_phone")))).toMatchObject({ op: "select_phone", phoneId: iqoo.phoneId, keep: expect.arrayContaining([iqoo.phoneId]) });
     expect(back.all(isCmd("set_mode"))).toHaveLength(0);
     back.ws.close();
   });

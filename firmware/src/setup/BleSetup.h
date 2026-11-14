@@ -4,6 +4,9 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <string>
+#include "bond/PhoneBonds.h"
+#include "setup/SetupProto.h"
 
 class NimBLEServer;
 class Settings;
@@ -28,6 +31,10 @@ struct Deps {
   WsClient* ws = nullptr;
   /** Restarts the board after `delayMs` (so the write response and notifications go out first). */
   std::function<void(uint32_t delayMs)> restart;
+  /** fw 0.3.0 `claim`: the encrypted link with identity `peer` says it is phone `phoneId` (loop context). */
+  std::function<void(const std::string& phoneId, const bonds::Addr& peer)> claim;
+  /** fw 0.3.0: the phone id of the current link for SetupStatus.phoneId ("" when unknown). */
+  std::function<std::string()> peerPhone;
 };
 
 /** Adds the service to the server; pass as BleHid::addServices (runs before the server starts). */
@@ -36,5 +43,7 @@ void attach(NimBLEServer* server);
 void begin(const Deps& deps);
 /** Runs queued commands, finishes Wi-Fi scans, and notifies `status` when it changes. */
 void loop(uint32_t nowMs);
+/** The Wi-Fi state SetupStatus reports (the screen shows the same). */
+bridgesetup::WifiState wifiState();
 
 }  // namespace blesetup

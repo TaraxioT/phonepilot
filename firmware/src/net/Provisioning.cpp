@@ -5,8 +5,6 @@
 
 namespace provisioning {
 namespace {
-constexpr int kBootPin = 0;
-constexpr uint32_t kResetHoldMs = 5000;
 constexpr const char* kApName = "PhoneBridge-Setup";
 
 WiFiManager wm;
@@ -14,7 +12,6 @@ Settings* settings = nullptr;
 WiFiManagerParameter* pSrv = nullptr;
 WiFiManagerParameter* pRig = nullptr;
 WiFiManagerParameter* pTok = nullptr;
-uint32_t pressedAt = 0;
 bool active = false;
 
 void saveParams() {
@@ -34,7 +31,6 @@ void openPortal() {
 
 void begin(Settings& s) {
   settings = &s;
-  pinMode(kBootPin, INPUT_PULLUP);
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);  // modem sleep adds latency to every command; S4 measures with it off
   const std::string origin = s.srv().empty() ? "" : std::string(s.secure() ? "https://" : "http://") + s.srv();
@@ -54,23 +50,12 @@ void begin(Settings& s) {
   if (joined && !s.provisioned()) openPortal();
 }
 
-void loop(uint32_t now) {
+void loop(uint32_t) {
   if (active) {
     if (wm.process()) {  // true once Wi-Fi credentials were saved and the join worked
       active = false;
       if (!settings->provisioned()) openPortal();
     }
-  }
-  if (digitalRead(kBootPin) == LOW) {
-    if (!pressedAt) pressedAt = now ? now : 1;
-    else if (now - pressedAt >= kResetHoldMs) {
-      log_w("BOOT held %u ms: erasing Wi-Fi and server settings", (unsigned)kResetHoldMs);
-      forget();
-      delay(200);
-      ESP.restart();
-    }
-  } else {
-    pressedAt = 0;
   }
 }
 
