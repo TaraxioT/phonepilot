@@ -39,7 +39,6 @@ targets:
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSCameraUsageDescription: Scan the pairing QR code shown in the esp-auto web app.
-        NSBluetoothAlwaysUsageDescription: PhoneBridge checks that your esp-auto board is connected, so setup can tick that step by itself. It never connects to the board itself.
         CFBundleURLTypes:
           - CFBundleURLName: com.scalexy.espauto.phonebridge.pair
             CFBundleURLSchemes: [phonebridge]

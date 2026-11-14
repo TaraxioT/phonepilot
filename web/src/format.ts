@@ -25,6 +25,9 @@ export type RigPhone = NonNullable<RigStatus["phones"]>[number];
 /** The phone the board is driving now (RigStatus.phones), if the hub lists phones. */
 export const activePhone = (s: RigStatus): RigPhone | undefined => s.phones?.find((p) => p.active);
 
+/** A board has connected to this rig at least once (online now, or seen before). Strays never had one. */
+export const boardEverConnected = (s: RigStatus): boolean => s.bridge.online || s.bridge.lastSeen !== null;
+
 /** The rig's name, plus the active phone's when it differs: "iQ11 · iPhone 16 Pro". */
 export function rigLabel(name: string, s: RigStatus): string {
   const a = activePhone(s);

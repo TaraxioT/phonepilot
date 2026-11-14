@@ -11,7 +11,7 @@ import {
 import { DurableObject } from "cloudflare:workers";
 import { ulid } from "ulid";
 import {
-  decideApprovalRow, getActivePhoneId, getRig, getRun, insertApproval, insertRunEvent, isTerminal, listRigPhones, setActivePhoneRow,
+  decideApprovalRow, getActivePhoneId, getRig, getRun, insertApproval, insertRunEvent, isTerminal, listRigPhones, removeRigPhoneRow, setActivePhoneRow,
   setPhonePlatform, setRigPlatform, setRunStatusIf,
 } from "../db.js";
 import { ApprovalBook, DEFAULT_WAIT_MS, MAX_WAIT_MS } from "./approvals.js";
@@ -32,6 +32,8 @@ export const CLOSE_TOKEN_ROTATED = 4001;
 export const CLOSE_NO_REPLY = 4002;
 /** Close code for a phone or bridge socket that sent nothing, not even "ping", for IDLE_MS. */
 export const CLOSE_IDLE = 4003;
+/** Close code for a socket whose phone (or whole rig) was removed (DELETE /api/rigs/...); its token no longer works. */
+export const CLOSE_REMOVED = 4004;
 /** The phone apps ping every 10 s and the firmware every 20 s; a socket silent this long is treated as gone. */
 export const IDLE_MS = 30_000;
 /** Commands per second per rig. */
@@ -96,14 +98,19 @@ export class DeviceHub extends DurableObject<Env> {
   protected readonly pending = new Pending();
   private queue: Promise<unknown> = Promise.resolve();
   private recentSends: number[] = [];
-  protected readonly approvals: ApprovalBook;
+  protected approvals: ApprovalBook;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
-    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS hub_state (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+    this.approvals = this.createSchema();
+  }
+
+  /** Creates the hub's tables (idempotent); also after forget() wiped them. */
+  private createSchema(): ApprovalBook {
+    this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS hub_state (k TEXT PRIMARY KEY, v TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS run_seq (run_id TEXT PRIMARY KEY, seq INTEGER NOT NULL);`);
-    this.approvals = new ApprovalBook(ctx.storage.sql);
+    return new ApprovalBook(this.ctx.storage.sql);
   }
 
   // ── state ────────────────────────────────────────────────────────────────
@@ -431,6 +438,53 @@ export class DeviceHub extends DurableObject<Env> {
     this.update((st) => { st.activePhoneId = phone.id; st.platform = phone.platform; st.modeOverride = null; });
     await this.syncMode();
     return this.currentStatus();
+  }
+
+  /** True once a board has ever connected to this rig (a bridge socket was accepted: bridge.lastSeen is set then). */
+  private boardEverConnected(): boolean {
+    return this.state().bridge.lastSeen !== null || this.ctx.getWebSockets("bridge").length > 0;
+  }
+
+  /**
+   * Removes one of the rig's phones (DELETE /api/rigs/:rigId/phones/:phoneId): never the active phone, never the last
+   * one. Deletes its rig_phones row, closes its socket (CLOSE_REMOVED) and pushes the new status. `conflict` carries the
+   * reason for a 409; not_found for a phone of another rig.
+   */
+  async removePhone(phoneId: string): Promise<{ ok: true } | { ok: false; conflict: string }> {
+    const s = await this.ensureRoster(true);
+    const phone = s.roster?.find((p) => p.id === phoneId);
+    if (!phone) throw new HubError("not_found", `phone ${phoneId}`);
+    if (phone.id === this.activeId(s)) {
+      return { ok: false, conflict: `${phone.name} has the board. Switch the board to another phone first, then remove it.` };
+    }
+    if ((s.roster?.length ?? 0) <= 1) return { ok: false, conflict: `${phone.name} is this board's only phone.` };
+    await removeRigPhoneRow(this.env.DB, this.rigId(), phone.id);
+    for (const ws of this.ctx.getWebSockets(phoneTag(phone.id))) {
+      this.socketGone(ws, "phone");
+      try { ws.close(CLOSE_REMOVED, "phone removed"); } catch { /* already closed */ }
+    }
+    this.update((st) => { delete st.phones[phone.id]; }, false);
+    await this.ensureRoster(true);
+    this.broadcastStatus();
+    return { ok: true };
+  }
+
+  /**
+   * Wipes this hub (DELETE /api/rigs/:rigId), only while no board has ever connected: closes every socket
+   * (CLOSE_REMOVED), rejects what is pending, and deletes all storage and the alarm. False (nothing changed) once a
+   * board has connected. The caller deletes the D1 rows.
+   */
+  async forget(): Promise<boolean> {
+    if (this.boardEverConnected()) return false;
+    for (const ws of this.ctx.getWebSockets()) {
+      const role = this.roleOf(ws);
+      if (role && role !== "ui") this.socketGone(ws, role);
+      try { ws.close(CLOSE_REMOVED, "rig removed"); } catch { /* already closed */ }
+    }
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    this.approvals = this.createSchema();
+    return true;
   }
 
   /** The rig's phones changed in D1 (a phone was added): reload them and push the new status. */

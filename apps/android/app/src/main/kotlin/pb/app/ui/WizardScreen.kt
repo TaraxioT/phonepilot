@@ -81,6 +81,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import pb.app.BuildConfig
 import pb.app.board.LinkState
 import pb.app.setup.BoardSearch
+import pb.core.setup.BoardHolder
 import pb.app.setup.CloudProgress
 import pb.app.setup.PermissionRow
 import pb.app.setup.Permissions
@@ -202,6 +203,8 @@ private fun ChecklistScreen(c: SetupController, host: Host, facts: Facts, step: 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(scroll)
         .padding(horizontal = Board.Space.s16, vertical = Board.Space.s16), verticalArrangement = Arrangement.spacedBy(Board.Space.s16)) {
         BrandHeader(legend = "Setup", title = "Setting up this phone")
+        // Ask the server who holds the shared board now and every 30 s, so the board row can offer to take it.
+        LaunchedEffect(c.pairing()?.origin) { if (c.pairing() != null) while (true) { c.checkServer(); delay(30_000) } }
         Text("Each step ticks itself. You only tap where Android asks you to.", style = BoardType.small, color = Ink.fg2)
         TraceChecklist(Wizard.rows(facts).map { s -> item(c, host, facts, s, step) })
         if (step != Step.PERMISSIONS && step != Step.BOARD && step != Step.WIFI) ErrorText(msg) // those show it inline
@@ -215,10 +218,15 @@ private fun item(c: SetupController, host: Host, f: Facts, s: Step, current: Ste
     val cloud by c.cloud.collectAsState()
     val search by c.search.collectAsState()
     val msg by c.message.collectAsState()
+    val rig by c.rig.collectAsState()
+    val use by c.use.collectAsState()
+    val other = rig?.let(BoardHolder::of) as? BoardHolder.Other
     val lamp = when (state) {
         RowState.DONE -> LampState.OK
         RowState.PENDING -> LampState.OFF
         RowState.CURRENT -> when {
+            s == Step.BOARD && use.running -> LampState.WORKING
+            s == Step.BOARD && other != null -> if (use.error != null) LampState.DANGER else LampState.OFF
             s == Step.CLOUD && cloud.error != null -> LampState.DANGER
             s == Step.BOARD && search == BoardSearch.FAILED -> LampState.DANGER
             s == Step.PERMISSIONS && msg != null -> LampState.DANGER
@@ -229,7 +237,7 @@ private fun item(c: SetupController, host: Host, f: Facts, s: Step, current: Ste
         RowState.DONE -> doneValue(c, f, s)
         RowState.CURRENT -> when (s) {
             Step.PERMISSIONS -> if (msg != null) "Not allowed yet" else "Press Allow, then answer Android"
-            Step.BOARD -> when (search) {
+            Step.BOARD -> if (use.running) "Switching…" else if (other != null) "On ${other.name}" else when (search) {
                 BoardSearch.BLUETOOTH_OFF -> "Bluetooth is off"
                 BoardSearch.CHOOSE -> "Choose your board"
                 BoardSearch.NONE_FOUND -> "No board found yet"
@@ -318,7 +326,23 @@ private fun BoardPanel(c: SetupController, host: Host) {
     val found by board.found.collectAsState()
     val search by c.search.collectAsState()
     val msg by c.message.collectAsState()
+    val rig by c.rig.collectAsState()
+    val use by c.use.collectAsState()
+    val other = rig?.let(BoardHolder::of) as? BoardHolder.Other
     val chosen = c.store.boardName
+    if (use.running) {
+        Lamp(LampState.WORKING, "Switching", "the board restarts as a touch screen")
+        Text("This phone reconnects to it by itself. It takes about 20 seconds.", style = BoardType.small, color = Ink.fg2)
+        return
+    }
+    if (other != null) {
+        var confirm by remember { mutableStateOf(false) }
+        Text("${other.name} is using the board. Each phone gets it in turn.", style = BoardType.small, color = Ink.fg2)
+        ErrorText(use.error)
+        PrimaryButton("Use the board on this phone", onClick = { confirm = true })
+        if (confirm) UseBoardDialog(other.name, onDismiss = { confirm = false }) { confirm = false; c.useBoardHere() }
+        return
+    }
     when (search) {
         BoardSearch.BLUETOOTH_OFF -> {
             Text("Bluetooth is off.", style = BoardType.small, color = Ink.fg2)

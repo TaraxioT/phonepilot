@@ -26,6 +26,8 @@ data class Facts(
     val permissionsAsked: Boolean = false,
     val boardChosen: Boolean = false,
     val boardBonded: Boolean = false,
+    /** The server says another phone holds the shared board (it runs in that phone's mode): the board row offers to take it. */
+    val boardElsewhere: Boolean = false,
     val wifiConnected: Boolean = false,
     val cloudOnline: Boolean = false,
     val sharing: Boolean = false,
@@ -52,13 +54,15 @@ object Wizard {
     fun isDone(step: Step, f: Facts): Boolean = when (step) {
         Step.SERVER -> f.paired
         Step.PERMISSIONS -> f.requiredPermissions && (f.permissionsAsked || f.optionalPermissions)
-        Step.BOARD -> f.boardBonded
-        Step.WIFI -> f.boardBonded && f.wifiConnected
-        Step.CLOUD -> f.boardBonded && f.wifiConnected && f.cloudOnline
+        Step.BOARD -> boardHere(f)
+        Step.WIFI -> boardHere(f) && f.wifiConnected
+        Step.CLOUD -> boardHere(f) && f.wifiConnected && f.cloudOnline
         Step.SHARING -> f.sharing || f.a11yScreenshots
         Step.TEST_TAP -> f.testTapPassed || f.testTapSkipped
         Step.READY -> false
     }
+
+    private fun boardHere(f: Facts) = f.boardBonded && !f.boardElsewhere
 
     /** Whether the row is on the checklist at all: Screen sharing only while screenshots need it. */
     fun shown(step: Step, f: Facts): Boolean = when (step) {

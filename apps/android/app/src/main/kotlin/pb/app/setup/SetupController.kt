@@ -31,9 +31,11 @@ import pb.app.board.FakeBoardLink
 import pb.app.board.FoundBoard
 import pb.app.board.LinkState
 import pb.core.FrameSources
+import pb.core.setup.BoardHolder
 import pb.core.setup.BoardPick
 import pb.core.setup.DeviceAck
 import pb.core.setup.Facts
+import pb.core.setup.RigStatus
 import pb.core.setup.ServerState
 import pb.core.setup.SetupCommand
 import pb.core.setup.Step
@@ -54,6 +56,12 @@ sealed interface Screen {
 data class CloudProgress(val stage: Stage = Stage.IDLE, val error: String? = null) {
     enum class Stage { IDLE, TOKEN, SENDING, BOARD_CONNECTING, CONFIRMING, DONE }
     val running get() = stage in setOf(Stage.TOKEN, Stage.SENDING, Stage.BOARD_CONNECTING, Stage.CONFIRMING) && error == null
+}
+
+/** Taking the shared board from another phone (POST /app/use-board), then waiting for it to connect here. */
+data class BoardUse(val stage: Stage = Stage.IDLE, val error: String? = null) {
+    enum class Stage { IDLE, ASKING, SWITCHING }
+    val running get() = stage != Stage.IDLE
 }
 
 /** The board row's own progress. */
@@ -116,6 +124,7 @@ class SetupController(private val app: PhoneBridgeApp) {
             permissionsAsked = store.permissionsAsked,
             boardChosen = addr != null,
             boardBonded = addr != null && b.isBonded(addr),
+            boardElsewhere = holder() is BoardHolder.Other || _use.value.running,
             wifiConnected = s?.wifi == WifiState.CONNECTED,
             cloudOnline = s?.server == ServerState.ONLINE && (simulated || s.rigId == null || s.rigId == pairing?.rigId),
             sharing = RigState.flow.value.capturing,
@@ -142,6 +151,9 @@ class SetupController(private val app: PhoneBridgeApp) {
         entered = step
         when (step) {
             Step.BOARD -> {
+                // Another phone holds the board (it runs as that phone's mouse, under another Bluetooth name): offer to
+                // take it instead of searching. Entered again once that changes.
+                if (_facts.value.boardElsewhere) { entered = null; return }
                 val addr = store.boardAddress
                 if (addr != null && !autoBondTried) { autoBondTried = true; pair() }
                 else if (addr == null) searchBoards()
@@ -343,15 +355,78 @@ class SetupController(private val app: PhoneBridgeApp) {
         scope.launch {
             _server.value = try {
                 val r = api.status()
-                Log.i(TAG, "server status: rig=${r.rigId} bridge.online=${r.bridge.online} phone.online=${r.phone.online} paused=${r.paused}")
+                onRig(r)
+                val other = BoardHolder.of(r) as? BoardHolder.Other
+                // `phone` is the active phone, which may be the other one; this phone's own entry is in `phones`.
+                val meOnline = BoardHolder.me(r)?.online ?: r.phone.online
+                Log.i(TAG, "server status: rig=${r.rigId} bridge.online=${r.bridge.online} mode=${r.bridge.mode} phone.online=$meOnline " +
+                    "holder=${BoardHolder.of(r)} paused=${r.paused}")
                 ServerCheck(true, listOf(
-                    if (r.phone.online) "this phone online" else "this phone offline",
-                    if (r.bridge.online) "board online" else "board offline",
+                    if (meOnline) "this phone online" else "this phone offline",
+                    when {
+                        other != null -> "board on ${other.name}"
+                        r.bridge.online -> "board online"
+                        else -> "board offline"
+                    },
                 ).joinToString(" · ") + if (r.paused) " · paused" else "", r.bridge.online)
             } catch (e: Exception) {
                 Log.i(TAG, "server status failed: ${e.message}")
                 ServerCheck(false, e.message ?: e.toString())
             }
+        }
+    }
+
+    // ---- the shared board (one board, several phones; contracts/src/setup.ts useBoard) ----
+
+    private val _rig = MutableStateFlow<RigStatus?>(null)
+    /** The last GET /app/status (or use-board) answer. */
+    val rig = _rig.asStateFlow()
+    private val _use = MutableStateFlow(BoardUse())
+    val use = _use.asStateFlow()
+
+    /** Who holds the board, by the last server answer (Unknown before one, or from an older server). */
+    fun holder(): BoardHolder = _rig.value?.let(BoardHolder::of) ?: BoardHolder.Unknown
+
+    private fun onRig(r: RigStatus) {
+        val was = holder()
+        _rig.value = r
+        if (holder() != was) refresh()
+    }
+
+    /**
+     * Takes the board from the phone that holds it: the board restarts as a touch screen under its `-T` Bluetooth
+     * identity, which this phone is already bonded with and reconnects to by itself. Then waits until the server says
+     * this phone is active and the board is connected in touch mode.
+     */
+    fun useBoardHere() {
+        if (_use.value.running) return
+        message.value = null
+        _use.value = BoardUse(BoardUse.Stage.ASKING)
+        refresh()
+        scope.launch {
+            try {
+                var r = api.useBoard()
+                Log.i(TAG, "use-board: holder=${BoardHolder.of(r)} mode=${r.bridge.mode}")
+                _rig.value = r
+                _use.value = BoardUse(BoardUse.Stage.SWITCHING)
+                val here = withTimeoutOrNull(SWITCH_MS) {
+                    while (!(BoardHolder.connectedHere(r) || (simulated && BoardHolder.of(r) == BoardHolder.ThisPhone))) {
+                        delay(2_000)
+                        ensureLink()
+                        runCatching { api.status() }.onSuccess { r = it; _rig.value = it }
+                    }
+                    true
+                }
+                _use.value = BoardUse()
+                if (here == null) message.value = "The board is set to this phone but hasn't connected yet. " +
+                    "It connects by itself once it's powered and near this phone."
+                Log.i(TAG, "use-board: connected here=${here == true}")
+            } catch (e: Exception) {
+                Log.i(TAG, "use-board failed: ${e.message}")
+                _use.value = BoardUse(error = e.message ?: e.toString())
+            }
+            refresh()
+            checkServer()
         }
     }
 
@@ -399,6 +474,8 @@ class SetupController(private val app: PhoneBridgeApp) {
         /** The built-in website (app/build.gradle.kts websiteHost): pairing links from it need no confirmation. */
         const val DEFAULT_WEBSITE = "https://${BuildConfig.WEBSITE_HOST}"
         private const val SEARCH_MS = 30_000L
+        /** The board restarts in the new mode and the phone reconnects over Bluetooth: usually 10–20 s. */
+        private const val SWITCH_MS = 90_000L
         private const val TAG = "Setup"
     }
 }

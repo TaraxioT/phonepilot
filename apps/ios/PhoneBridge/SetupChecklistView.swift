@@ -1,4 +1,3 @@
-import CoreBluetooth
 import PhoneBridgeKit
 import SwiftUI
 import UIKit
@@ -20,7 +19,7 @@ struct SetupChecklistView: View {
                 header
                 Checklist(label: "Steps") {
                     pairedStep
-                    boardStep(probe)
+                    boardStep(model.board)
                     assistiveTouchStep(probe)
                     sharingStep(probe)
                 }
@@ -38,10 +37,6 @@ struct SetupChecklistView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(revisiting ? .visible : .hidden, for: .navigationBar)
         .onAppear { probe.refresh() }
-        .onChange(of: current, initial: true) { _, step in
-            // Ask for Bluetooth only when the board step comes up, so the permission prompt makes sense.
-            if step == .board { probe.watchBoard() }
-        }
         .task(id: allDone) {
             guard allDone, !revisiting else { return }
             try? await Task.sleep(for: .milliseconds(900))  // let the last tick land
@@ -67,27 +62,42 @@ struct SetupChecklistView: View {
                       value: model.pairing.map { "\($0.origin.host() ?? $0.origin.absoluteString) · \($0.rigId)" })
     }
 
-    private func boardStep(_ probe: SetupProbe) -> some View {
-        ChecklistStep(phase: phase(.board, waiting: probe.bluetooth == .poweredOn), title: "Board connected over Bluetooth",
-                      detail: boardDetail(probe), value: probe.boardName ?? "Confirmed by you") {
-            HStack(spacing: Space.xs) {
-                if probe.bluetooth == .unauthorized {
-                    Button("Allow Bluetooth") { openAppSettings() }.buttonStyle(.inlineFix)
+    /// Ticks itself when the server sees the board connected to this iPhone as a mouse. When the board is on another
+    /// phone, one tap moves it here; when it's here but not connected, the user pairs it once in Bluetooth settings.
+    private func boardStep(_ board: BoardStatus) -> some View {
+        let probe = model.probe
+        let elsewhere = board.holdsBoard == false
+        let watching = board.switching || (board.holdsBoard == true && board.link?.boardOnline == true)
+        return ChecklistStep(phase: phase(.board, waiting: watching), title: "Board connected over Bluetooth",
+                             detail: boardDetail(board), value: board.connected ? "Connected as a mouse" : "Confirmed by you") {
+            if board.switching {
+                EmptyView()
+            } else if elsewhere {
+                Button("Use the board on this iPhone") { board.useBoard() }
+                    .buttonStyle(.primary)
+                    .disabled(board.busy)
+            } else {
+                HStack(spacing: Space.xs) {
+                    Button("Open Settings") { openAppSettings() }.buttonStyle(.inlineSecondary)
+                    Button("It's connected") { probe.boardConfirmed = true }.buttonStyle(.inlineSecondary)
                 }
-                Button("It's connected") { probe.boardConfirmed = true }
-                    .buttonStyle(probe.bluetooth == .unauthorized ? .inlineSecondary : .inlineFix)
             }
         }
     }
 
-    private func boardDetail(_ probe: SetupProbe) -> String {
-        let how = "Settings → Bluetooth → tap the board (its name ends in -A)."
-        return switch probe.bluetooth {
-        case .unauthorized: "\(how) PhoneBridge can tick this itself if you allow Bluetooth."
-        case .poweredOff: "Turn Bluetooth on, then \(how)"
-        case .poweredOn: "\(how) This ticks itself once the board is connected."
-        default: how
+    private func boardDetail(_ board: BoardStatus) -> String {
+        let pair = "Settings → Bluetooth → tap the board whose name ends in -A. You only do this once."
+        if board.switching { return "Switching… the board restarts as a mouse." }
+        let refused = board.switchError.map { "\n\($0)" } ?? ""
+        guard let link = board.link else {
+            return board.error.map { "\(pair)\nCan't check the board right now: \($0)" } ?? pair
         }
+        if !link.holdsBoard {
+            let other = "The board is on \(link.otherPhoneName ?? "another phone")."
+            return link.busy ? "\(other) A task is running on the board. Try when it ends." : other + refused
+        }
+        if !link.boardOnline { return "The board is offline: check that it has power and Wi-Fi.\n\(pair)" }
+        return pair
     }
 
     private func assistiveTouchStep(_ probe: SetupProbe) -> some View {
@@ -124,7 +134,7 @@ struct SetupChecklistView: View {
         let probe = model.probe
         return switch s {
         case .paired: model.pairing != nil
-        case .board: probe.boardReady
+        case .board: model.boardReady
         case .assistiveTouch: probe.assistiveReady
         case .sharing: probe.sharing == .live
         }

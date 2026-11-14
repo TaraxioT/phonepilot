@@ -1,5 +1,6 @@
 package pb.app.ui
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -17,7 +19,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
@@ -31,6 +35,7 @@ import pb.app.RigState
 import pb.app.board.LinkState
 import pb.app.setup.Permissions
 import pb.app.setup.SetupController
+import pb.core.setup.BoardHolder
 import pb.core.setup.ServerState
 import pb.core.setup.Step
 import pb.core.setup.WifiList
@@ -49,6 +54,10 @@ fun StatusScreen(c: SetupController, host: Host) {
     val rig by RigState.flow.collectAsState()
     val msg by c.message.collectAsState()
     val server by c.server.collectAsState()
+    val rigStatus by c.rig.collectAsState()
+    val use by c.use.collectAsState()
+    val other = rigStatus?.let(BoardHolder::of) as? BoardHolder.Other
+    var confirmUse by remember { mutableStateOf(false) }
     LaunchedEffect(board) { c.ensureLink() }
     // Ask the server now and every 30 s while this screen is open (cheap GET, rotates nothing).
     LaunchedEffect(c.pairing()?.origin) { while (true) { c.checkServer(); delay(30_000) } }
@@ -59,14 +68,22 @@ fun StatusScreen(c: SetupController, host: Host) {
         BrandHeader(trailing = { IconButton(onClick = { c.openSettings() }) { Icon(Icons.Filled.Settings, "Settings", tint = Ink.fg) } })
 
         val screenOk = facts.sharing || facts.a11yScreenshots
-        val allGood = facts.boardBonded && facts.wifiConnected && facts.cloudOnline && screenOk && missing.none { it.required }
+        val allGood = facts.boardBonded && !facts.boardElsewhere && facts.wifiConnected && facts.cloudOnline && screenOk && missing.none { it.required }
         // The headline sits on the board itself: one big pad and a display-face verdict.
+        // Another phone holding the shared board isn't a fault: it's a choice, shown as such.
+        val away = other != null && !use.running
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Pad(if (allGood) LampState.OK else LampState.DANGER, size = 36.dp)
+            Pad(when { allGood -> LampState.OK; use.running -> LampState.WORKING; away -> LampState.OFF; else -> LampState.DANGER }, size = 36.dp)
             Spacer(Modifier.width(Board.Space.s16))
             Column {
-                Heading(if (allGood) "Ready for tasks" else "Needs attention", style = BoardType.display.copy(fontSize = 26.sp, lineHeight = 30.sp))
-                Text(if (allGood) "Give it tasks on the website." else "Fix the rows marked below.", style = BoardType.body, color = Ink.fg2)
+                Heading(when { allGood -> "Ready for tasks"; use.running -> "Switching…"; away -> "Board on ${other!!.name}"; else -> "Needs attention" },
+                    style = BoardType.display.copy(fontSize = 26.sp, lineHeight = 30.sp))
+                Text(when {
+                    allGood -> "Give it tasks on the website."
+                    use.running -> "The board is restarting as a touch screen for this phone."
+                    away -> "Tasks run on ${other!!.name}. Use it here to switch."
+                    else -> "Fix the rows marked below."
+                }, style = BoardType.body, color = Ink.fg2)
             }
         }
 
@@ -74,6 +91,11 @@ fun StatusScreen(c: SetupController, host: Host) {
             val name = c.store.boardName
             // Board
             when {
+                use.running -> StatusRow(LampState.WORKING, "Board", "Switching…")
+                other != null -> StatusRow(if (use.error != null) LampState.DANGER else LampState.OFF, "Board",
+                    "On ${other.name}" + (use.error?.let { "\n$it" } ?: "")) {
+                    SecondaryButton("Use it here", compact = true, onClick = { confirmUse = true })
+                }
                 name == null || !facts.boardBonded -> StatusRow(LampState.DANGER, "Board", if (name == null) "No board set up" else "$name isn't paired with this phone") {
                     SecondaryButton("Set up", compact = true, onClick = { c.runSetupAgain() })
                 }
@@ -148,7 +170,19 @@ fun StatusScreen(c: SetupController, host: Host) {
         }
         ErrorText(msg)
     }
+    if (confirmUse) UseBoardDialog(other?.name ?: "The other phone", onDismiss = { confirmUse = false }) { confirmUse = false; c.useBoardHere() }
 }
 
 @Composable
 private fun Div() = LineDivider(Modifier.padding(horizontal = Board.Space.s16))
+
+/** Confirms taking the shared board from [otherName] (it stops working there). */
+@Composable
+fun UseBoardDialog(otherName: String, onDismiss: () -> Unit, onOk: () -> Unit) =
+    AlertDialog(onDismissRequest = onDismiss, containerColor = Board.silk, titleContentColor = Board.ink, textContentColor = Board.ink2,
+        shape = Board.shape, tonalElevation = 0.dp,
+        modifier = Modifier.border(Board.border, Board.ink, Board.shape),
+        title = { Text("USE THE BOARD HERE?", style = BoardType.title) },
+        text = { Text("The board restarts as a touch screen for this phone. $otherName loses it until you switch back.", style = BoardType.body) },
+        confirmButton = { WithInks(OnSilk) { DangerButton("Use it here", onClick = onOk, compact = true) } },
+        dismissButton = { WithInks(OnSilk) { SecondaryButton("Cancel", onClick = onDismiss, compact = true) } })

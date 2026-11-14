@@ -42,6 +42,9 @@ const json = <S extends z.ZodType>(schema: S, body: z.input<S>, status = 200) =>
 const fail = (error: HubErrorCode | "not_found", detail?: string) =>
   HttpResponse.json({ error, ...(detail ? { detail } : {}) } satisfies ApiError, { status: HUB_ERROR_STATUS[error] });
 
+/** 409 conflict (not a HubErrorCode: the hub's own refusals, e.g. removing the active phone). */
+const conflict = (detail: string) => HttpResponse.json({ error: "conflict", detail } satisfies ApiError, { status: 409 });
+
 async function body<S extends z.ZodType>(req: Request, schema: S): Promise<z.infer<S> | Response> {
   let raw: unknown;
   try {
@@ -141,6 +144,29 @@ export function createHandlers(db: MockDb = createMockDb(), opts: HandlerOptions
         phonePairingUri: `phonebridge://pair?u=${encodeURIComponent(location.origin)}&r=${r.id}&t=${phoneToken}`,
         pairingLink: `${location.origin}/pair#r=${encodeURIComponent(r.id)}&t=${phoneToken}`,
       });
+    }),
+    // Same rules as the hub (cloud/src/routes/api.ts): a rig goes only while its board never connected and it has no runs.
+    http.delete("/api/rigs/:rigId", ({ params }) => {
+      const r = rig(String(params.rigId));
+      if (!r) return fail("not_found", "rig");
+      if (db.runs.some((x) => x.rigId === r.id)) return conflict("This phone has runs in its history, so it can't be removed.");
+      if (r.status.bridge.online || r.status.bridge.lastSeen !== null) {
+        return conflict("A board has connected to this phone, so it can't be removed here. Remove phones from the board instead.");
+      }
+      db.rigs = db.rigs.filter((x) => x.id !== r.id);
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.delete("/api/rigs/:rigId/phones/:phoneId", ({ params }) => {
+      const r = rig(String(params.rigId));
+      if (!r) return fail("not_found", "rig");
+      const phones = r.status.phones ?? [];
+      const phone = phones.find((p) => p.id === String(params.phoneId));
+      if (!phone) return fail("not_found", "phone");
+      if (phone.active) return conflict(`${phone.name} has the board. Switch the board to another phone first, then remove it.`);
+      if (phones.length <= 1) return conflict(`${phone.name} is this board's only phone.`);
+      r.status = { ...r.status, phones: phones.filter((p) => p.id !== phone.id) };
+      broadcastStatus(r.id);
+      return new HttpResponse(null, { status: 204 });
     }),
     http.post("/api/rigs/:rigId/active-phone", async ({ request, params }) => {
       const r = rig(String(params.rigId));

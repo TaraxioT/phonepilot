@@ -51,7 +51,9 @@ export function errorCode(e: unknown): string {
   return "network_error";
 }
 
-type Method = "GET" | "POST" | "PUT";
+type Method = "GET" | "POST" | "PUT" | "DELETE";
+/** A 204 (DELETE): no body. */
+const NoContent = z.undefined();
 
 async function request<S extends z.ZodType>(schema: S, method: Method, path: string, body?: unknown): Promise<z.infer<S>> {
   let res: Response;
@@ -96,6 +98,8 @@ export const api = {
   resume: (rigId: string) => request(RigStatus, "POST", `/api/rigs/${seg(rigId)}/resume`),
   addPhone: (rigId: string, body: AddPhoneRequest = {}) =>
     request(AddPhoneResponse, "POST", `/api/rigs/${seg(rigId)}/phones`, AddPhoneRequest.parse(body)),
+  deleteRig: (rigId: string) => request(NoContent, "DELETE", `/api/rigs/${seg(rigId)}`),
+  removePhone: (rigId: string, phoneId: string) => request(NoContent, "DELETE", `/api/rigs/${seg(rigId)}/phones/${seg(phoneId)}`),
   setActivePhone: (rigId: string, phoneId: string) =>
     request(RigStatus, "POST", `/api/rigs/${seg(rigId)}/active-phone`, SetActivePhoneRequest.parse({ phoneId })),
   command: (rigId: string, body: z.input<typeof CommandInput>) => request(DeviceAck, "POST", `/api/rigs/${seg(rigId)}/command`, CommandInput.parse(body)),
@@ -164,6 +168,40 @@ export function useAddPhone(rigId: string) {
   return useMutation({
     mutationFn: (body?: AddPhoneRequest) => api.addPhone(rigId, body),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.rigs }),
+  });
+}
+
+/** Pairs one more phone to a board picked at call time (Phones page "Add phone" with boards already set up). */
+export function useAddPhoneToBoard() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ rigId, body }: { rigId: string; body?: AddPhoneRequest }) => api.addPhone(rigId, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.rigs }),
+  });
+}
+
+/** Removes a stray rig (its board never connected, no runs); the hub answers 409 conflict otherwise. */
+export function useDeleteRig() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (rigId: string) => api.deleteRig(rigId),
+    onSuccess: (_r, rigId) => {
+      qc.setQueryData<RigListResponse>(keys.rigs, (old) => (old ? { rigs: old.rigs.filter((r) => r.id !== rigId) } : old));
+      void qc.invalidateQueries({ queryKey: keys.rigs });
+    },
+  });
+}
+
+/** Removes an inactive phone from this rig's board (never the active or last one: 409 conflict). */
+export function useRemovePhone(rigId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (phoneId: string) => api.removePhone(rigId, phoneId),
+    onSuccess: (_r, phoneId) => {
+      qc.setQueryData<RigListResponse>(keys.rigs, (old) => old ? { rigs: old.rigs.map((r) => r.id !== rigId ? r
+        : { ...r, status: { ...r.status, phones: r.status.phones?.filter((p) => p.id !== phoneId) } }) } : old);
+      void qc.invalidateQueries({ queryKey: keys.rigs });
+    },
   });
 }
 

@@ -17,8 +17,7 @@ struct StatusView: View {
                     VStack(spacing: 0) {
                         sharingRow(probe)
                         InkRule()
-                        StatusRow(state: probe.boardReady ? .ok : .off, label: "Board",
-                                  value: probe.boardName ?? (probe.boardConfirmed ? "Paired" : "Not seen over Bluetooth"))
+                        boardRow(model.board)
                         InkRule()
                         StatusRow(state: probe.assistiveReady ? .ok : .warn, label: "AssistiveTouch",
                                   value: probe.assistiveTouch ? "On" : probe.assistiveConfirmed ? "On (confirmed by you)" : "Off: the pointer won't move")
@@ -51,7 +50,7 @@ struct StatusView: View {
     }
 
     @ViewBuilder private func hero(_ probe: SetupProbe) -> some View {
-        let ready = probe.sharing == .live && probe.boardReady && probe.assistiveReady
+        let ready = probe.sharing == .live && model.boardReady && probe.assistiveReady
         // Straight on the board: the lamp, one loud word, one line, and the fix when sharing is off.
         VStack(alignment: .leading, spacing: Space.s) {
             Lamp(state: ready ? .ok : (probe.sharing == .starting ? .working : .warn), label: "PhoneBridge",
@@ -79,6 +78,30 @@ struct StatusView: View {
             StatusRow(state: .danger, label: "Screen sharing", value: e) { BroadcastButton(title: "Fix", style: .inlineFix) }
         case .off:
             StatusRow(state: .off, label: "Screen sharing", value: "Off")  // the hero carries the Start button
+        }
+    }
+
+    /// From the server's view of the board (`GET /app/status`), with the one-tap move when it's on another phone.
+    @ViewBuilder private func boardRow(_ board: BoardStatus) -> some View {
+        if board.switching {
+            StatusRow(state: .working, label: "Board", value: "Switching… the board restarts as a mouse")
+        } else if let link = board.link {
+            if link.connected {
+                StatusRow(state: .ok, label: "Board", value: "Connected as a mouse")
+            } else if !link.holdsBoard {
+                let other = "On \(link.otherPhoneName ?? "another phone")"
+                StatusRow(state: .off, label: "Board",
+                          value: link.busy ? "\(other) · a task is running" : board.switchError.map { "\(other) · \($0)" } ?? other) {
+                    Button("Use it here") { board.useBoard() }.buttonStyle(.inlineFix).disabled(link.busy)
+                }
+            } else if !link.boardOnline {
+                StatusRow(state: .warn, label: "Board", value: "Offline: check its power and Wi-Fi")
+            } else {
+                StatusRow(state: .warn, label: "Board", value: "Not connected: Settings → Bluetooth → the board ending in -A")
+            }
+        } else {
+            StatusRow(state: model.probe.boardConfirmed ? .ok : .off, label: "Board",
+                      value: board.error.map { "Can't check: \($0)" } ?? "Checking…")
         }
     }
 

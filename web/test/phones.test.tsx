@@ -124,6 +124,50 @@ describe("phones on this board", () => {
     expect(within(card).getByRole("button", { name: "Add another phone to this board" })).toBeInTheDocument();
   });
 
+  it("an inactive phone can be removed (asks first); the active phone has no Remove", async () => {
+    const { calls, db } = mock(idleDb());
+    const { user } = renderApp("/rigs/rig_01");
+    const card = await phonesCard();
+    expect(within(row(card, "iQOO 11")).queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
+    await user.click(within(row(card, "iPhone 16 Pro")).getByRole("button", { name: "Remove" }));
+
+    const confirm = within(card).getByRole("group", { name: "Remove phone" });
+    expect(confirm).toHaveTextContent("iPhone 16 Pro is unpaired from this board and PhoneBridge on it stops working with the board.");
+    expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(0);
+    await user.click(within(confirm).getByRole("button", { name: "Remove iPhone 16 Pro" }));
+
+    await waitFor(() => expect(within(card).queryByRole("listitem", { name: "iPhone 16 Pro" })).not.toBeInTheDocument());
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual(["/api/rigs/rig_01/phones/ph_02"]);
+    expect(within(card).queryByRole("group", { name: "Remove phone" })).not.toBeInTheDocument();
+    expect(db.rigs[0]!.status.phones!.map((p) => p.id)).toEqual(["ph_01"]);
+    expect(row(card, "iQOO 11")).toBeInTheDocument();
+  });
+
+  it("Remove can be cancelled without a request, and works during a run", async () => {
+    const { calls } = mock(); // rig_01 has run_01 active
+    const { user } = renderApp("/rigs/rig_01");
+    const card = await phonesCard();
+    const remove = within(row(card, "iPhone 16 Pro")).getByRole("button", { name: "Remove" });
+    expect(remove).toBeEnabled();
+    await user.click(remove);
+    await user.click(within(within(card).getByRole("group", { name: "Remove phone" })).getByRole("button", { name: "Cancel" }));
+    expect(within(card).queryByRole("group", { name: "Remove phone" })).not.toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(0);
+  });
+
+  it("the hub's refusal (409 conflict) is shown with its reason", async () => {
+    const { db } = mock(idleDb());
+    const { user } = renderApp("/rigs/rig_01");
+    const card = await phonesCard();
+    await user.click(within(row(card, "iPhone 16 Pro")).getByRole("button", { name: "Remove" }));
+    // Someone switched the board to the iPhone elsewhere; this page hasn't heard yet.
+    db.rigs[0]!.status.phones = db.rigs[0]!.status.phones!.map((p) => ({ ...p, active: p.id === "ph_02" }));
+    await user.click(within(card).getByRole("button", { name: "Remove iPhone 16 Pro" }));
+    const alert = await within(card).findByRole("alert");
+    expect(alert).toHaveTextContent("conflict");
+    expect(alert).toHaveTextContent("iPhone 16 Pro has the board.");
+  });
+
   it("phone chips and the Phones list show the active phone when it isn't the rig's namesake", async () => {
     const db = idleDb();
     db.rigs[0]!.status.phones = db.rigs[0]!.status.phones!.map((p) => ({ ...p, active: p.id === "ph_02" }));

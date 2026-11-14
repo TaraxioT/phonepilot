@@ -12,6 +12,7 @@ const HINTS: Record<string, string> = {
   not_implemented: "The server doesn't support this yet.",
   unsupported_on_platform: "This phone's platform doesn't support that.",
   bad_request: "The server rejected the request.",
+  conflict: "It can't be done in this state.",
   bad_response: "The server sent a reply this page doesn't understand.",
   network_error: "Couldn't reach the server. Check your connection.",
   internal: "The server hit an error.",

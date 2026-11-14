@@ -357,7 +357,9 @@ describe("taking the board from a phone or the Mac", () => {
     autoAck(bridge);
     const res = await appPost("/app/use-board", rig.rigId, second.phoneToken);
     expect(res.status).toBe(200);
-    expect(RigStatus.parse(await res.json()).phones!.find((p) => p.active)!.id).toBe(second.phoneId);
+    const status = RigStatus.parse(await res.json());
+    expect(status.phones!.find((p) => p.active)!.id).toBe(second.phoneId);
+    expect(status.you).toBe(second.phoneId);
     expect(CmdEnvelope.parse(await bridge.next(isSetMode)).cmd).toEqual({ op: "set_mode", mode: "touch" });
     expect((await hub.status()).phone.platform).toBe("android");
   });

@@ -69,6 +69,26 @@ export async function insertRigPhone(db: D1Database, p: RigPhone & { tokenHash: 
   await db.prepare("INSERT INTO rig_phones (id, rig_id, name, platform, token_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)")
     .bind(p.id, p.rigId, p.name, p.platform, p.tokenHash, p.createdAt).run();
 }
+/** Deletes one phone of the rig; false when there was no such row. */
+export async function removeRigPhoneRow(db: D1Database, rigId: string, phoneId: string): Promise<boolean> {
+  const r = await db.prepare("DELETE FROM rig_phones WHERE id = ? AND rig_id = ?").bind(phoneId, rigId).run();
+  return r.meta.changes > 0;
+}
+/** Deletes the rig and its phones (DELETE /api/rigs/:rigId; the caller checked it has no runs). */
+export async function deleteRigRows(db: D1Database, rigId: string): Promise<void> {
+  await db.batch([
+    db.prepare("DELETE FROM rig_phones WHERE rig_id = ?").bind(rigId),
+    db.prepare("DELETE FROM rigs WHERE id = ?").bind(rigId),
+  ]);
+}
+/** What would be orphaned by deleting the rig: its runs and the recipe schedules that target it. */
+export async function rigUsage(db: D1Database, rigId: string): Promise<{ runs: number; schedules: number }> {
+  const [runs, schedules] = await Promise.all([
+    db.prepare("SELECT COUNT(*) AS c FROM runs WHERE rig_id = ?").bind(rigId).first<{ c: number }>(),
+    db.prepare("SELECT COUNT(*) AS c FROM schedules WHERE rig_id = ?").bind(rigId).first<{ c: number }>(),
+  ]);
+  return { runs: runs?.c ?? 0, schedules: schedules?.c ?? 0 };
+}
 /** The rig's active phone id (null for a rig without one). */
 export async function getActivePhoneId(db: D1Database, rigId: string): Promise<string | null> {
   const r = await db.prepare("SELECT active_phone_id AS id FROM rigs WHERE id = ?").bind(rigId).first<{ id: string | null }>();

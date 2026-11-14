@@ -21,6 +21,8 @@ object SetupContract {
     const val ROUTE_BRIDGE_TOKEN = "/app/bridge-token"
     const val ROUTE_STATUS = "/app/status"
     const val ROUTE_TEST_TAP = "/app/test-tap"
+    /** Makes this phone the board's active phone (RigStatus back; 409 busy while a task runs). */
+    const val ROUTE_USE_BOARD = "/app/use-board"
     const val HEADER_RIG = "X-Rig-Id"
 }
 
@@ -70,10 +72,18 @@ data class SetupStatus(
 
 @Serializable data class DeviceAck(val t: String = "ack", val id: String, val ok: Boolean, val err: String? = null, val durMs: Long)
 
-@Serializable data class RigStatus(val rigId: String, val paused: Boolean, val activeRunId: String? = null, val bridge: Bridge, val phone: Phone) {
+/**
+ * contracts/src/api.ts RigStatus. [phones] and [you] are optional (older hubs omit them; `you` only on /app/\* answers):
+ * without them the app can't tell who holds the board and behaves as if this phone does.
+ */
+@Serializable data class RigStatus(val rigId: String, val paused: Boolean, val activeRunId: String? = null, val bridge: Bridge, val phone: Phone,
+    val phones: List<RigPhone>? = null, val you: String? = null) {
     @Serializable data class Bridge(val online: Boolean, val fw: String? = null, val mode: String? = null, val bleConnected: Boolean, val lastSeen: Long? = null)
     @Serializable data class Screen(val w: Double, val h: Double)
     @Serializable data class Phone(val online: Boolean, val platform: String? = null, val screen: Screen? = null, val appVer: String? = null, val lastSeen: Long? = null)
+    /** One phone paired to the rig's board; exactly one is [active]. Defaults keep a partial entry decodable. */
+    @Serializable data class RigPhone(val id: String, val name: String = "", val platform: String? = null, val online: Boolean = false,
+        val active: Boolean = false, val lastSeen: Long? = null)
 }
 
 class SetupValidationException(message: String) : IllegalArgumentException(message)

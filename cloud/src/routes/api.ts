@@ -8,14 +8,14 @@ import {
 import { startAgentRun } from "../agent/startRun.js";
 import { newToken, requireAccess, sha256Hex } from "../auth.js";
 import {
-  getApproval, getRig, getRun, insertRig, insertRigPhone, insertRun, listApprovals, listRigPhones, listRigs, listRunEvents, listRuns, newId,
-  newRunId, setRunStatus,
+  deleteRigRows, getApproval, getRig, getRun, insertRig, insertRigPhone, insertRun, listApprovals, listRigPhones, listRigs, listRunEvents, listRuns, newId,
+  newRunId, rigUsage, setRunStatus,
 } from "../db.js";
 import { frameMeta } from "../hub/frames.js";
 import { cancelRunExecution } from "./cancel.js";
 import { hubFor } from "../hub/client.js";
 import type { Env, Handler } from "../env.js";
-import { body, conflict, json, match, optionalBody } from "./router.js";
+import { body, conflict, json, match, noContent, optionalBody } from "./router.js";
 import { forwardSocket } from "./ws.js";
 
 /** What starts and stops run execution (lanes A and R). Tests replace these; the Worker's module graph can't be vi.mock'ed. */
@@ -94,6 +94,27 @@ async function setActivePhone(req: Request, env: Env, rigId: string): Promise<Re
   }
 }
 
+/**
+ * Removes a stray rig: only one whose board never connected and that has no runs (or recipe schedules); else 409.
+ * The hub is wiped first (it refuses once a board has connected), then the rig's D1 rows.
+ */
+async function deleteRig(env: Env, rigId: string): Promise<Response> {
+  const usage = await rigUsage(env.DB, rigId);
+  if (usage.runs > 0) return conflict("This phone has runs in its history, so it can't be removed.");
+  if (usage.schedules > 0) return conflict("A recipe is scheduled on this phone. Remove the schedule first.");
+  if (!(await hubFor(env, rigId).forget())) {
+    return conflict("A board has connected to this phone, so it can't be removed here. Remove phones from the board instead.");
+  }
+  await deleteRigRows(env.DB, rigId);
+  return noContent();
+}
+
+/** Removes one phone from the rig's board: not the active phone, not the last one (409). */
+async function deletePhone(env: Env, rigId: string, phoneId: string): Promise<Response> {
+  const res = await hubFor(env, rigId).removePhone(phoneId);
+  return res.ok ? noContent() : conflict(res.conflict);
+}
+
 async function getRigs(env: Env): Promise<Response> {
   const rigs = await listRigs(env.DB);
   const statuses = await Promise.all(rigs.map((r) => hubFor(env, r.id).status().catch(() => offlineStatus(r.id))));
@@ -166,6 +187,14 @@ export const handleApi: Handler = async (req, env) => {
   if (pathname === "/api/rigs" && m === "GET") return getRigs(env);
   if (pathname === "/api/rigs" && m === "POST") return createRig(req, env);
   let p;
+  if ((p = match("/api/rigs/:rigId", pathname)) && m === "DELETE") {
+    await rigOr404(env, p.rigId!);
+    return deleteRig(env, p.rigId!);
+  }
+  if ((p = match("/api/rigs/:rigId/phones/:phoneId", pathname)) && m === "DELETE") {
+    await rigOr404(env, p.rigId!);
+    return deletePhone(env, p.rigId!, p.phoneId!);
+  }
   if ((p = match("/api/rigs/:rigId/:action", pathname)) && m === "POST" && p.action !== "ws") {
     const rigId = p.rigId!;
     await rigOr404(env, rigId);

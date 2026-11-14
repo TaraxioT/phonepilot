@@ -309,6 +309,10 @@ input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--
 
 /* ── Add phone ────────────────────────────────────────────────────────── */
 .add-phone { display: grid; gap: var(--s3); justify-items: start; }
+.board-pick {
+  display: grid; gap: var(--s3); padding: var(--s3) var(--s4); border: var(--line); border-radius: var(--radius);
+  background: var(--card); box-shadow: var(--shadow-card);
+}
 .disclosure { border-top: var(--line); padding-top: var(--s2); }
 .disclosure > summary {
   cursor: pointer; list-style: none; min-height: var(--touch); display: flex; align-items: center; gap: var(--s2);
@@ -432,7 +436,9 @@ input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--
 
 /* ── Phones ───────────────────────────────────────────────────────────── */
 .rig-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s5); grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
-.rig-card { height: 100%; }
+.rig-card { height: 100%; display: flex; flex-direction: column; gap: var(--s3); }
+.rig-card > .rig-card-link { flex: 1 1 auto; height: auto; }
+.stray-remove { display: grid; justify-items: start; }
 /* Cards you open press like buttons. */
 .rig-card-link, .history-link, .recipe-row, .run-row { transition: transform var(--press) linear, box-shadow var(--press) linear; }
 .rig-card-link {
@@ -616,5 +622,6 @@ pre.code { margin: 0; padding: var(--s3); background: var(--card2); border: var(
 }
 .phone-confirm { border-color: var(--ink); box-shadow: inset 6px 0 0 var(--running); padding-left: calc(var(--s4) + 6px); }
 .phone-next { justify-items: start; }
+.phone-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); }
 .add-board-phone { display: grid; gap: var(--s3); justify-items: start; }
 .board-pairing { background: var(--card); }

@@ -18,7 +18,7 @@ struct PhoneBridgeApp: App {
                     if let url = activity.webpageURL { model.open(url.absoluteString) }
                 }
                 .onChange(of: scenePhase, initial: true) { _, phase in
-                    if phase == .active { model.probe.start() } else { model.probe.stop() }
+                    if phase == .active { model.probe.start(); model.board.start() } else { model.probe.stop(); model.board.stop() }
                 }
         }
     }
@@ -28,7 +28,11 @@ struct PhoneBridgeApp: App {
 final class AppModel {
     let config = SharedConfig.shared()
     let probe: SetupProbe
-    private(set) var pairing: PairingPayload?
+    /// Which phone holds the board and whether it's connected here, polled from the server.
+    let board: BoardStatus
+    private(set) var pairing: PairingPayload? {
+        didSet { board.pairing = pairing }
+    }
     /// A parsed pairing waiting for the user's OK. Only https links from a known origin (the app's own Associated
     /// Domain) pair at once; anything else decides where screen frames go, so nothing is saved without confirmation.
     var pending: PairingPayload?
@@ -48,7 +52,9 @@ final class AppModel {
 
     init() {
         probe = SetupProbe(defaults: config.defaults)
-        pairing = config.pairing
+        let saved = config.pairing
+        board = BoardStatus(pairing: saved)
+        pairing = saved
         setupDone = config.defaults.bool(forKey: Self.setupDoneKey)
         let native = UIScreen.main.nativeBounds.size
         config.nativeScreen = .init(w: Int(min(native.width, native.height)), h: Int(max(native.width, native.height)))
@@ -104,6 +110,10 @@ final class AppModel {
         setSetupDone(false)
         probe.resetBoard()
     }
+
+    /// The board step is done: the server sees the board connected to this iPhone as a mouse, or the user confirmed it
+    /// by hand and the server doesn't say the board is on another phone.
+    var boardReady: Bool { board.connected || (probe.boardConfirmed && board.holdsBoard != false) }
 
     func setSetupDone(_ done: Bool) {
         setupDone = done

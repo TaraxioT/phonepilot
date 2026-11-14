@@ -1,7 +1,7 @@
 // Lane C (C6). Phone app API under /app/* (contracts/src/setup.ts APP_ROUTES), served outside Cloudflare Access.
 // Auth: Authorization: Bearer <phoneToken> + X-Rig-Id, checked against the token hashes of the rig's phones
 // (rig_phones) before any routing.
-import { type AppBridgeTokenResponse, AppTestTapRequest, HubError, hubErrorCode } from "@esp-auto/contracts";
+import { type AppBridgeTokenResponse, AppTestTapRequest, HubError, hubErrorCode, type RigStatus } from "@esp-auto/contracts";
 import { bearer, newToken, phoneIdForToken, sha256Hex } from "../auth.js";
 import { setBridgeTokenHash } from "../db.js";
 import type { Env, Handler } from "../env.js";
@@ -30,7 +30,8 @@ export const handleApp: Handler = async (req, env) => {
     await hub.dropBridge();
     return json({ bridgeToken } satisfies AppBridgeTokenResponse);
   }
-  if (route === "GET /app/status") return json(await hub.status());
+  // `you` (only on /app/* responses): the calling phone, so the app can tell whether it holds the board.
+  if (route === "GET /app/status") return json({ ...(await hub.status()), you: phoneId } satisfies RigStatus);
   if (route === "POST /app/test-tap") {
     const { x, y } = await body(req, AppTestTapRequest);
     // Setup must not interfere with a task: refuse while a run holds the rig (paused is refused by the hub).
@@ -39,7 +40,7 @@ export const handleApp: Handler = async (req, env) => {
   }
   if (route === "POST /app/use-board") {
     try {
-      return json(await hub.setActivePhone(phoneId));
+      return json({ ...(await hub.setActivePhone(phoneId)), you: phoneId } satisfies RigStatus);
     } catch (e) {
       if (hubErrorCode(e) === "busy") return Response.json({ error: "busy", detail: "a task is running on this board" }, { status: 409 });
       throw e;

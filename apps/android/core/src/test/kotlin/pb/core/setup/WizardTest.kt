@@ -149,4 +149,11 @@ class WizardTest {
         assertEquals(Step.SHARING, Wizard.current(off))
         assertEquals(7, Wizard.rows(off).size)
     }
+
+    @Test fun `a board held by another phone puts the checklist back on the board row`() {
+        val elsewhere = all.copy(boardElsewhere = true)
+        assertEquals(Step.BOARD, Wizard.current(elsewhere))
+        assertFalse(Wizard.isDone(Step.WIFI, elsewhere)); assertFalse(Wizard.isDone(Step.CLOUD, elsewhere))
+        assertEquals(Step.READY, Wizard.current(elsewhere.copy(boardElsewhere = false)))
+    }
 }

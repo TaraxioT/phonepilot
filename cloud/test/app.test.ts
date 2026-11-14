@@ -57,6 +57,7 @@ describe("GET /app/status", () => {
     const status = RigStatus.parse(await res.json());
     expect(status.rigId).toBe(rig.rigId);
     expect(status.bridge.online).toBe(false);
+    expect(status.you).toBe(`ph_${rig.rigId}`); // the calling phone (the rig's first)
 
     const bridge = await openBridge(rig.rigId, rig.bridgeToken);
     await bridge.next(() => false, 50).catch(() => undefined);

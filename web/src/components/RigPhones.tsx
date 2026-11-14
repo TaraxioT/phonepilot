@@ -1,6 +1,6 @@
 import type { Platform, RigStatus } from "@esp-auto/contracts";
 import { useState } from "react";
-import { useAddPhone, useRigs, useSetActivePhone } from "../api";
+import { useAddPhone, useRemovePhone, useRigs, useSetActivePhone } from "../api";
 import { formatAgo, type RigPhone } from "../format";
 import { Card } from "./Card";
 import { ErrorNote } from "./ErrorNote";
@@ -22,11 +22,14 @@ function nextStep(p: RigPhone): string {
 
 /**
  * One board, several phones: every phone paired to this rig's board, which one the board drives now, a two-step
- * switch (refused during a run), and "Add another phone" with its own pairing QR.
+ * switch (refused during a run), "Remove" for an inactive phone (asks first; never the active one), and "Add another
+ * phone" with its own pairing QR.
  */
 export function RigPhones({ rigId, status }: { rigId: string; status: RigStatus }) {
   const switcher = useSetActivePhone(rigId);
+  const remover = useRemovePhone(rigId);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
   const [switched, setSwitched] = useState<RigPhone | null>(null);
   // The switch's own reply wins until a newer status (socket or list) replaces the one it was made against.
   const [reply, setReply] = useState<{ base: RigStatus; result: RigStatus } | null>(null);
@@ -36,11 +39,24 @@ export function RigPhones({ rigId, status }: { rigId: string; status: RigStatus 
   const active = phones.find((p) => p.active);
   const busy = !!view.activeRunId;
   const target = phones.find((p) => p.id === confirming && !p.active);
+  const doomed = phones.find((p) => p.id === removing && !p.active);
 
   const ask = (p: RigPhone) => {
     switcher.reset();
+    remover.reset();
     setSwitched(null);
+    setRemoving(null);
     setConfirming(p.id);
+  };
+  const askRemove = (p: RigPhone) => {
+    switcher.reset();
+    remover.reset();
+    setConfirming(null);
+    setRemoving(p.id);
+  };
+  const remove = () => {
+    if (!doomed) return;
+    remover.mutate(doomed.id, { onSuccess: () => setRemoving(null) });
   };
   const confirm = () => {
     if (!target) return;
@@ -64,9 +80,14 @@ export function RigPhones({ rigId, status }: { rigId: string; status: RigStatus 
               <span className="status-value">{PLATFORM_LABEL[p.platform]}</span>
               <span className="status-action">
                 {p.active ? <span className="active-tag">Active</span> : (
-                  <SecondaryButton compact onClick={() => ask(p)} disabled={busy || switcher.isPending} aria-pressed={confirming === p.id}>
-                    Use this phone
-                  </SecondaryButton>
+                  <span className="phone-actions">
+                    <SecondaryButton compact onClick={() => ask(p)} disabled={busy || switcher.isPending} aria-pressed={confirming === p.id}>
+                      Use this phone
+                    </SecondaryButton>
+                    <SecondaryButton compact onClick={() => askRemove(p)} disabled={remover.isPending} aria-pressed={removing === p.id}>
+                      Remove
+                    </SecondaryButton>
+                  </span>
                 )}
               </span>
               {!p.online ? (
@@ -98,6 +119,22 @@ export function RigPhones({ rigId, status }: { rigId: string; status: RigStatus 
         </div>
       ) : null}
       <ErrorNote error={switcher.error} action="Switching phones" />
+
+      {doomed ? (
+        <div className="phone-confirm" role="group" aria-label="Remove phone">
+          <p>
+            {doomed.name} is unpaired from this board and PhoneBridge on it stops working with the board. To use it again,
+            add it with a new code.
+          </p>
+          <div className="actions">
+            <SecondaryButton onClick={remove} disabled={remover.isPending}>
+              {remover.isPending ? "Removing…" : `Remove ${doomed.name}`}
+            </SecondaryButton>
+            <SecondaryButton onClick={() => { setRemoving(null); remover.reset(); }} disabled={remover.isPending}>Cancel</SecondaryButton>
+          </div>
+        </div>
+      ) : null}
+      <ErrorNote error={remover.error} action="Removing the phone" />
 
       {switched ? (
         <div className="phone-next" role="status" aria-label="Next step">
