@@ -83,9 +83,13 @@ export function nextUiRun(prev: UiRunState, runId: string, ev: RunEvent): UiRunS
   return cur;
 }
 
-/** The `ui` command for a phone name and run state (names transliterated and cut to the schema limits). */
-export function uiCommand(phoneName: string | null, r: UiRunState): UiCommand {
+/**
+ * The `ui` command for the served phone and run state (names transliterated and cut to the schema limits). phoneId lets
+ * fw ≥ 0.3.2 show the name only while that exact phone is its connected Bluetooth peer.
+ */
+export function uiCommand(phoneName: string | null, r: UiRunState, phoneId?: string | null): UiCommand {
   const cmd: UiCommand = { op: "ui", phone: toAscii(phoneName ?? "", UI_PHONE_MAX), run: r.run };
+  if (phoneId) cmd.phoneId = phoneId;
   if (r.run !== "idle" && r.task) {
     const task = toAscii(r.task, UI_TASK_MAX);
     if (task) cmd.task = task;
@@ -95,7 +99,7 @@ export function uiCommand(phoneName: string | null, r: UiRunState): UiCommand {
 }
 
 const same = (a: UiCommand | null, b: UiCommand | null): boolean =>
-  !!a && !!b && a.phone === b.phone && a.run === b.run && a.task === b.task && a.step === b.step;
+  !!a && !!b && a.phone === b.phone && a.phoneId === b.phoneId && a.run === b.run && a.task === b.task && a.step === b.step;
 
 /**
  * ≤ 1 send per `minMs`, latest state wins. offer() returns the command to send now, or how long to wait before calling

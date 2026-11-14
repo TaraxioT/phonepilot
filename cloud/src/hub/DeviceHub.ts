@@ -788,7 +788,7 @@ export class DeviceHub extends DurableObject<Env> {
     const s = this.state();
     if (!clickerFeatures(this.fw(s)).ui) return;
     const phone = s.roster?.find((p) => p.id === s.activePhoneId) ?? null;
-    const r = this.uiThrottle.offer(uiCommand(phone?.name ?? null, s.ui), Date.now(), force);
+    const r = this.uiThrottle.offer(uiCommand(phone?.name ?? null, s.ui, phone?.id ?? null), Date.now(), force);
     if (r.send) this.sendUi(r.send);
     if (r.waitMs !== null) this.scheduleUiFlush(r.waitMs);
   }

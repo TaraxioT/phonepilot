@@ -44,7 +44,9 @@ export const DeviceCommand = z.discriminatedUnion("op", [
    * What only the hub knows, for the Clicker's screen and LEDs. Sent on run events and phone switches, throttled
    * (≤ 2/s). Text is printable ASCII (the screen font); the hub transliterates names.
    */
-  z.object({ op: z.literal("ui"), phone: z.string().max(24).regex(/^[\x20-\x7E]*$/),
+  /* phoneId (optional; fw ≥ 0.3.2 uses it): the phone `phone` names. The Clicker shows the name only while that exact
+     phone is its connected Bluetooth peer; otherwise it shows no name (live or nothing, never stale). */
+  z.object({ op: z.literal("ui"), phone: z.string().max(24).regex(/^[\x20-\x7E]*$/), phoneId: z.string().min(1).max(40).optional(),
     run: z.enum(["idle", "working", "done", "failed"]), task: z.string().max(64).regex(/^[\x20-\x7E]*$/).optional(),
     step: z.number().int().min(0).max(999).optional() }),
   /**

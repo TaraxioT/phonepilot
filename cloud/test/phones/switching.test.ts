@@ -139,7 +139,7 @@ describe("the ui command (fw ≥ 0.3.0 only)", () => {
     const p = await linkedPhone(c.clickerId, "android", "Zoë’s iQOO 📱");
     const bridge = await openBridge(c.clickerId, c.bridgeToken, { fw: "0.3.0", mode: "touch", activePhone: p.phoneId });
     autoAck(bridge);
-    expect(cmdOf(await bridge.next(isCmd("ui")))).toEqual({ op: "ui", phone: "Zoe's iQOO", run: "idle" });
+    expect(cmdOf(await bridge.next(isCmd("ui")))).toEqual({ op: "ui", phone: "Zoe's iQOO", phoneId: p.phoneId, run: "idle" });
 
     const hub = hubFor(env, c.clickerId);
     const runId = newRunId();
@@ -157,7 +157,7 @@ describe("the ui command (fw ≥ 0.3.0 only)", () => {
     // ≤ 2 per second over the burst plus the trailing flush, and the last one carries the latest step.
     expect(sent.length).toBeLessThanOrEqual(Math.ceil((burst + UI_GAP) / UI_GAP) + 1);
     expect(sent.length).toBeLessThan(9);
-    expect(sent.at(-1)).toEqual({ op: "ui", phone: "Zoe's iQOO", run: "working", task: "Send the latest photo to Mum on WhatsApp", step: 8 });
+    expect(sent.at(-1)).toEqual({ op: "ui", phone: "Zoe's iQOO", phoneId: p.phoneId, run: "working", task: "Send the latest photo to Mum on WhatsApp", step: 8 });
 
     await hub.appendRunEvent(runId, { type: "done", outcome: "succeeded", summary: "Sent" });
     await waitFor(() => uis(bridge).at(-1)?.run === "done", 2000);

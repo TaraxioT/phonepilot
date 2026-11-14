@@ -62,6 +62,7 @@ describe("uiCommand", () => {
     const idle = uiCommand("iQOO", { ...IDLE_RUN, task: "old" });
     expect(idle).toEqual({ op: "ui", phone: "iQOO", run: "idle" });
     expect(DeviceCommand.parse(uiCommand(null, IDLE_RUN))).toEqual({ op: "ui", phone: "", run: "idle" });
+    expect(DeviceCommand.parse(uiCommand("iQOO", IDLE_RUN, "ph_1"))).toEqual({ op: "ui", phone: "iQOO", phoneId: "ph_1", run: "idle" });
   });
 });
 
