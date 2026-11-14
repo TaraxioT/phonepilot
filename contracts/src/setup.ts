@@ -99,6 +99,11 @@ export const APP_ROUTES = {
   detach: "POST /app/detach",
   /** One tap through the Clicker (setup "test_tap" step) → DeviceAck. needs_clicker without one serving this phone. */
   testTap: "POST /app/test-tap",
+  /**
+   * What the AI is doing on the calling phone now (AppActivity): its newest task while it runs, or for 10 minutes after
+   * it ended; run null otherwise. Apps poll it every ~2 s while their home screen is visible.
+   */
+  activity: "GET /app/activity",
 } as const;
 
 /** Close codes a hub sends to phone, bridge and UI sockets (also listed in cloud/src/hub/DeviceHub.ts). */
@@ -123,6 +128,10 @@ export const AppNewClickerResponse = z.object({ clickerId: z.string(), bridgeTok
   origin: z.string().url() });
 export const AppBridgeTokenResponse = z.object({ bridgeToken: z.string().min(1).max(128) });
 export const AppTestTapRequest = z.object({ x: Norm, y: Norm });
+/** step = actions done so far; last = the AI's latest words, else the latest action (plain words, ≤ 200 chars). */
+export const AppActivity = z.object({ run: z.object({ id: z.string(), prompt: z.string().nullable(),
+  status: z.enum(["queued", "running", "waiting_approval", "succeeded", "failed", "cancelled"]),
+  step: z.number().int().min(0), last: z.string().max(200).nullable(), startedAt: z.number().int(), endedAt: z.number().int().nullable() }).nullable() });
 
 export type SetupCommand = z.infer<typeof SetupCommand>;
 export type SetupStatus = z.infer<typeof SetupStatus>;
@@ -130,6 +139,7 @@ export type WifiNetwork = z.infer<typeof WifiNetwork>;
 export type WifiNetworkList = z.infer<typeof WifiNetworkList>;
 export type AppBridgeTokenResponse = z.infer<typeof AppBridgeTokenResponse>;
 export type AppTestTapRequest = z.infer<typeof AppTestTapRequest>;
+export type AppActivity = z.infer<typeof AppActivity>;
 export type SetupStep = z.infer<typeof SetupStep>;
 export type SetupStepState = z.infer<typeof SetupStepState>;
 export type SetupProgressRequest = z.infer<typeof SetupProgressRequest>;

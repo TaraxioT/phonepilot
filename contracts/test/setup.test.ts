@@ -67,6 +67,7 @@ describe("phone app API (/app/*, setup only; contract change 2026-11-14, Lead)",
       useBoard: "POST /app/use-board",
       detach: "POST /app/detach",
       testTap: "POST /app/test-tap",
+      activity: "GET /app/activity",
     });
   });
 });

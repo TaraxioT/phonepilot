@@ -1,0 +1,11 @@
+{
+  "run": {
+    "id": "run_03",
+    "prompt": "Send the latest photo to Mum",
+    "status": "running",
+    "step": 4,
+    "last": "Tapped \"Mum\"",
+    "startedAt": 1762880000000,
+    "endedAt": null
+  }
+}

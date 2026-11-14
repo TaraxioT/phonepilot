@@ -3,7 +3,7 @@
 // X-Rig-Id from older apps is ignored. The phone → hub resolution (its Clicker, or "phone:<id>") happens per request,
 // so attaching, moving or detaching a phone is a server-side change and the app never re-pairs.
 import {
-  type AppBridgeTokenResponse, AppTestTapRequest, AttachClickerRequest, HubError, type RigStatus, SetupProgressRequest,
+  type AppActivity, type AppBridgeTokenResponse, AppTestTapRequest, AttachClickerRequest, HubError, type RigStatus, SetupProgressRequest,
 } from "@esp-auto/contracts";
 import { requirePhone } from "../auth.js";
 import type { Env, Handler } from "../env.js";
@@ -12,6 +12,46 @@ import {
   attachPhone, detachPhone, hubOf, newClickerFor, recordSetup, Refused, rotateBridgeToken, servedPhone, touchPhone, useClickerFor,
 } from "../phones/service.js";
 import { body, json, noContent, hubErrorResponse } from "./router.js";
+import { listRunEvents, listRuns } from "../db.js";
+
+/** A finished task stays visible on the phone's home screen this long. */
+export const ACTIVITY_LINGER_MS = 10 * 60 * 1000;
+
+/** GET /app/activity: the phone's newest task while it runs (or recently ended), with its step count and latest words. */
+export async function phoneActivity(env: Env, phoneId: string, now = Date.now()): Promise<AppActivity> {
+  const [run] = await listRuns(env.DB, { phoneId }, 1);
+  if (!run || (run.endedAt !== null && now - run.endedAt > ACTIVITY_LINGER_MS)) return { run: null };
+  let step = 0;
+  let words: string | null = null;
+  let action: string | null = null;
+  for (const { event } of await listRunEvents(env.DB, run.id)) {
+    if (event.type === "action" || event.type === "recipe_step") step++;
+    if (event.type === "agent_text" && event.text.trim()) words = event.text.trim();
+    if (event.type === "action") action = describeAction(event.action);
+    if (event.type === "done" && event.summary.trim()) words = event.summary.trim();
+  }
+  const last = (words ?? action)?.replace(/\s+/g, " ").slice(0, 200) ?? null;
+  return { run: { id: run.id, prompt: run.prompt, status: run.status, step, last, startedAt: run.startedAt, endedAt: run.endedAt } };
+}
+
+/** Plain words for an action, for the phone's "What the AI is doing" line. */
+function describeAction(a: { op: string } & Record<string, unknown>): string {
+  switch (a.op) {
+    case "tap_text": return `Tapped "${String(a["text"] ?? "")}"`;
+    case "tap": return "Tapped the screen";
+    case "long_press": return "Pressed and held";
+    case "swipe": return "Swiped";
+    case "type": return "Typed text";
+    case "key": return "Pressed a key";
+    case "open_app": return `Opened ${String(a["name"] ?? "an app")}`;
+    case "system": return `Pressed ${String(a["action"] ?? "a button").replace(/_/g, " ")}`;
+    case "wait": return "Waited";
+    case "expect": return `Checked for "${String(a["text"] ?? "")}"`;
+    case "screenshot": return "Saved a screenshot";
+    case "run_shortcut": return `Ran the shortcut ${String(a["name"] ?? "")}`;
+    default: return "Working";
+  }
+}
 
 /** `you` (only on /app/* responses): the calling phone, so the app can tell whether its Clicker serves it. */
 const withYou = (status: RigStatus, phoneId: string): RigStatus => ({ ...status, you: phoneId });
@@ -30,6 +70,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   ctx.waitUntil(touchPhone(env, phone));
 
   if (r === "GET /app/status") return json(withYou(await hubOf(env, phone).status(), phone.id));
+  if (r === "GET /app/activity") return json(await phoneActivity(env, phone.id));
   if (r === "POST /app/attach") {
     const { clickerId } = await body(req, AttachClickerRequest);
     return json(withYou(await attachPhone(env, phone.id, clickerId), phone.id));
