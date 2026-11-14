@@ -2,6 +2,7 @@
 #include <unity.h>
 
 void run_hid_tests();
+void run_adv_tests();
 void run_settings_tests();
 void run_command_tests();
 void run_exec_tests();
@@ -19,6 +20,7 @@ void tearDown() {}
 int main(int, char**) {
   UNITY_BEGIN();
   run_hid_tests();
+  run_adv_tests();
   run_settings_tests();
   run_command_tests();
   run_exec_tests();

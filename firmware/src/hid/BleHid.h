@@ -5,6 +5,7 @@
 #include <mutex>
 #include <string>
 #include "bond/PhoneBonds.h"
+#include "hid/AdvPayload.h"
 #include "hid/IHid.h"
 #include "store/PointerMode.h"
 
@@ -50,7 +51,7 @@ class BleHid : public IHid {
   std::function<void(bool)> onConnChange;
   /** Set before begin(): adds more GATT services (the setup service) before the server starts. */
   std::function<void(NimBLEServer*)> addServices;
-  /** Set before begin(): a 128-bit service UUID to put in the scan response (the advert itself is full). */
+  /** Set before begin(): the setup service UUID: advert::build puts it in the scan response in every mode and state (the advert itself is full). */
   std::string scanResponseUuid;
   NimBLEServer* server() const { return server_; }
 
@@ -72,6 +73,8 @@ class BleHid : public IHid {
   std::atomic<bool> advFiltered_{false};  // what advertising uses now
   std::atomic<bool> filterWorked_{false}; // an allowed phone came in through the filter (host task → loop)
   void setAdvFilter(bool on);
+  advert::State advState() const;
+  bool applyAdvData();
   std::atomic<uint32_t> rejected_{0};
   NimBLEServer* server_ = nullptr;
   NimBLECharacteristic* kbd_ = nullptr;

@@ -189,11 +189,16 @@ static void test_select_phone_keep_extension() {
   TEST_ASSERT_EQUAL((int)ParseResult::Ok, (int)parse(R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"select_phone","phoneId":"ph_2","keep":["ph_1","ph_2"]}})", c, id));
   TEST_ASSERT_TRUE(c.hasKeep);
   TEST_ASSERT_EQUAL(2, c.keep.size());
-  // Not in the contract yet: a malformed keep is ignored like any unknown field, the command still runs.
+  // keep is optional in the contract (D-12); a malformed keep is ignored (lenient), the command still runs.
   TEST_ASSERT_EQUAL((int)ParseResult::Ok, (int)parse(R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"select_phone","phoneId":"ph_2","keep":[7]}})", c, id));
   TEST_ASSERT_FALSE(c.hasKeep);
   TEST_ASSERT_EQUAL((int)ParseResult::Ok, (int)parse(readFixture("CmdEnvelope.select_phone.json"), c, id));
+  TEST_ASSERT_TRUE(c.hasKeep);
+  TEST_ASSERT_EQUAL(2, c.keep.size());
+  TEST_ASSERT_EQUAL_STRING("ph_01JCF8Z5Q7H3K9M2N4P6R8T0VW", c.keep[0].c_str());
+  TEST_ASSERT_EQUAL((int)ParseResult::Ok, (int)parse(readFixture("CmdEnvelope.select_phone_any.json"), c, id));
   TEST_ASSERT_FALSE(c.hasKeep);
+  TEST_ASSERT_TRUE(c.phoneNull);
 }
 static void test_hello_v030_matches_fixtures() {
   Hello h;

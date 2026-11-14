@@ -4,6 +4,7 @@
 #include <NimBLEHIDDevice.h>
 #include <esp_mac.h>
 #include "hid/ReportMap.h"
+#include "hid/AdvPayload.h"
 #include <algorithm>
 
 static bonds::Addr toAddr(const NimBLEAddress& a) {
@@ -14,7 +15,6 @@ static bonds::Addr toAddr(const NimBLEAddress& a) {
 }
 
 namespace {
-constexpr uint16_t kAppearanceKeyboard = 0x03C1, kAppearanceMouse = 0x03C2;
 constexpr uint16_t kVendorEspressifBt = 0x02E5;  // Bluetooth SIG company id (PnP vendor source 0x01)
 
 class ServerCallbacks : public NimBLEServerCallbacks {
@@ -96,20 +96,34 @@ bool BleHid::begin(PointerMode m) {
   server_->start();
 
   auto* adv = NimBLEDevice::getAdvertising();
-  adv->setAppearance(m == PointerMode::Touch ? kAppearanceKeyboard : kAppearanceMouse);
-  adv->addServiceUUID(dev->getHidService()->getUUID());
-  adv->setName(name_);
-  // flags + appearance + HID UUID + name fill the 31-byte advert; the setup UUID goes in the scan response.
-  if (!scanResponseUuid.empty()) {
-    NimBLEAdvertisementData sr;  // after setName(): with scan responses on, setName would write the name here instead
-    sr.setCompleteServices(NimBLEUUID(scanResponseUuid));
-    adv->enableScanResponse(true);
-    adv->setScanResponseData(sr);
-  } else {
-    adv->enableScanResponse(false);
-  }
+  adv->enableScanResponse(!scanResponseUuid.empty());
+  applyAdvData();
   const bool ok = adv->start();
   log_i("BLE HID %s mode=%s adv=%d", name_.c_str(), modeName(m), ok);
+  return ok;
+}
+
+advert::State BleHid::advState() const {
+  if (advFiltered_.load()) return advert::State::Filtered;
+  std::lock_guard<std::mutex> l(mu_);
+  return policy_.kind == bonds::Filter::NewFor ? advert::State::Attach : advert::State::Open;
+}
+
+// Writes the advert and scan response from advert::build (the one place that decides what goes on air). Must run while
+// not advertising; every path that stops advertising calls it again before restarting, so the setup UUID in the scan
+// response cannot be lost to a filter change, an attach window or a policy swap.
+bool BleHid::applyAdvData() {
+  const advert::Payload pl = advert::build(mode_, name_, scanResponseUuid, advState());
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  NimBLEAdvertisementData ad;
+  ad.addData(pl.adv);
+  bool ok = adv->setAdvertisementData(ad);
+  if (!pl.scan.empty()) {
+    NimBLEAdvertisementData sr;
+    sr.addData(pl.scan);
+    ok = adv->setScanResponseData(sr) && ok;
+  }
+  if (!ok) log_w("BLE advertising data not applied");
   return ok;
 }
 
@@ -164,6 +178,7 @@ void BleHid::setPolicy(const bonds::LinkPolicy& p) {
   cycle_.start(millis(), filtered);
   adv->setScanFilter(false, filtered);  // scan requests stay open: the setup service UUID is in the scan response
   advFiltered_.store(filtered);
+  if (!adv->isAdvertising()) applyAdvData();
   // Drop every encrypted link the new policy does not admit (unencrypted ones meet the gate when they encrypt).
   for (uint16_t h : server_->getPeerDevices()) {
     const NimBLEConnInfo info = server_->getPeerInfoByHandle(h);
@@ -183,6 +198,7 @@ void BleHid::setAdvFilter(bool on) {
   if (was) adv->stop();
   adv->setScanFilter(false, on);  // scan requests stay open: the setup service UUID is in the scan response
   advFiltered_.store(on);
+  if (!adv->isAdvertising()) applyAdvData();
   if (was || (server_ && server_->getConnectedCount() == 0)) NimBLEDevice::startAdvertising();
 }
 
