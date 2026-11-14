@@ -62,14 +62,17 @@ export const WifiNetworkList = z.object({ networks: z.array(WifiNetwork).max(SET
 export const APP_ROUTES = {
   /** Issues a fresh bridge token for this rig (the old one stops working) so the app can hand it to the board. */
   bridgeToken: "POST /app/bridge-token",
-  /** RigStatus for this rig. */
+  /** RigStatus for this rig, with `you` = the calling phone's id. */
   status: "GET /app/status",
   /** One tap through the board, for the setup wizard's "watch this" step. Responds with the DeviceAck. */
   testTap: "POST /app/test-tap",
   /**
    * Makes the calling phone the active phone of this rig's board (one board, several phones): the board restarts in
    * this phone's mode (touch for Android, mouse for iPhone) and shows up in its Bluetooth settings under that mode's
-   * name. Responds with RigStatus; 409 busy during a run. A no-op when this phone is already active.
+   * name. Responds with RigStatus (with `you`); 409 busy during a run. A no-op when this phone is already active.
+   * "The board is connected to this phone" = phones[active].id == you && bridge.online && bridge.bleConnected &&
+   * bridge.mode matches the platform (android touch, ios abs_mouse). Apps use that instead of scanning Bluetooth (iOS
+   * hides HID devices from apps).
    */
   useBoard: "POST /app/use-board",
 } as const;

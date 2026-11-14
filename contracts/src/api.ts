@@ -25,7 +25,9 @@ export const RigStatus = z.object({ rigId: z.string(), paused: z.boolean(), acti
    * active; `phone` above describes the active one, and tasks, frames and commands go to it. Optional: older hubs omit it.
    */
   phones: z.array(z.object({ id: z.string(), name: z.string(), platform: Platform, online: z.boolean(), active: z.boolean(),
-    lastSeen: z.number().int().nullable() })).optional() });
+    lastSeen: z.number().int().nullable() })).optional(),
+  /** Only on /app/* responses: the calling phone's id, so a phone app can tell whether it holds the board. */
+  you: z.string().optional() });
 export const CommandInput = z.object({ cmd: DeviceCommand, runId: z.string().optional() });
 export const StartAgentRun = z.object({ runId: z.string(), rigId: z.string(), kind: z.enum(["agent", "repair"]), prompt: z.string().min(1),
   platform: Platform, repair: z.object({ recipeId: z.string(), version: z.number().int(), failedIndex: z.number().int(), error: ActionError }).optional() });
@@ -71,6 +73,8 @@ export interface WaitTextResult { hit: boolean; tree: TreeSnapshot }
 //  WS   /api/rigs/:rigId/ws (Access)                      → DeviceHub tag "ui"  (pushes RigStatus + StoredRunEvent)
 //  GET  /api/rigs · POST /api/rigs {name,platform} → {rigId,bridgeToken,phoneToken,phonePairingUri}
 //  POST /api/rigs/:rigId/phones {name?} → AddPhoneResponse (pair one more phone to this rig's board)
+//  DELETE /api/rigs/:rigId → 204 (only a rig whose board never connected and that has no runs; else 409 conflict)
+//  DELETE /api/rigs/:rigId/phones/:phoneId → 204 (not the active phone, not the last phone: 409)
 //  POST /api/rigs/:rigId/active-phone {phoneId} → RigStatus (switch the board to that phone: set_mode touch for
 //       android / abs_mouse for ios, the board restarts under that mode's Bluetooth identity; 409 busy during a run)
 //  POST /api/rigs/:rigId/{snapshot|command|stop|resume}
