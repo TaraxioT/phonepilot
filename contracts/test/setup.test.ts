@@ -61,6 +61,7 @@ describe("phone app API (/app/*, setup only; contract change 2026-11-14, Lead)",
       bridgeToken: "POST /app/bridge-token",
       status: "GET /app/status",
       testTap: "POST /app/test-tap",
+      useBoard: "POST /app/use-board",
     });
   });
 });
