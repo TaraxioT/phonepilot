@@ -2,7 +2,7 @@
 // routines and schedules stay (schedules pause), and live hubs drop the sockets of the deleted phones.
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
-import { ClickerListResponse, RecipeSummary, SaveRecipeResponse } from "@esp-auto/contracts";
+import { ClickerListResponse, CmdEnvelope, RecipeSummary, SaveRecipeResponse } from "@esp-auto/contracts";
 import { describe, expect, it } from "vitest";
 import { sha256Hex } from "../../src/auth.js";
 import { getRun, insertRun, newRunId } from "../../src/db.js";
@@ -10,7 +10,7 @@ import { hubFor } from "../../src/hub/client.js";
 import type { DeviceHub } from "../../src/hub/DeviceHub.js";
 import { autoAck, openBridge, openSocket } from "../hub/sockets.js";
 import { api } from "../routes/helpers.js";
-import { addClicker, apiPost, linkedPhone, waitFor } from "./helpers.js";
+import { addClicker, apiPost, isCmd, linkedPhone, waitFor } from "./helpers.js";
 
 const sql = (env as unknown as { CLEAR_PHONES_SQL: string }).CLEAR_PHONES_SQL;
 /** The script's statements, comments removed. */
@@ -66,5 +66,29 @@ describe("clear-phones.sql", () => {
     bridge.ws.close();
     await waitFor(async () => !(await hub.status()).bridge.online);
     (await openBridge(c.clickerId, c.bridgeToken)).ws.close();
+  });
+
+  it("a 0.3.0 Clicker still filtering for a cleared phone is told to drop the filter and forget it (live bug 2026-11-14)", async () => {
+    // Found live: after the reset the Clicker kept accepting only the deleted iPhone's bond, so the iQOO's pairing was
+    // dropped at once. The server must send select_phone(null, keep: []) when no phone is served any more.
+    const c = await addClicker();
+    const a = await linkedPhone(c.clickerId, "ios", "iPhone");
+    const bridge = await openBridge(c.clickerId, c.bridgeToken, { fw: "0.3.0", mode: "abs_mouse", activePhone: a.phoneId, phones: [a.phoneId] });
+    autoAck(bridge);
+    const hub = hubFor(env, c.clickerId);
+    await waitFor(async () => (await hub.status()).bridge.online);
+    expect(bridge.all(isCmd("select_phone"))).toHaveLength(0); // it already serves the served phone
+
+    for (const q of statements) await env.DB.prepare(q).run();
+    await runInDurableObject(hub, (h: DeviceHub) => { h.rosterTtlMs = 0; });
+    await hub.status();
+    const sent = CmdEnvelope.parse(await bridge.next(isCmd("select_phone"))).cmd;
+    expect(sent).toEqual({ op: "select_phone", phoneId: null, keep: [] });
+
+    // Acked: nothing more is sent on later reloads.
+    await waitFor(async () => (await hub.status()).bridge.online);
+    await hub.status();
+    expect(bridge.all(isCmd("select_phone"))).toHaveLength(1);
+    bridge.ws.close();
   });
 });

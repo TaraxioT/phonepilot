@@ -217,6 +217,18 @@ export class DeviceHub extends DurableObject<Env> {
       }, false);
     }
     this.closeOrphans(next);
+    // Phones may have left (detach, delete, the reset script): the Clicker's own filter must follow. Fire and forget —
+    // syncSelection only sends a command when something changed.
+    // Only when the Clicker is already in the right mode (or no phone is served); a mode switch syncs on the next hello.
+    // Computed from the state just loaded (desiredMode() would reload the roster again and recurse).
+    if (!own) {
+      const active = this.activeId(next);
+      const platform = active ? (next.roster?.find((p) => p.id === active)?.platform ?? next.phones[active]?.platform) : undefined;
+      const want = next.modeOverride ?? (platform ? MODE_FOR_PLATFORM[platform] : null);
+      if (!want || want === next.bridge.mode) {
+        this.syncSelection().catch((e: unknown) => console.warn(`clicker ${this.rigId()}: select sync failed`, e));
+      }
+    }
     return next;
   }
 
@@ -544,22 +556,28 @@ export class DeviceHub extends DurableObject<Env> {
   }
 
   /**
-   * fw ≥ 0.3.0, Clicker in the right mode: when the phone it says it serves (hello activePhone) isn't the served phone,
-   * sends select_phone so it accepts only that phone's bond. At most once per bridge connection and phone; a failed send
-   * is retried on the next hello or resume. Never sent to older firmware.
+   * fw ≥ 0.3.0, Clicker in the right mode: keeps the Clicker's own phone filter in line with the server.
+   * - It serves the served phone (hello activePhone == activePhoneId), or no filter (null) when no phone is served: a
+   *   Clicker left filtering for a phone that was detached, deleted or cleared would drop every other phone's bond.
+   * - It forgets bond records of phones that aren't attached any more (`keep`, D-12), so a handset re-added under a new
+   *   id isn't held by its old one.
+   * Sent at most once per bridge connection and target (phone + roster); a failed send is retried on the next hello,
+   * roster reload or resume. Never sent to older firmware, nor before the roster is loaded (keep would wipe it).
    */
   private async syncSelection(): Promise<void> {
     const ws = this.socket("bridge");
     const s = this.state();
-    const active = s.activePhoneId;
-    if (!ws || !active || !clickerFeatures(this.fw(s)).selectPhone) return;
-    if (s.bridge.activePhone === active) return;
+    if (!ws || !this.isClickerHub() || !s.roster || !clickerFeatures(this.fw(s)).selectPhone) return;
+    const want = s.activePhoneId ?? null;
+    const keep = s.roster.map((p) => p.id).slice(0, 16);
+    const stale = (s.bridge.phones ?? []).some((id) => !keep.includes(id));
+    if ((s.bridge.activePhone ?? null) === want && !stale) return;
+    const key = `${want ?? "-"}|${keep.join(",")}`;
     const sent = (ws.deserializeAttachment() ?? {}) as BridgeAttachment;
-    if (sent.selectSent === active) return;
-    ws.serializeAttachment({ ...sent, selectSent: active } satisfies BridgeAttachment);
-    const keep = (s.roster ?? []).map((p) => p.id).slice(0, 16);
-    this.command({ cmd: { op: "select_phone", phoneId: active, keep } }, true).catch((e: unknown) => {
-      console.warn(`clicker ${this.rigId()}: select_phone ${active} failed`, e);
+    if (sent.selectSent === key) return;
+    ws.serializeAttachment({ ...sent, selectSent: key } satisfies BridgeAttachment);
+    this.command({ cmd: { op: "select_phone", phoneId: want, keep } }, true).catch((e: unknown) => {
+      console.warn(`clicker ${this.rigId()}: select_phone ${want ?? "none"} failed`, e);
       try { ws.serializeAttachment({ ...(ws.deserializeAttachment() ?? {}), selectSent: undefined } satisfies BridgeAttachment); } catch { /* socket gone */ }
     });
   }
@@ -860,7 +878,11 @@ export class DeviceHub extends DurableObject<Env> {
       }
       if (sent.op === "select_phone" && ack.ok) {
         // It drops other connections; which phone reconnects is known again from its next event or hello.
-        this.update((s) => { s.bridge.activePhone = sent.phoneId; s.bridge.peerPhone = undefined; });
+        this.update((s) => {
+          s.bridge.activePhone = sent.phoneId;
+          s.bridge.peerPhone = undefined;
+          if (sent.keep && s.bridge.phones) s.bridge.phones = s.bridge.phones.filter((id) => sent.keep!.includes(id));
+        });
       }
       if (runId) await this.appendRunEvent(runId, { type: "command", cmd: env.cmd, ack });
       return ack;
