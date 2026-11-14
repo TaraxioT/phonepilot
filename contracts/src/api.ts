@@ -19,7 +19,13 @@ export const RunEvent = z.discriminatedUnion("type", [
 export const StoredRunEvent = z.object({ runId: z.string(), seq: z.number().int(), ts: z.number().int(), event: RunEvent });
 export const RigStatus = z.object({ rigId: z.string(), paused: z.boolean(), activeRunId: z.string().nullable(),
   bridge: z.object({ online: z.boolean(), fw: z.string().optional(), mode: PointerMode.optional(), bleConnected: z.boolean(), lastSeen: z.number().int().nullable() }),
-  phone: z.object({ online: z.boolean(), platform: Platform.optional(), screen: z.object({ w: z.number(), h: z.number() }).optional(), appVer: z.string().optional(), lastSeen: z.number().int().nullable() }) });
+  phone: z.object({ online: z.boolean(), platform: Platform.optional(), screen: z.object({ w: z.number(), h: z.number() }).optional(), appVer: z.string().optional(), lastSeen: z.number().int().nullable() }),
+  /**
+   * One board, several phones (contract change 2026-11-14): every phone paired to this rig's board. Exactly one is
+   * active; `phone` above describes the active one, and tasks, frames and commands go to it. Optional: older hubs omit it.
+   */
+  phones: z.array(z.object({ id: z.string(), name: z.string(), platform: Platform, online: z.boolean(), active: z.boolean(),
+    lastSeen: z.number().int().nullable() })).optional() });
 export const CommandInput = z.object({ cmd: DeviceCommand, runId: z.string().optional() });
 export const StartAgentRun = z.object({ runId: z.string(), rigId: z.string(), kind: z.enum(["agent", "repair"]), prompt: z.string().min(1),
   platform: Platform, repair: z.object({ recipeId: z.string(), version: z.number().int(), failedIndex: z.number().int(), error: ActionError }).optional() });
@@ -64,6 +70,9 @@ export interface WaitTextResult { hit: boolean; tree: TreeSnapshot }
 //  GET  /api/runner (Access) → RunnerStatus
 //  WS   /api/rigs/:rigId/ws (Access)                      → DeviceHub tag "ui"  (pushes RigStatus + StoredRunEvent)
 //  GET  /api/rigs · POST /api/rigs {name,platform} → {rigId,bridgeToken,phoneToken,phonePairingUri}
+//  POST /api/rigs/:rigId/phones {name?} → AddPhoneResponse (pair one more phone to this rig's board)
+//  POST /api/rigs/:rigId/active-phone {phoneId} → RigStatus (switch the board to that phone: set_mode touch for
+//       android / abs_mouse for ios, the board restarts under that mode's Bluetooth identity; 409 busy during a run)
 //  POST /api/rigs/:rigId/{snapshot|command|stop|resume}
 //  POST /api/runs {rigId,prompt} → {runId} · GET /api/runs?rigId= · GET /api/runs/:runId → {run, events: StoredRunEvent[]}
 //  GET  /api/frames/:frameKey → image/jpeg

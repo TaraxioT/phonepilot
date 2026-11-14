@@ -28,6 +28,13 @@ export const CreateRigResponse = z.object({ rigId: z.string(), bridgeToken: z.st
   /** https://<origin>/pair#r=<rigId>&t=<phoneToken>: what the website's QR encodes (contracts/src/api.ts). */
   pairingLink: z.string().url() });
 
+/** POST /api/rigs/:rigId/phones. phoneId identifies the phone; the phone authenticates with phoneToken on /ws/phone. */
+export const AddPhoneRequest = z.object({ name: z.string().min(1).max(80).optional() });
+export const AddPhoneResponse = z.object({ rigId: z.string(), phoneId: z.string(), phoneToken: z.string(),
+  phonePairingUri: z.string().startsWith("phonebridge://pair?"), pairingLink: z.string().url() });
+/** POST /api/rigs/:rigId/active-phone. */
+export const SetActivePhoneRequest = z.object({ phoneId: z.string() });
+
 // Frames
 /** A Frame without its bytes; fetch the JPEG from GET /api/frames/:frameKey. */
 export const FrameMeta = FrameResponse.omit({ t: true, id: true, jpegB64: true }).extend({ frameKey: z.string() });
@@ -106,6 +113,9 @@ export type FrameMeta = z.infer<typeof FrameMeta>;
 export type InternalFrameResponse = z.infer<typeof InternalFrameResponse>;
 export type SnapshotResponse = z.infer<typeof SnapshotResponse>;
 export type ClipboardRequest = z.infer<typeof ClipboardRequest>;
+export type AddPhoneRequest = z.infer<typeof AddPhoneRequest>;
+export type AddPhoneResponse = z.infer<typeof AddPhoneResponse>;
+export type SetActivePhoneRequest = z.infer<typeof SetActivePhoneRequest>;
 export type SaveScreenshotResponse = z.infer<typeof SaveScreenshotResponse>;
 export type LaunchAppRequest = z.infer<typeof LaunchAppRequest>;
 export type LaunchAppResponse = z.infer<typeof LaunchAppResponse>;
