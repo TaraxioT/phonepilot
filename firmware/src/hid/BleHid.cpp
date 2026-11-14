@@ -36,7 +36,14 @@ class ServerCallbacks : public NimBLEServerCallbacks {
   }
   void onAuthenticationComplete(NimBLEConnInfo& info) override {
     log_i("BLE auth encrypted=%d bonded=%d id=%s", info.isEncrypted(), info.isBonded(), info.getIdAddress().toString().c_str());
-    if (!info.isEncrypted()) return;
+    if (!info.isEncrypted()) {
+      // Usually a phone that still holds a bond this Clicker no longer has (key missing): the phone has to forget
+      // the Clicker and pair again. The opposite case (the Clicker holds a bond the phone lost) re-pairs by itself:
+      // NimBLE-Arduino's BLE_GAP_EVENT_REPEAT_PAIRING handler deletes the old bond and retries (F-50).
+      log_w("BLE auth failed for %s: if the phone says it is paired, forget the Clicker on the phone and pair again",
+            info.getAddress().toString().c_str());
+      return;
+    }
     hid_.linkEncrypted(info.getConnHandle(), info.getAddress().toString(), toAddr(info.getIdAddress()));
   }
  private:
@@ -101,12 +108,12 @@ bool BleHid::begin(PointerMode m) {
 advert::State BleHid::advState() const {
   if (advFiltered_.load()) return advert::State::Filtered;
   std::lock_guard<std::mutex> l(mu_);
-  return policy_.kind == bonds::Filter::NewFor ? advert::State::Attach : advert::State::Open;
+  return policy_.kind == bonds::Filter::NewFor || policy_.pairing ? advert::State::Attach : advert::State::Open;
 }
 
 // Writes the advert and scan response from advert::build (the one place that decides what goes on air). Must run while
 // not advertising; every path that stops advertising calls it again before restarting, so the setup UUID in the scan
-// response cannot be lost to a filter change, an attach window or a policy swap.
+// response cannot be lost to a filter change, pairing mode or a policy swap.
 bool BleHid::applyAdvData() {
   const advert::Payload pl = advert::build(mode_, name_, scanResponseUuid, advState());
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
@@ -157,11 +164,12 @@ void BleHid::linkDown(uint16_t handle) {
 
 bonds::Verdict BleHid::linkEncrypted(uint16_t handle, const std::string& peer, const bonds::Addr& id) {
   bonds::Verdict v;
-  bool viaFilter;
+  bool viaFilter, pairing;
   {
     std::lock_guard<std::mutex> l(mu_);
     const bonds::Link* k = links_.find(handle);
     viaFilter = k && k->viaFilter;
+    pairing = policy_.pairing;
     v = links_.encrypted(handle, peer, id, policy_, millis());
     syncLocked();
   }
@@ -171,10 +179,11 @@ bonds::Verdict BleHid::linkEncrypted(uint16_t handle, const std::string& peer, c
       if (viaFilter) filterWorked_.store(true);  // an allowed phone came in through the white list (F-36)
       break;
     case bonds::Verdict::Setup:
-      log_i("BLE gate: setup-only %s/%u (%u s to be selected)", id.mac.c_str(), id.type, (unsigned)(bonds::kSetupLinkMs / 1000));
+      log_i("BLE gate: setup-only %s/%u (%u s to be selected)%s", id.mac.c_str(), id.type,
+            (unsigned)(bonds::kSetupLinkMs / 1000), pairing ? " [pairing mode]" : "");
       break;
     case bonds::Verdict::Drop:
-      // A known phone that is not selected (or attach mode wants a new one): this bond may not stay.
+      // A known phone that is not selected, outside pairing mode: this bond may not stay.
       log_i("BLE gate: dropping %s/%u", id.mac.c_str(), id.type);
       rejected_++;
       if (server_) server_->disconnect(handle);
@@ -228,8 +237,8 @@ void BleHid::setPolicy(const bonds::LinkPolicy& p) {
   disconnect(r.drop, "policy");
   // Advertising follows bonds::planAdvertising: filtered only while no link is open (F-36, F-47).
   updateAdvertising(true);
-  log_i("BLE policy kind=%d allow=%u deny=%u owned=%u filter=%d", (int)p.kind, (unsigned)p.allow.size(),
-        (unsigned)p.deny.size(), (unsigned)p.owned.size(), filtered);
+  log_i("BLE policy kind=%d allow=%u deny=%u owned=%u filter=%d pairing=%d", (int)p.kind, (unsigned)p.allow.size(),
+        (unsigned)p.deny.size(), (unsigned)p.owned.size(), filtered, p.pairing);
 }
 
 void BleHid::updateAdvertising(bool force) {

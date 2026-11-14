@@ -32,6 +32,8 @@ struct Command {
   bool hasKeep = false;                // select_phone `keep` (proposed contract field, F-37): server's phone ids
   std::vector<std::string> keep;
   std::string uiPhone, uiTask;         // ui: printable ASCII (≤ 24 / ≤ 64)
+  std::string uiPhoneId;               // ui: the phone `uiPhone` names (optional; fw 0.3.2, F-48)
+  bool uiHasPhoneId = false;
   UiRun uiRun = UiRun::Idle;
   bool uiHasTask = false;
   int16_t uiStep = -1;                 // -1 = absent

@@ -24,6 +24,11 @@ enum AccessorySupport {
     private var activated = false
     private var waiting: CheckedContinuation<PickResult, Never>?
     private var picked: ASAccessory?
+    /// An accessory was added during the current pick (only then does `accessoryChanged` count: before that it is an
+    /// accessory from an earlier attach changing state, not the person's pick).
+    private var addedThisPick = false
+    private var pickNumber = 0
+    private let log = Log.ble
 
     init() {}
 
@@ -32,45 +37,100 @@ enum AccessorySupport {
     private func activate() {
         guard !activated else { return }
         activated = true
+        log.notice("ASK: activating the accessory session")
         session.activate(on: .main) { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) }
         }
     }
 
+    private static func describe(_ a: ASAccessory?) -> String {
+        guard let a else { return "none" }
+        return "\"\(a.displayName)\" bluetoothIdentifier=\(a.bluetoothIdentifier?.uuidString ?? "nil") state=\(a.state.rawValue)"
+    }
+
     private func handle(_ event: ASAccessoryEvent) {
+        let e = event.error as NSError?
+        log.notice("""
+            ASK event \(event.eventType.rawValue, privacy: .public) accessory=\(Self.describe(event.accessory), privacy: .public) \
+            error=\(e.map { "\($0.domain) \($0.code) \($0.localizedDescription)" } ?? "nil", privacy: .public) waiting=\(self.waiting != nil, privacy: .public)
+            """)
         switch event.eventType {
-        case .accessoryAdded, .accessoryChanged:
-            guard let a = event.accessory, a.bluetoothIdentifier != nil else { return }
-            picked = a
-            finish(.picked(name: a.displayName))
+        case .activated:
+            let known = session.accessories.map { Self.describe($0) }.joined(separator: "; ")
+            log.notice("ASK: activated; accessories already added to this app: \(known.isEmpty ? "none" : known, privacy: .public)")
+        case .accessoryAdded:
+            addedThisPick = true
+            take(event.accessory)
+        case .accessoryChanged:
+            guard addedThisPick else {
+                log.notice("ASK: change of an accessory added earlier; not the person's pick, ignored")
+                return
+            }
+            take(event.accessory)
+        case .accessoryRemoved:
+            log.notice("ASK: an accessory was removed: \(Self.describe(event.accessory), privacy: .public)")
         case .pickerSetupFailed:
             finish(Self.result(for: event.error))
         case .pickerDidDismiss:
-            finish(.cancelled)
+            // The added event can trail the dismissal: give it a moment before calling it cancelled.
+            let number = pickNumber
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1.5))
+                guard let self, self.pickNumber == number, self.waiting != nil else { return }
+                if self.addedThisPick {
+                    self.log.error("ASK: the picker closed after adding an accessory without a Bluetooth identifier")
+                    self.finish(.failed("iOS added the Clicker but didn't open Bluetooth to it. Try again."))
+                } else {
+                    self.log.notice("ASK: the picker closed without a pick")
+                    self.finish(.cancelled)
+                }
+            }
         default:
             break
         }
     }
 
+    private func take(_ a: ASAccessory?) {
+        guard let a, waiting != nil else { return }
+        guard a.bluetoothIdentifier != nil else {
+            log.notice("ASK: accessory \(Self.describe(a), privacy: .public) has no Bluetooth identifier yet; waiting for a change")
+            return
+        }
+        picked = a
+        finish(.picked(name: a.displayName))
+    }
+
     private func finish(_ r: PickResult) {
-        waiting?.resume(returning: r)
+        guard let w = waiting else {
+            log.debug("ASK: result \(String(describing: r), privacy: .public) after the pick ended; ignored")
+            return
+        }
+        log.notice("ASK: pick \(self.pickNumber) result \(String(describing: r), privacy: .public); picked \(Self.describe(self.picked), privacy: .public)")
         waiting = nil
+        w.resume(returning: r)
     }
 
     static func result(for error: Error?) -> PickResult {
-        guard let e = error as NSError?, e.domain == ASErrorDomain else { return .failed("The Clicker couldn't be added. Try again.") }
+        guard let e = error as NSError?, e.domain == ASErrorDomain else {
+            Log.ble.error("ASK: error outside ASErrorDomain: \(String(describing: error), privacy: .public)")
+            return .failed("The Clicker couldn't be added. Try again.")
+        }
+        Log.ble.error("ASK: error \(e.code, privacy: .public): \(e.localizedDescription, privacy: .public)")
         switch ASError.Code(rawValue: e.code) {
         case .userCancelled: return .cancelled
         case .discoveryTimeout: return .notFound
         case .connectionFailed: return .failed("Bluetooth pairing didn't finish. Keep the Clicker close and try again.")
-        case .pickerRestricted: return .failed("Open PhoneBridge on screen, then try again.")
-        case .userRestricted: return .failed("Bluetooth for PhoneBridge is off. Turn it on in Settings → PhoneBridge.")
-        default: return .failed("The Clicker couldn't be added. Try again.")
+        case .pickerRestricted: return .blocked("Open PhoneBridge on screen, then try again.")
+        case .userRestricted: return .blocked("Bluetooth for PhoneBridge is off. Turn it on in Settings → PhoneBridge.")
+        case .pickerAlreadyActive: return .blocked("The Bluetooth list is already open. Close it, then try again.")
+        default: return .failed("The Clicker couldn't be added (iOS error \(e.code)). Try again.")
         }
     }
 
     func pick(timeout: Duration) async -> PickResult {
         activate()
+        if waiting != nil { finish(.cancelled) }
+        pickNumber += 1
         let descriptor = ASDiscoveryDescriptor()
         descriptor.bluetoothServiceUUID = CBUUID(string: SetupUUID.service)
         var options: ASAccessory.SupportOptions = [.bluetoothPairingLE]
@@ -83,17 +143,29 @@ enum AccessorySupport {
             session.pickerDisplaySettings = settings
         }
         picked = nil
+        addedThisPick = false
+        log.notice("ASK: pick \(self.pickNumber): showing the picker for service \(SetupUUID.service, privacy: .public), options \(options.rawValue, privacy: .public), timeout \(timeout.components.seconds) s")
         return await withCheckedContinuation { c in
             waiting = c
             session.showPicker(for: [item]) { [weak self] error in
-                guard let error else { return }
-                MainActor.assumeIsolated { self?.finish(Self.result(for: error)) }
+                MainActor.assumeIsolated {
+                    guard let error else {
+                        self?.log.notice("ASK: showPicker completed")
+                        return
+                    }
+                    self?.log.error("ASK: showPicker failed: \(String(describing: error), privacy: .public)")
+                    self?.finish(Self.result(for: error))
+                }
             }
         }
     }
 
     func connectPicked() async throws(SetupLinkError) -> ClickerSetupLink {
-        guard let id = picked?.bluetoothIdentifier else { throw .failed("Pick the Clicker again.") }
+        guard let id = picked?.bluetoothIdentifier else {
+            log.error("connect: no picked accessory with a Bluetooth identifier")
+            throw .failed("Pick the Clicker again.")
+        }
+        log.notice("connect: opening the setup link to \(id.uuidString, privacy: .public)")
         let link = BluetoothSetupLink(peripheralId: id)
         try await link.open()
         return link
@@ -110,6 +182,9 @@ enum AccessorySupport {
     private var latest: SetupStatus?
     private var latestNetworks: [WifiNetwork]?
     private var closed = false
+    /// What `open` is waiting for, for the log (and timeouts).
+    private var stage = "idle"
+    private let log = Log.ble
 
     // One pending continuation per kind of operation.
     private var powered: CheckedContinuation<Void, Error>?
@@ -129,43 +204,63 @@ enum AccessorySupport {
     init(peripheralId: UUID) { self.peripheralId = peripheralId }
 
     func open() async throws(SetupLinkError) {
+        let started = ContinuousClock.now
         do {
             try await withDeadline(.seconds(25)) {
+                self.stage = "Bluetooth power-on"
                 try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
                     self.powered = c
                     self.central = CBCentralManager(delegate: self, queue: .main)
                 }
                 guard let central = self.central,
                       let p = central.retrievePeripherals(withIdentifiers: [self.peripheralId]).first else {
+                    self.log.error("open: retrievePeripherals found no peripheral \(self.peripheralId.uuidString, privacy: .public)")
                     throw SetupLinkError.failed("The Clicker isn't nearby. Keep it close and try again.")
                 }
+                self.log.notice("open: peripheral \(p.identifier.uuidString, privacy: .public) name=\(p.name ?? "nil", privacy: .public) state=\(p.state.rawValue)")
                 self.peripheral = p
                 p.delegate = self
+                self.stage = "connect"
                 try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
                     self.connected = c
                     central.connect(p)
                 }
+                self.stage = "service discovery"
                 try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
                     self.discovered = c
                     p.discoverServices([Self.service])
                 }
                 // Subscribing needs the encrypted link: this is where iOS finishes pairing.
                 for id in [Self.statusId, Self.networksId] {
-                    guard let ch = self.chars[id] else { throw SetupLinkError.failed("This isn't a Clicker. Pick the Clicker again.") }
+                    guard let ch = self.chars[id] else {
+                        self.log.error("open: characteristic \(id.uuidString, privacy: .public) missing")
+                        throw SetupLinkError.failed("This isn't a Clicker. Pick the Clicker again.")
+                    }
+                    self.stage = "subscribe \(id == Self.statusId ? "status" : "networks") (pairing)"
                     try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
                         self.subscribed = c
                         p.setNotifyValue(true, for: ch)
                     }
                 }
+                self.stage = "open"
             }
+            log.notice("open: setup link ready in \(String(describing: ContinuousClock.now - started), privacy: .public)")
         } catch {
+            let e = Self.linkError(error)
+            log.error("""
+                open failed at \(self.stage, privacy: .public) after \(String(describing: ContinuousClock.now - started), privacy: .public): \
+                \(String(describing: error), privacy: .public) → \(String(describing: e), privacy: .public)
+                """)
             close()
-            throw Self.linkError(error)
+            throw e
         }
     }
 
     func send(_ command: SetupCommand) async throws(SetupLinkError) {
-        guard let p = peripheral, let ch = chars[Self.controlId] else { throw .disconnected }
+        guard let p = peripheral, let ch = chars[Self.controlId] else {
+            log.error("write \(command.op, privacy: .public): no link")
+            throw .disconnected
+        }
         do {
             try await withDeadline(.seconds(10)) {
                 try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
@@ -173,11 +268,18 @@ enum AccessorySupport {
                     p.writeValue(command.json(), for: ch, type: .withResponse)
                 }
             }
-        } catch { throw Self.linkError(error) }
+            log.notice("write \(command.op, privacy: .public): ok")
+        } catch {
+            log.error("write \(command.op, privacy: .public): \(String(describing: error), privacy: .public)")
+            throw Self.linkError(error)
+        }
     }
 
     func readStatus() async throws(SetupLinkError) -> SetupStatus {
-        do { return try await withDeadline(.seconds(10)) { try await self.readStatusValue() } } catch { throw Self.linkError(error) }
+        do { return try await withDeadline(.seconds(10)) { try await self.readStatusValue() } } catch {
+            log.error("read status: \(String(describing: error), privacy: .public)")
+            throw Self.linkError(error)
+        }
     }
 
     private func readStatusValue() async throws -> SetupStatus {
@@ -215,6 +317,7 @@ enum AccessorySupport {
 
     func close() {
         guard !closed else { return }
+        log.notice("close (stage \(self.stage, privacy: .public))")
         closed = true
         failAll(SetupLinkError.disconnected)
         if let p = peripheral { central?.cancelPeripheralConnection(p) }
@@ -259,6 +362,7 @@ enum AccessorySupport {
     }
 
     private func timeOutPending() {
+        log.error("timeout waiting for \(self.stage, privacy: .public)")
         let e = SetupLinkError.timeout
         for c in [powered, connected, discovered, subscribed, written] { c?.resume(throwing: e) }
         powered = nil; connected = nil; discovered = nil; subscribed = nil; written = nil
@@ -284,6 +388,7 @@ extension BluetoothSetupLink: CBCentralManagerDelegate, CBPeripheralDelegate {
     nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
         let state = central.state
         MainActor.assumeIsolated {
+            log.notice("central state \(state.rawValue) (5 = poweredOn, 4 = off, 3 = unauthorized, 2 = unsupported)")
             switch state {
             case .poweredOn: powered?.resume(); powered = nil
             case .poweredOff: powered?.resume(throwing: SetupLinkError.failed("Bluetooth is off. Turn it on in Control Center, then try again.")); powered = nil
@@ -295,20 +400,33 @@ extension BluetoothSetupLink: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        MainActor.assumeIsolated { connected?.resume(); connected = nil }
+        MainActor.assumeIsolated {
+            log.notice("didConnect \(peripheral.identifier.uuidString, privacy: .public)")
+            connected?.resume(); connected = nil
+        }
     }
 
     nonisolated func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
-        MainActor.assumeIsolated { connected?.resume(throwing: error ?? SetupLinkError.disconnected); connected = nil }
+        MainActor.assumeIsolated {
+            log.error("didFailToConnect: \(String(describing: error), privacy: .public)")
+            connected?.resume(throwing: error ?? SetupLinkError.disconnected); connected = nil
+        }
     }
 
     nonisolated func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        MainActor.assumeIsolated { failAll(SetupLinkError.disconnected) }
+        MainActor.assumeIsolated {
+            if closed { log.notice("disconnected (closed by the app)") } else {
+                log.error("disconnected at \(self.stage, privacy: .public): \(String(describing: error), privacy: .public)")
+            }
+            failAll(SetupLinkError.disconnected)
+        }
     }
 
     nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         let service = peripheral.services?.first { $0.uuid == Self.service }
+        let all = (peripheral.services ?? []).map(\.uuid.uuidString).joined(separator: ",")
         MainActor.assumeIsolated {
+            log.notice("services: [\(all, privacy: .public)] error=\(String(describing: error), privacy: .public)")
             guard error == nil, let service else {
                 discovered?.resume(throwing: error ?? SetupLinkError.failed("This isn't a Clicker. Pick the Clicker again."))
                 discovered = nil
@@ -321,6 +439,7 @@ extension BluetoothSetupLink: CBCentralManagerDelegate, CBPeripheralDelegate {
     nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         let found = service.characteristics ?? []
         MainActor.assumeIsolated {
+            log.notice("characteristics: [\(found.map(\.uuid.uuidString).joined(separator: ","), privacy: .public)] error=\(String(describing: error), privacy: .public)")
             for ch in found { chars[ch.uuid] = ch }
             if let error { discovered?.resume(throwing: error) } else { discovered?.resume() }
             discovered = nil
@@ -328,7 +447,10 @@ extension BluetoothSetupLink: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     nonisolated func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
+        let uuid = characteristic.uuid.uuidString
         MainActor.assumeIsolated {
+            if let error { log.error("subscribe \(uuid, privacy: .public): \(String(describing: error), privacy: .public)") }
+            else { log.notice("subscribe \(uuid, privacy: .public): ok") }
             if let error { subscribed?.resume(throwing: error) } else { subscribed?.resume() }
             subscribed = nil
         }
@@ -346,12 +468,17 @@ extension BluetoothSetupLink: CBCentralManagerDelegate, CBPeripheralDelegate {
         let value = characteristic.value ?? Data()
         MainActor.assumeIsolated {
             if uuid == Self.statusId {
-                if let error { read?.resume(throwing: error); read = nil; return }
+                if let error {
+                    log.error("status value: \(String(describing: error), privacy: .public)")
+                    read?.resume(throwing: error); read = nil; return
+                }
                 guard let s = SetupStatus.decode(value) else {
+                    log.debug("status value of \(value.count) bytes didn't decode; reading the whole value")
                     // A notification cut off at the MTU (F-30): read the whole value.
                     if let ch = chars[Self.statusId] { peripheral.readValue(for: ch) }
                     return
                 }
+                log.notice("status: \(s.logLine, privacy: .public)")
                 read?.resume(returning: s); read = nil
                 got(s)
             } else if uuid == Self.networksId {

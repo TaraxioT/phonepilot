@@ -153,8 +153,9 @@ bool PhoneBonds::keepOnly(const std::vector<std::string>& phones) {
   return entries_.size() != before;
 }
 
-LinkPolicy PhoneBonds::policy(char mode, bool attach) const {
+LinkPolicy PhoneBonds::policy(char mode, bool pairing) const {
   LinkPolicy p;
+  p.pairing = pairing;
   auto ownedHere = [&] {
     std::vector<Addr> v;
     for (const Entry& e : entries_)
@@ -162,11 +163,6 @@ LinkPolicy PhoneBonds::policy(char mode, bool attach) const {
     return v;
   };
   p.owned = ownedHere();
-  if (attach) {
-    p.kind = Filter::NewFor;
-    p.deny = p.owned;
-    return p;
-  }
   if (!active_) return p;  // Any
   for (const Entry& e : entries_)
     if (e.mode == mode && e.phone == *active_) p.allow.push_back(e.addr);

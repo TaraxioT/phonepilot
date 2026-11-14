@@ -31,8 +31,8 @@ public struct SetupReport: Codable, Equatable, Sendable {
 }
 
 /// Sends setup reports one at a time, in order. A report equal to the last one sent for its step is dropped; a newer
-/// report for a step whose older report hasn't gone out yet replaces it. Network failures retry a few times; a removed
-/// phone stops reporting.
+/// report for a step whose older report hasn't gone out yet replaces it, except a waiting `failed` report: its reason
+/// always goes out, and the newer one follows it. Network failures retry a few times; a removed phone stops reporting.
 public actor SetupProgressReporter {
     public typealias Send = @Sendable (SetupReport) async throws(AppApiError) -> Void
 
@@ -40,8 +40,9 @@ public actor SetupProgressReporter {
     private let retryDelay: Duration
     private let maxAttempts: Int
     private var lastSent: [SetupStep: SetupReport] = [:]
+    /// Waiting reports (the one being sent is `sending`, already out of the queue).
     private var queue: [SetupReport] = []
-    private var inFlight = false
+    private var sending: SetupReport?
     private var drain: Task<Void, Never>?
     /// Every report that reached the server, in order.
     public private(set) var delivered: [SetupReport] = []
@@ -59,16 +60,30 @@ public actor SetupProgressReporter {
     }
 
     public func enqueue(_ r: SetupReport) {
-        guard !stopped else { return }
-        // Replace a waiting (not in-flight) report for the same step.
-        let firstWaiting = inFlight ? 1 : 0
-        if let i = queue.indices.dropFirst(firstWaiting).last(where: { queue[$0].step == r.step }) {
-            queue[i] = r
-            if lastSent[r.step] == r { queue.remove(at: i) }
+        guard !stopped else {
+            Log.setup.error("dropped \(r.logLine, privacy: .public): this phone was removed, reporting stopped")
             return
         }
-        if queue.last(where: { $0.step == r.step }) == r { return }
-        if queue.allSatisfy({ $0.step != r.step }), lastSent[r.step] == r { return }
+        if let i = queue.lastIndex(where: { $0.step == r.step }) {
+            if queue[i] == r { return }
+            // Replace a waiting report for the same step, unless it is a failure (its reason must reach the server).
+            if queue[i].state != .failed {
+                Log.setup.debug("replaced waiting \(self.queue[i].logLine, privacy: .public) with \(r.logLine, privacy: .public)")
+                queue[i] = r
+                // Back to what the server already has (and nothing for the step in flight): nothing to send.
+                if lastSent[r.step] == r && sending?.step != r.step { queue.remove(at: i) }
+                return
+            }
+        } else if let s = sending, s.step == r.step {
+            if s == r { return }
+        } else if lastSent[r.step] == r {
+            return
+        }
+        if r.step.isClickerStep || r.state == .failed {
+            Log.setup.notice("queued \(r.logLine, privacy: .public)")
+        } else {
+            Log.setup.debug("queued \(r.logLine, privacy: .public)")
+        }
         queue.append(r)
         if drain == nil { drain = Task { await self.run() } }
     }
@@ -86,8 +101,9 @@ public actor SetupProgressReporter {
     }
 
     private func run() async {
-        while let next = queue.first {
-            inFlight = true
+        while !queue.isEmpty, !stopped {
+            let next = queue.removeFirst()
+            sending = next
             var attempt = 0
             var sent = false
             while attempt < maxAttempts, !stopped {
@@ -97,17 +113,63 @@ public actor SetupProgressReporter {
                     sent = true
                     break
                 } catch {
+                    Log.setup.error("""
+                        send failed \(next.logLine, privacy: .public) attempt \(attempt)/\(self.maxAttempts): \
+                        \(error.code, privacy: .public) \(error.status ?? 0) \(error.detail ?? "", privacy: .public)
+                        """)
                     if error.isRemoved { stopped = true; break }
                     // Only a network failure is worth retrying; a refused report won't pass next time either.
                     guard error.isNetwork else { break }
                     try? await Task.sleep(for: retryDelay)
                 }
             }
-            inFlight = false
-            if sent { lastSent[next.step] = next; delivered.append(next) }
-            if stopped { queue = []; break }
-            if !queue.isEmpty { queue.removeFirst() }
+            sending = nil
+            if sent {
+                lastSent[next.step] = next
+                delivered.append(next)
+                Log.setup.notice("sent \(next.logLine, privacy: .public)")
+            } else {
+                Log.setup.error("gave up on \(next.logLine, privacy: .public)")
+            }
+        }
+        if stopped {
+            if !queue.isEmpty { Log.setup.error("dropped \(self.queue.count) waiting reports: this phone was removed") }
+            queue = []
         }
         drain = nil
     }
+}
+
+/// The app's front for the reporter: `post` is synchronous and keeps call order (each report is handed to the reporter
+/// only after the one posted before it), and `flush` waits until everything posted so far was sent or given up on.
+@MainActor public final class SetupReportQueue {
+    public let reporter: SetupProgressReporter
+    private var tail: Task<Void, Never>?
+
+    public init(_ reporter: SetupProgressReporter) { self.reporter = reporter }
+
+    public func post(_ step: SetupStep, _ state: SetupStepState, detail: String? = nil) {
+        let prev = tail, r = reporter, report = SetupReport(step, state, detail: detail)
+        tail = Task { await prev?.value; await r.enqueue(report) }
+    }
+
+    public func flush() async {
+        await tail?.value
+        await reporter.flush()
+    }
+}
+
+extension SetupStep {
+    /// The steps of Attach Clicker (the rest are reported by the app every second).
+    public var isClickerStep: Bool {
+        switch self {
+        case .clickerFound, .clickerConnected, .clickerWifi, .clickerOnline, .testTap: true
+        default: false
+        }
+    }
+}
+
+extension SetupReport {
+    /// `clicker_found failed "detail"`, for the log.
+    public var logLine: String { "\(step.rawValue) \(state.rawValue)" + (detail.map { " \"\($0)\"" } ?? "") }
 }

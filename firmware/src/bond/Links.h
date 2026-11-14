@@ -6,7 +6,9 @@
 // - the policy admits it and no other link is the HID peer → the HID peer;
 // - the policy admits it but another link is the HID peer → setup-only;
 // - the policy does not admit it and some phone owns its identity here (a known phone that is not selected) → dropped;
-// - the policy does not admit it and no phone owns it (a brand-new phone) → setup-only.
+// - the policy does not admit it and no phone owns it (a brand-new phone) → setup-only;
+// - pairing mode (B single click, fw 0.3.2, F-50): the policy does not admit it, whoever owns it → setup-only (never
+//   dropped), so a phone whose identity an old phone id still owns can re-pair and `claim`.
 // A setup-only link may use the setup service (status, networks, control incl. `claim`) but gets no HID reports. It
 // is dropped 120 s after it encrypted unless it became the HID peer first (a policy change admits it while the HID
 // slot is free, e.g. select_phone for the phone it claimed, which also drops the old HID peer).
@@ -28,8 +30,41 @@ enum class Verdict : uint8_t { Hid, Setup, Drop };
 /** The gate after encryption (see the file comment). `hidSlotFree`: no other link is the HID peer. */
 Verdict gate(const LinkPolicy& p, const Addr& id, bool hidSlotFree);
 
-/** Does this policy want the white list filter at all (F-36)? Only, with identities to list. */
+/** Does this policy want the white list filter at all (F-36)? Only, with identities to list, and not pairing. */
 bool wantsFilter(const LinkPolicy& p);
+
+/**
+ * Pairing mode's 120 s window (B single click, fw 0.3.2, F-50): a click opens it, a second click or a `claim` closes
+ * it early, and expired() reports the timeout exactly once. Wrap-safe (signed millis differences).
+ */
+class PairingWindow {
+ public:
+  static constexpr uint32_t kMs = 120000;
+  void start(uint32_t now) { on_ = true; until_ = now + kMs; }
+  void end() { on_ = false; }
+  /** A click: off → on (for kMs), on → off. Returns the new state. */
+  bool toggle(uint32_t now) {
+    if (on_) end(); else start(now);
+    return on_;
+  }
+  bool on() const { return on_; }
+  uint32_t until() const { return until_; }
+  uint32_t leftMs(uint32_t now) const {
+    if (!on_) return 0;
+    const int32_t d = (int32_t)(until_ - now);
+    return d > 0 ? (uint32_t)d : 0;
+  }
+  /** True once, on the first call at or after the deadline; the window is then off. */
+  bool expired(uint32_t now) {
+    if (!on_ || (int32_t)(now - until_) < 0) return false;
+    on_ = false;
+    return true;
+  }
+
+ private:
+  bool on_ = false;
+  uint32_t until_ = 0;
+};
 
 struct AdvPlan {
   bool advertise = false;

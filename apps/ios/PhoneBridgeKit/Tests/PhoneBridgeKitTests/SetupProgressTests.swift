@@ -101,4 +101,71 @@ final class SetupProgressTests: XCTestCase {
         await r.flush()
         XCTAssertEqual(fake.sent.count, 2)
     }
+
+    func testAWaitingFailureIsNeverReplaced() async {
+        let fake = FakeSend()
+        let r = SetupProgressReporter(retryDelay: .zero) { report throws(AppApiError) in
+            try? await Task.sleep(for: .milliseconds(20))
+            try fake.send(report)
+        }
+        await r.report(.linked, .done)                                                   // in flight
+        await r.report(.clickerWifi, .failed, detail: "Wrong Wi-Fi password. Check it and try again.")  // waits
+        await r.report(.clickerWifi, .active)                                            // follows it, doesn't replace it
+        await r.report(.clickerWifi, .done, detail: "HomeNet")                           // replaces the waiting active
+        await r.flush()
+        XCTAssertEqual(fake.sent, [SetupReport(.linked, .done),
+                                   SetupReport(.clickerWifi, .failed, detail: "Wrong Wi-Fi password. Check it and try again."),
+                                   SetupReport(.clickerWifi, .done, detail: "HomeNet")])
+    }
+
+    func testAReportForTheStepInFlightStillGoesOut() async {
+        let fake = FakeSend()
+        let r = SetupProgressReporter(retryDelay: .zero) { report throws(AppApiError) in
+            try? await Task.sleep(for: .milliseconds(20))
+            try fake.send(report)
+        }
+        await r.report(.clickerFound, .active)
+        await r.flush()
+        await r.report(.clickerFound, .failed, detail: "No Clicker found nearby.")  // in flight
+        await r.report(.clickerFound, .active)                                     // the same as last sent, but newer than what's in flight
+        await r.flush()
+        XCTAssertEqual(fake.sent.map(\.state), [.active, .failed, .active])
+    }
+
+    func testResetWhileSendingDoesNotSwallowTheNextReport() async {
+        let fake = FakeSend()
+        let r = SetupProgressReporter(retryDelay: .zero) { report throws(AppApiError) in
+            try? await Task.sleep(for: .milliseconds(20))
+            try fake.send(report)
+        }
+        await r.report(.linked, .done)
+        try? await Task.sleep(for: .milliseconds(5))   // now in flight
+        await r.reset()
+        await r.report(.clickerFound, .active)
+        await r.flush()
+        XCTAssertEqual(fake.sent.map(\.step), [.linked, .clickerFound])
+    }
+
+    @MainActor func testTheQueueKeepsCallOrderAndFlushes() async {
+        let fake = FakeSend()
+        let r = SetupProgressReporter(retryDelay: .zero) { report throws(AppApiError) in
+            try? await Task.sleep(for: .milliseconds(2))
+            try fake.send(report)
+        }
+        let q = SetupReportQueue(r)
+        // Posted synchronously, one after another: they must reach the server in this order.
+        let steps: [(SetupStep, SetupStepState)] = [(.clickerFound, .active), (.clickerFound, .done), (.clickerConnected, .active),
+                                                    (.clickerConnected, .failed)]
+        for (step, state) in steps { q.post(step, state, detail: "\(step.rawValue) \(state.rawValue)") }
+        await q.flush()
+        let sent = fake.sent
+        // A waiting non-failure may be replaced by a newer report of its step, but order and the failure survive.
+        XCTAssertEqual(sent.last, SetupReport(.clickerConnected, .failed, detail: "clicker_connected failed"))
+        XCTAssertEqual(sent.map(\.step), sent.map(\.step).sorted { $0.order < $1.order })
+        XCTAssertTrue(sent.contains(SetupReport(.clickerFound, .done, detail: "clicker_found done")))
+    }
+}
+
+private extension SetupStep {
+    var order: Int { SetupStep.allCases.firstIndex(of: self)! }
 }

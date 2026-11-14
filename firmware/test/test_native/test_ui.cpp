@@ -1,5 +1,8 @@
-// fw 0.3.0: the B button (debounce, short / long / forget, held through reset) and the LED language as timelines.
+// The B button (fw 0.3.2: debounce, single / double click, 10 s forget, no click at the start of a hold, held through
+// reset) and the LED language as timelines.
 #include <unity.h>
+#include <initializer_list>
+#include <utility>
 #include <vector>
 #include "ui/Button.h"
 #include "ui/Led.h"
@@ -19,47 +22,98 @@ std::vector<Ev> feed(ButtonLogic& b, bool level, uint32_t from, uint32_t to) {
 }
 }  // namespace
 
-static void test_button_short_press_and_debounce() {
+/** All events from a fresh button: idle 100 ms, then the given (level, ms) segments, then 1 s idle. */
+static std::vector<Ev> run(std::initializer_list<std::pair<bool, uint32_t>> segs) {
+  ButtonLogic b;
+  std::vector<Ev> all;
+  uint32_t t = 0;
+  auto add = [&](bool level, uint32_t ms) {
+    auto ev = feed(b, level, t, t + ms);
+    all.insert(all.end(), ev.begin(), ev.end());
+    t += ms;
+  };
+  add(false, 100);
+  for (auto& s : segs) add(s.first, s.second);
+  add(false, 1000);
+  return all;
+}
+
+static void test_button_single_click_and_debounce() {
+  // A 15 ms glitch is not a press.
+  TEST_ASSERT_EQUAL(0, run({{true, 15}}).size());
+  // Bouncy contact then a 200 ms press: nothing on release; one Single once the double-click gap has passed.
   ButtonLogic b;
   feed(b, false, 0, 100);
-  // A 15 ms glitch is not a press.
-  auto ev = feed(b, true, 100, 115);
-  auto ev2 = feed(b, false, 115, 300);
-  TEST_ASSERT_EQUAL(0, ev.size() + ev2.size());
-  TEST_ASSERT_FALSE(b.held());
-  // Bouncy contact then a 200 ms press: one Short on release.
-  feed(b, true, 300, 305); feed(b, false, 305, 310); feed(b, true, 310, 510);
+  feed(b, true, 100, 105); feed(b, false, 105, 110); feed(b, true, 110, 310);
   TEST_ASSERT_TRUE(b.held());
-  ev = feed(b, false, 510, 700);
+  // The gap counts from the release edge (310), so the Single lands 350 ms after it.
+  auto ev = feed(b, false, 310, 310 + ButtonLogic::kDoubleGapMs - 10);
+  TEST_ASSERT_EQUAL(0, ev.size());  // still waiting: it may be the first click of a double
+  TEST_ASSERT_TRUE(b.clickPending());
+  ev = feed(b, false, 310 + ButtonLogic::kDoubleGapMs - 10, 1500);
   TEST_ASSERT_EQUAL(1, ev.size());
-  TEST_ASSERT_EQUAL((int)ButtonEvent::Short, (int)ev[0].e);
-  TEST_ASSERT_TRUE(ev[0].t >= 510 + ButtonLogic::kDebounceMs);
+  TEST_ASSERT_EQUAL((int)ButtonEvent::Single, (int)ev[0].e);
+  TEST_ASSERT_TRUE(ev[0].t >= 310 + ButtonLogic::kDoubleGapMs);
+  TEST_ASSERT_TRUE(ev[0].t <= 310 + ButtonLogic::kDoubleGapMs + 5);
+  TEST_ASSERT_FALSE(b.clickPending());
+  // Just inside / just outside the click limit.
+  ev = run({{true, ButtonLogic::kClickMaxMs - 50}});
+  TEST_ASSERT_EQUAL(1, ev.size());
+  TEST_ASSERT_EQUAL((int)ButtonEvent::Single, (int)ev[0].e);
+  TEST_ASSERT_EQUAL(0, run({{true, ButtonLogic::kClickMaxMs + 50}}).size());
 }
-static void test_button_long_press_once_then_forget() {
+static void test_button_double_click() {
+  auto ev = run({{true, 100}, {false, 150}, {true, 100}});
+  TEST_ASSERT_EQUAL(1, ev.size());
+  TEST_ASSERT_EQUAL((int)ButtonEvent::Double, (int)ev[0].e);
+  // A bouncy second press still makes one Double, never a Single first.
+  ev = run({{true, 120}, {false, 200}, {true, 4}, {false, 4}, {true, 90}});
+  TEST_ASSERT_EQUAL(1, ev.size());
+  TEST_ASSERT_EQUAL((int)ButtonEvent::Double, (int)ev[0].e);
+  // Second press after the gap: two Singles.
+  ev = run({{true, 100}, {false, 600}, {true, 100}});
+  TEST_ASSERT_EQUAL(2, ev.size());
+  TEST_ASSERT_EQUAL((int)ButtonEvent::Single, (int)ev[0].e);
+  TEST_ASSERT_EQUAL((int)ButtonEvent::Single, (int)ev[1].e);
+  // Three quick clicks: a Double, then the third is a Single of its own.
+  ev = run({{true, 80}, {false, 120}, {true, 80}, {false, 120}, {true, 80}});
+  TEST_ASSERT_EQUAL(2, ev.size());
+  TEST_ASSERT_EQUAL((int)ButtonEvent::Double, (int)ev[0].e);
+  TEST_ASSERT_EQUAL((int)ButtonEvent::Single, (int)ev[1].e);
+}
+static void test_button_hold_is_never_a_click() {
+  // Held 12 s: Forget at 10 s, nothing else (no Single when it went down, none when it comes up).
   ButtonLogic b;
   feed(b, false, 0, 50);
   auto ev = feed(b, true, 50, 50 + 12000);
-  TEST_ASSERT_EQUAL(2, ev.size());
-  TEST_ASSERT_EQUAL((int)ButtonEvent::Long, (int)ev[0].e);
-  // Long fires at 3 s of debounced hold (debounce counts from the first stable edge).
-  TEST_ASSERT_TRUE(ev[0].t >= 50 + ButtonLogic::kLongMs && ev[0].t < 50 + ButtonLogic::kLongMs + 50);
-  TEST_ASSERT_EQUAL((int)ButtonEvent::Forget, (int)ev[1].e);
-  TEST_ASSERT_TRUE(ev[1].t >= 50 + ButtonLogic::kForgetMs);
-  // No Short after a long press.
-  ev = feed(b, false, 12050, 12300);
+  TEST_ASSERT_EQUAL(1, ev.size());
+  TEST_ASSERT_EQUAL((int)ButtonEvent::Forget, (int)ev[0].e);
+  TEST_ASSERT_TRUE(ev[0].t >= 50 + ButtonLogic::kForgetMs && ev[0].t < 50 + ButtonLogic::kForgetMs + 50);
+  ev = feed(b, false, 12050, 13500);
   TEST_ASSERT_EQUAL(0, ev.size());
-  TEST_ASSERT_EQUAL(0, b.heldMs(12300));
+  TEST_ASSERT_EQUAL(0, b.heldMs(13500));
+  // Released at 3 s (where 0.3.1 opened attach mode) or 7 s (inside the RESET countdown): nothing at all.
+  TEST_ASSERT_EQUAL(0, run({{true, 3000}}).size());
+  TEST_ASSERT_EQUAL(0, run({{true, 7000}}).size());
+  // A click and then a hold within the gap: the pending click is dropped with the hold.
+  TEST_ASSERT_EQUAL(0, run({{true, 100}, {false, 150}, {true, 2000}}).size());
+  // heldMs counts the debounced press (drives the RESET countdown from 5 s).
+  ButtonLogic h;
+  feed(h, false, 0, 50);
+  feed(h, true, 50, 6050);
+  TEST_ASSERT_TRUE(h.heldMs(6050) >= 5950 && h.heldMs(6050) <= 6000);
 }
 static void test_button_held_through_reset_is_ignored() {
   ButtonLogic b;
-  auto ev = feed(b, true, 0, 6000);  // held since boot (e.g. the user kept B down after reset)
+  auto ev = feed(b, true, 0, 12000);  // held since boot (e.g. the user kept B down after reset), even past 10 s
   TEST_ASSERT_EQUAL(0, ev.size());
   TEST_ASSERT_FALSE(b.held());
-  ev = feed(b, false, 6000, 6200);
-  TEST_ASSERT_EQUAL(0, ev.size());  // releasing it is not a Short either
-  feed(b, true, 6200, 6400);
-  ev = feed(b, false, 6400, 6500);
-  TEST_ASSERT_EQUAL(1, ev.size());  // the next real press works
+  ev = feed(b, false, 12000, 13000);
+  TEST_ASSERT_EQUAL(0, ev.size());  // releasing it is not a click either
+  feed(b, true, 13000, 13100);
+  ev = feed(b, false, 13100, 14000);
+  TEST_ASSERT_EQUAL(1, ev.size());  // the next real click works
+  TEST_ASSERT_EQUAL((int)ButtonEvent::Single, (int)ev[0].e);
 }
 
 static void test_led_base_patterns() {
@@ -143,6 +197,7 @@ static void test_led_overlays() {
 }
 static void test_led_base_for_scenes() {
   TEST_ASSERT_EQUAL((int)LedBase::Waiting, (int)ledBaseFor(Scene::Pair));
+  TEST_ASSERT_EQUAL((int)LedBase::Waiting, (int)ledBaseFor(Scene::Pairing));  // pairing mode: slow breathing blue
   TEST_ASSERT_EQUAL((int)LedBase::Waiting, (int)ledBaseFor(Scene::NotSetUp));
   TEST_ASSERT_EQUAL((int)LedBase::Waiting, (int)ledBaseFor(Scene::Attaching));
   TEST_ASSERT_EQUAL((int)LedBase::Connecting, (int)ledBaseFor(Scene::WifiConn));
@@ -153,8 +208,9 @@ static void test_led_base_for_scenes() {
 }
 
 void run_ui_tests() {
-  RUN_TEST(test_button_short_press_and_debounce);
-  RUN_TEST(test_button_long_press_once_then_forget);
+  RUN_TEST(test_button_single_click_and_debounce);
+  RUN_TEST(test_button_double_click);
+  RUN_TEST(test_button_hold_is_never_a_click);
   RUN_TEST(test_button_held_through_reset_is_ignored);
   RUN_TEST(test_led_base_patterns);
   RUN_TEST(test_led_error_blink_codes);

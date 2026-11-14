@@ -14,7 +14,7 @@ Rgb scaled(Rgb c, float level) {
 
 LedBase ledBaseFor(Scene s) {
   switch (s) {
-    case Scene::NotSetUp: case Scene::Pair: case Scene::Attaching: return LedBase::Waiting;
+    case Scene::NotSetUp: case Scene::Pair: case Scene::Pairing: case Scene::Attaching: return LedBase::Waiting;
     case Scene::WifiConn: case Scene::ServerConn: case Scene::Updating: return LedBase::Connecting;
     case Scene::Ready: case Scene::Working: case Scene::Status: case Scene::Done: case Scene::Failed: return LedBase::Ready;
     case Scene::Switching: return LedBase::Switching;

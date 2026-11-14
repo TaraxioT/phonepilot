@@ -38,9 +38,9 @@ class BleHid : public IHid {
   bonds::Addr peerId() const;
 
   /**
-   * Applies a link policy (fw 0.3.0, select_phone / attach mode). Loop context. Only → white list of the allowed
-   * identities + connect-white-list-only advertising while no link is open (the controller resolves the phones'
-   * private addresses with the bonded IRKs); Any / NewFor → open advertising. An HID peer the policy does not admit is
+   * Applies a link policy (fw 0.3.0 select_phone, fw 0.3.2 pairing mode). Loop context. Only → white list of the
+   * allowed identities + connect-white-list-only advertising while no link is open (the controller resolves the
+   * phones' private addresses with the bonded IRKs); Any / NewFor / pairing → open advertising. An HID peer the policy does not admit is
    * dropped and an admitted setup-only link takes its place; every new link meets bonds::gate once it is encrypted
    * (onAuthenticationComplete). F-36, F-47.
    */

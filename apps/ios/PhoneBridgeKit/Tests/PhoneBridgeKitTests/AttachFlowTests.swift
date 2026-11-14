@@ -30,7 +30,14 @@ final class FakeServer: AttachServer, @unchecked Sendable {
         lock.withLock { statuses.count > 1 ? statuses.removeFirst() : statuses[0] }
     }
 
-    func status() async throws(AppApiError) -> RigStatus { record("status"); return current() }
+    /// When set, every status call fails with it.
+    var statusError: AppApiError?
+
+    func status() async throws(AppApiError) -> RigStatus {
+        record("status")
+        if let statusError { throw statusError }
+        return current()
+    }
     func attach(clickerId: String) async throws(AppApiError) -> RigStatus {
         record("attach \(clickerId)")
         if let r = attachResult { return try r.get() }
@@ -55,6 +62,7 @@ final class FakeServer: AttachServer, @unchecked Sendable {
     var waits: [Result<SetupStatus, SetupLinkError>] = []
     var networks: [WifiNetwork] = [WifiNetwork(ssid: "HomeNet", rssi: -48, secure: true), WifiNetwork(ssid: "Cafe Guest", rssi: -80, secure: false)]
     var rejectClaim = false
+    var claimError: SetupLinkError?
     var readError: SetupLinkError?
     private(set) var sent: [SetupCommand] = []
     private(set) var closed = false
@@ -64,6 +72,7 @@ final class FakeServer: AttachServer, @unchecked Sendable {
     func send(_ command: SetupCommand) async throws(SetupLinkError) {
         sent.append(command)
         if case .claim = command, rejectClaim { throw .rejected }
+        if case .claim = command, let claimError { throw claimError }
     }
     func readStatus() async throws(SetupLinkError) -> SetupStatus {
         if let readError { throw readError }
@@ -85,6 +94,7 @@ final class FakeServer: AttachServer, @unchecked Sendable {
 @MainActor final class FakePicker: AccessoryPicking {
     var results: [PickResult]
     var links: [FakeLink]
+    var connectError: SetupLinkError = .disconnected
     private(set) var picks = 0
     init(_ results: [PickResult], links: [FakeLink] = []) { self.results = results; self.links = links }
     func pick(timeout: Duration) async -> PickResult {
@@ -92,7 +102,7 @@ final class FakeServer: AttachServer, @unchecked Sendable {
         return results.isEmpty ? .notFound : results.removeFirst()
     }
     func connectPicked() async throws(SetupLinkError) -> ClickerSetupLink {
-        guard !links.isEmpty else { throw .disconnected }
+        guard !links.isEmpty else { throw connectError }
         return links.removeFirst()
     }
 }
@@ -177,7 +187,8 @@ final class FakeClock: AttachClock, @unchecked Sendable {
         XCTAssertTrue(link.closed)
         XCTAssertFalse(server.calls.contains { $0.hasPrefix("attach") || $0 == "clickers" || $0 == "use-clicker" })
         XCTAssertTrue(server.calls.contains("test-tap 0.5,0.5"))
-        XCTAssertEqual(states(.clickerFound), [.active, .done])
+        XCTAssertEqual(states(.clickerFound), [.active, .active, .done], "getting it ready, then the picker")
+        XCTAssertEqual(reports.first { $0.step == .clickerFound }?.detail, "Getting Clicker F429 ready for this iPhone")
         XCTAssertEqual(states(.clickerWifi), [.skipped])
         XCTAssertEqual(states(.clickerOnline), [.done])
         XCTAssertEqual(states(.clickerConnected), [.active, .done])
@@ -311,7 +322,7 @@ final class FakeClock: AttachClock, @unchecked Sendable {
     func testBluetoothFailuresSayWhatToDo() async {
         let f = flow(FakeServer([Status.hub()]), FakePicker([.picked(name: "Clicker")], links: []))
         await f.run(.attach, phoneId: "ph_i", accessorySetupAvailable: true)
-        XCTAssertEqual(f.phase, .failed(AttachFailure(message: "Bluetooth pairing didn't finish. Keep the Clicker close and try again.")))
+        XCTAssertEqual(f.phase, .failed(AttachFailure(message: "The Clicker disconnected while pairing. Keep it close to this iPhone and try again.")))
         XCTAssertEqual(states(.clickerConnected), [.active, .failed])
 
         let broken = FakeLink(setup())
@@ -327,7 +338,7 @@ final class FakeClock: AttachClock, @unchecked Sendable {
         await f.run(.attach, phoneId: "ph_i", accessorySetupAvailable: true)
         XCTAssertEqual(f.phase, .done)
         XCTAssertTrue(phases.contains(.settings(bluetoothName: "Clicker-F429-A")))
-        XCTAssertEqual(states(.clickerFound), [.active, .failed])
+        XCTAssertEqual(states(.clickerFound), [.active, .active, .failed])
         XCTAssertEqual(reports.first { $0.step == .clickerConnected }?.detail, "Settings → Bluetooth → Clicker-F429-A")
     }
 
@@ -335,14 +346,37 @@ final class FakeClock: AttachClock, @unchecked Sendable {
         let f = flow(FakeServer([Status.alone()]), FakePicker([.notFound]))
         await f.run(.attach, phoneId: "ph_i", accessorySetupAvailable: true)
         XCTAssertEqual(f.phase, .notFound)
+        XCTAssertEqual(AttachRoute.noClickerText,
+                       "Press the button on the Clicker once to put it in pairing mode, then try again — or attach it from the computer: select this phone, then Attach Clicker.")
+        XCTAssertEqual(reports.last, SetupReport(.clickerFound, .failed, detail: "No Clicker found nearby. \(AttachRoute.noClickerText)"))
     }
 
-    func testCancelledPicker() async {
+    func testPickerClosedWithNoClickerKnownSaysHowToPair() async {
         let server = FakeServer([Status.alone()])
         let f = flow(server, FakePicker([.cancelled]))
         await f.run(.attach, phoneId: "ph_i", accessorySetupAvailable: true)
-        XCTAssertEqual(f.phase, .cancelled)
+        XCTAssertEqual(f.phase, .notFound, "the sheet shows how to put the Clicker in pairing mode")
         XCTAssertEqual(server.calls, ["status"])
+        XCTAssertEqual(reports.last, SetupReport(.clickerFound, .failed, detail: "Picker closed without a Clicker. \(AttachRoute.noClickerText)"))
+    }
+
+    func testPickerFailingWithNoClickerKnownSaysHowToPair() async {
+        let f = flow(FakeServer([Status.alone()]), FakePicker([.failed("Bluetooth pairing didn't finish. Keep the Clicker close and try again.")]))
+        await f.run(.attach, phoneId: "ph_i", accessorySetupAvailable: true)
+        XCTAssertEqual(f.phase, .failed(AttachFailure(message: AttachRoute.noClickerText)))
+        XCTAssertEqual(reports.last, SetupReport(.clickerFound, .failed, detail: "Adding the Clicker failed. \(AttachRoute.noClickerText)"))
+        // Every one of these details fits the server's 200 characters whole.
+        for d in ["No Clicker found nearby. ", "Picker closed without a Clicker. ", "Adding the Clicker failed. "] {
+            XCTAssertLessThanOrEqual((d + AttachRoute.noClickerText).count, SetupReport.maxDetail)
+        }
+    }
+
+    func testCancelledPickerWithAKnownClicker() async {
+        let server = FakeServer([Status.hub()])
+        let f = flow(server, FakePicker([.cancelled]))
+        await f.run(.attach, phoneId: "ph_i", accessorySetupAvailable: true)
+        XCTAssertEqual(f.phase, .cancelled)
+        XCTAssertEqual(reports.last, SetupReport(.clickerFound, .failed, detail: "Cancelled on the phone."))
     }
 
     func testMouseNotConnectingInTimeFallsBackToSettings() async {

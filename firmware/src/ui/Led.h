@@ -1,5 +1,5 @@
 // The LED language (fw 0.3.0), host-testable as timelines: a base pattern per state plus short overlays.
-//   slow breathing blue: waiting to be attached · amber pulse: connecting / updating · dim green: ready
+//   slow breathing blue: waiting to be attached, pairing mode · amber pulse: connecting / updating · dim green: ready
 //   cyan flash: each tap, and each keystroke while typing · purple sweep: switching phone · green double-blink: task done
 //   red double-blink: task failed · red blinks, then a pause: error (1 = Wi-Fi, 2 = server, 3 = update; solid = reset hold)
 // Colours follow the app palette (design tokens: action blue, gold, ok green, live cyan, danger red; purple for the

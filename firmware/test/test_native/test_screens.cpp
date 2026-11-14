@@ -1,5 +1,6 @@
-// Clicker screen (fw 0.3.0): renders every scene and key animation frame with U8g2's full-buffer path into PNGs at
-// 72×40 upscaled ×6 (docs/clicker-screens/, plus index.md), and checks scene selection, burn-in and the marquee.
+// Clicker screen (fw 0.3.0; live names and pairing mode in 0.3.2): renders every scene and key animation frame with
+// U8g2's full-buffer path into PNGs at 72×40 upscaled ×6 (docs/clicker-screens/, plus index.md), and checks scene
+// selection, the live-name rule (F-48), pairing mode, burn-in and the marquee.
 #include <clib/u8g2.h>
 #include <unity.h>
 #include <sys/stat.h>
@@ -72,21 +73,27 @@ void shot(const std::string& name, const std::string& what, const Frame& f, uint
   savePng(name, what, f.burn == Burn::Dim);
 }
 
-Command hub(const char* phone, UiRun run, int step = -1) {
+constexpr const char* kPh1 = "ph_1";  // the phone id the hub's `ui` names (and, by default, the connected peer's)
+/** A `ui` from the hub; phoneId nullptr = an older hub that sends none. */
+Command hub(const char* phone, UiRun run, int step = -1, const char* phoneId = kPh1) {
   Command c;
   c.op = Op::Ui;
   c.uiPhone = phone;
   c.uiRun = run;
   c.uiStep = (int16_t)step;
+  if (phoneId) { c.uiPhoneId = phoneId; c.uiHasPhoneId = true; }
   return c;
 }
-Local online(bool ble = true) {
+/** Online; with `ble`, the HID peer is the phone `peer` (its bond's phone id; "" = a peer no phone id owns). */
+Local online(bool ble = true, const char* peer = kPh1) {
   Local l;
   l.provisioned = true;
   l.wifi = Wifi::Up;
   l.server = Server::Online;
   l.ble = ble;
+  l.peerPhone = ble ? peer : "";
   l.phoneSelected = true;
+  l.selfName = "3B9D-T";
   return l;
 }
 /** A model that has finished its start animation (boot at 0, now ≥ 2000). */
@@ -117,6 +124,7 @@ static void test_scene_priorities() {
   l.server = Server::Online;
   m.setLocal(l, 2400);
   TEST_ASSERT_EQUAL((int)Scene::Attaching, (int)m.frame(2400).cur.scene);
+  TEST_ASSERT_EQUAL_STRING("", m.frame(2401).cur.text.c_str());  // nothing connected: never a name
   l.phoneSelected = false;
   m.setLocal(l, 2450);
   TEST_ASSERT_EQUAL((int)Scene::Pair, (int)m.frame(2450).cur.scene);  // waiting to be attached
@@ -137,10 +145,10 @@ static void test_scene_priorities() {
   TEST_ASSERT_EQUAL((int)Scene::Ready, (int)m.frame(3000 + Model::kStampMs + 1).cur.scene);
   m.setHub(hub("iQOO", UiRun::Done), 8000);  // same state again: no new stamp
   TEST_ASSERT_EQUAL((int)Scene::Ready, (int)m.frame(8000).cur.scene);
-  m.setHub(hub("iPhone", UiRun::Idle), 9000);
+  m.setHub(hub("iPhone", UiRun::Idle, -1, "ph_2"), 9000);
   f = m.frame(9000);
   TEST_ASSERT_EQUAL((int)Scene::Switching, (int)f.cur.scene);
-  TEST_ASSERT_EQUAL_STRING("iPhone", f.cur.text.c_str());
+  TEST_ASSERT_EQUAL_STRING("", f.cur.text.c_str());  // ph_2 is not the connected peer: arrow + glyph, no name
   TEST_ASSERT_EQUAL((int)Scene::Ready, (int)m.frame(9000 + Model::kSwitchMs + 1).cur.scene);
   l.otaPct = 40;
   m.setLocal(l, 12000);
@@ -169,21 +177,126 @@ static void test_scene_errors_status_reset_attach() {
   TEST_ASSERT_EQUAL((int)ErrKind::Server, (int)m.frame(5100).cur.err);
   l = online(true);
   m.setLocal(l, 5200);
-  m.button(ButtonEvent::Short, 5200);
+  m.button(ButtonEvent::Double, 5200);
   f = m.frame(5200);
   TEST_ASSERT_EQUAL((int)Scene::Status, (int)f.cur.scene);
   TEST_ASSERT_TRUE(f.cur.wifiOk && f.cur.serverOk && f.cur.bleOk);
   TEST_ASSERT_EQUAL((int)Scene::Ready, (int)m.frame(5200 + Model::kStatusMs + 1).cur.scene);
-  l.attachMode = true;
+  l.pairing = true;
+  l.pairUntil = 20000 + Model::kPairMs;
   m.setLocal(l, 20000);
   f = m.frame(20000);
-  TEST_ASSERT_EQUAL((int)Scene::Pair, (int)f.cur.scene);
+  TEST_ASSERT_EQUAL((int)Scene::Pairing, (int)f.cur.scene);
   m.holding(6000, 20100);
   f = m.frame(20100);
   TEST_ASSERT_EQUAL((int)Scene::Reset, (int)f.cur.scene);
   TEST_ASSERT_EQUAL(4, f.cur.value);  // 4 s to go before the 10 s forget
   m.holding(0, 20200);
-  TEST_ASSERT_EQUAL((int)Scene::Pair, (int)m.frame(20200).cur.scene);
+  TEST_ASSERT_EQUAL((int)Scene::Pairing, (int)m.frame(20200).cur.scene);
+}
+static void test_scene_pairing_mode() {
+  Model m(0);
+  Local l = online(true);
+  m.setLocal(l, 2000);
+  m.setHub(hub("iQOO", UiRun::Idle), 2000);
+  TEST_ASSERT_EQUAL((int)Scene::Ready, (int)m.frame(2000).cur.scene);
+  // Single click: pairing mode, even while a phone is connected. The Clicker's own live name suffix, a full bar.
+  m.button(ButtonEvent::Single, 5000);
+  l.pairing = true;
+  l.pairUntil = 5000 + Model::kPairMs;
+  m.setLocal(l, 5000);
+  Frame f = m.frame(5000);
+  TEST_ASSERT_EQUAL((int)Scene::Pairing, (int)f.cur.scene);
+  TEST_ASSERT_EQUAL_STRING("3B9D-T", f.cur.text.c_str());
+  TEST_ASSERT_EQUAL(1000, f.cur.value);
+  TEST_ASSERT_EQUAL(500, m.frame(5000 + Model::kPairMs / 2).cur.value);  // the bar empties over the 120 s
+  TEST_ASSERT_EQUAL(0, m.frame(5000 + Model::kPairMs + 50).cur.value);
+  TEST_ASSERT_EQUAL((int)Burn::Normal, (int)m.frame(5000 + Model::kPairMs - 1).burn);  // stays awake for the window
+  // Whatever the board's name is, that is what shows (no constant).
+  l.selfName = "F429-A";
+  m.setLocal(l, 6000);
+  TEST_ASSERT_EQUAL_STRING("F429-A", m.frame(6000).cur.text.c_str());
+  // A double click shows the status card over it; pairing comes back when the card times out.
+  m.button(ButtonEvent::Double, 7000);
+  TEST_ASSERT_EQUAL((int)Scene::Status, (int)m.frame(7000).cur.scene);
+  TEST_ASSERT_EQUAL((int)Scene::Pairing, (int)m.frame(7000 + Model::kStatusMs + 1).cur.scene);
+  // A single click (off) drops the card at once; pairing mode off → back to the phone.
+  m.button(ButtonEvent::Double, 20000);
+  m.button(ButtonEvent::Single, 20500);
+  l.pairing = false;
+  l.pairUntil = 0;
+  m.setLocal(l, 20500);
+  f = m.frame(20500);
+  TEST_ASSERT_EQUAL((int)Scene::Ready, (int)f.cur.scene);
+  TEST_ASSERT_EQUAL_STRING("iQOO", f.cur.text.c_str());
+  // Not set up yet: pairing mode still shows (above PAIR / SETUP).
+  Model n(0);
+  Local u;
+  u.pairing = true;
+  u.pairUntil = 3000 + Model::kPairMs;
+  u.selfName = "3B9D-T";
+  n.setLocal(u, 3000);
+  TEST_ASSERT_EQUAL((int)Scene::Pairing, (int)n.frame(3000).cur.scene);
+}
+static void test_live_name_rule() {
+  // The name is drawn iff the connected HID peer's phone id == ui.phoneId (F-48).
+  Model m(0);
+  m.setLocal(online(true, "ph_1"), 2000);
+  m.setHub(hub("iQOO 11", UiRun::Idle, -1, "ph_1"), 2000);
+  TEST_ASSERT_EQUAL_STRING("iQOO 11", m.liveName().c_str());
+  TEST_ASSERT_EQUAL_STRING("iQOO 11", m.frame(2000).cur.text.c_str());
+  // The live bug: the iPhone connects (a different phone id) while the hub still names the iQOO → no name.
+  m.setLocal(online(true, "ph_iphone"), 3000);
+  TEST_ASSERT_EQUAL_STRING("", m.liveName().c_str());
+  Frame f = m.frame(3000);
+  TEST_ASSERT_EQUAL((int)Scene::Ready, (int)f.cur.scene);
+  TEST_ASSERT_EQUAL_STRING("", f.cur.text.c_str());
+  // The hub then names the iPhone: shown.
+  m.setHub(hub("iPhone", UiRun::Idle, -1, "ph_iphone"), 3100);
+  TEST_ASSERT_EQUAL_STRING("iPhone", m.frame(3100 + Model::kSwitchMs + 1).cur.text.c_str());
+  // The peer disconnects: gone at once (the status card has no name either).
+  m.setLocal(online(false), 9000);
+  TEST_ASSERT_EQUAL_STRING("", m.liveName().c_str());
+  TEST_ASSERT_EQUAL_STRING("", m.frame(9000).cur.text.c_str());
+  m.button(ButtonEvent::Double, 9100);
+  f = m.frame(9100);
+  TEST_ASSERT_EQUAL((int)Scene::Status, (int)f.cur.scene);
+  TEST_ASSERT_EQUAL_STRING("", f.cur.text.c_str());
+  // The same phone reconnects: its name is live again (the hub's word for that phone id still holds; the hub does
+  // not resend an unchanged ui).
+  m.setLocal(online(true, "ph_iphone"), 20000);
+  TEST_ASSERT_EQUAL_STRING("iPhone", m.liveName().c_str());
+  // A peer no phone id owns (unknown bond) → no name.
+  m.setLocal(online(true, ""), 21000);
+  TEST_ASSERT_EQUAL_STRING("", m.liveName().c_str());
+  // A setup-only link is never the HID peer: Local has ble=false, peerPhone="" → no name, even for the phone the hub
+  // names.
+  m.setLocal(online(false), 22000);
+  TEST_ASSERT_EQUAL_STRING("", m.liveName().c_str());
+  // A ui without phoneId (an older hub) never names anyone, whoever is connected.
+  Model o(0);
+  o.setLocal(online(true, "ph_1"), 2000);
+  o.setHub(hub("iQOO 11", UiRun::Idle, -1, nullptr), 2000);
+  TEST_ASSERT_EQUAL_STRING("", o.liveName().c_str());
+  f = o.frame(2000);
+  TEST_ASSERT_EQUAL((int)Scene::Ready, (int)f.cur.scene);
+  TEST_ASSERT_EQUAL_STRING("", f.cur.text.c_str());
+  // A ui naming a phone that is not connected at all → Attaching, no name.
+  Model q(0);
+  q.setLocal(online(false), 2000);
+  q.setHub(hub("iQOO 11", UiRun::Idle, -1, "ph_1"), 2000);
+  f = q.frame(2000);
+  TEST_ASSERT_EQUAL((int)Scene::Attaching, (int)f.cur.scene);
+  TEST_ASSERT_EQUAL_STRING("", f.cur.text.c_str());
+  // Switching to the phone that is already the live peer shows its name.
+  Model r(0);
+  r.setLocal(online(true, "ph_b"), 2000);
+  r.setHub(hub("Pixel", UiRun::Idle, -1, "ph_a"), 2000);
+  r.frame(2000);
+  r.setHub(hub("iPhone", UiRun::Idle, -1, "ph_b"), 5000);
+  f = r.frame(5000);
+  TEST_ASSERT_EQUAL((int)Scene::Switching, (int)f.cur.scene);
+  TEST_ASSERT_EQUAL_STRING("iPhone", f.cur.text.c_str());
 }
 static void test_burn_in_timers() {
   Model m(0);
@@ -240,12 +353,15 @@ static void test_action_durations() {
 static void test_render_all_scenes_to_png() {
   gShots.clear();
   mkdir(SCREENS_DIR, 0755);  // exists already after the first run
-  {  // starting: logo wipe
+  {  // starting: the Clicker's own live name suffix, wiped in (no fixed wordmark)
     Model m(0);
+    Local l; l.selfName = "3B9D-T"; m.setLocal(l, 0);
     for (uint32_t t : {0u, 350u, 700u, 1100u}) {
       char n[48]; snprintf(n, sizeof n, "01_starting_t%04u", t);
-      shot(n, "Starting: wordmark wipe (" + std::to_string(t) + " ms)", m.frame(t), t);
+      shot(n, "Starting: own Bluetooth name wiped in (" + std::to_string(t) + " ms)", m.frame(t), t);
     }
+    Model none(0);
+    shot("01_starting_no_name", "Starting before the Bluetooth name is known: wipe and tap mark only", none.frame(1100), 1100);
   }
   {  // not set up
     Model m(0);
@@ -272,38 +388,39 @@ static void test_render_all_scenes_to_png() {
     m.frame(5000);
     shot("05_connecting_server", "Connecting: cloud glyph with filling dots", m.frame(5000 + 1100), 5000 + 1100);
   }
-  {  // attaching
+  {  // attaching: a phone is selected but nothing is connected (never a name: no live peer)
     Model m(0);
     m.setLocal(online(false), 2000);
-    m.setHub(hub("iQOO", UiRun::Idle), 2000);
-    shot("06_attaching_iqoo", "Attaching: phone glyph + the phone's name", m.frame(T0), T0);
-    m.setHub(hub("Mum's Galaxy S24 Ultra", UiRun::Idle), T0 + 10);
-    m.frame(T0 + 10);
-    const uint32_t s = T0 + 10 + Model::kSwitchMs + 5;
-    m.frame(s);
-    shot("06_attaching_long_name_start", "Attaching, long name: marquee at rest", m.frame(s + 300), s + 300);
-    shot("06_attaching_long_name_scrolling", "Attaching, long name: marquee scrolling", m.frame(s + 3000), s + 3000);
+    m.setHub(hub("iQOO", UiRun::Idle), 2000);  // the hub names a phone that is not connected: not drawn
+    TEST_ASSERT_EQUAL_STRING("", m.frame(T0).cur.text.c_str());
+    shot("06_attaching_dots", "Waiting for the selected phone to connect: phone glyph, link dots travelling, Bluetooth "
+         "blinking (no name: nothing is connected)", m.frame(T0 + 600), T0 + 600);
+    shot("06_attaching_blink_off", "Waiting for the selected phone: Bluetooth blink off", m.frame(T0 + 1700), T0 + 1700);
     Local l = online(false); l.phoneSelected = false;
     Model w(0);
     w.setLocal(l, 2000);
-    shot("07_waiting_to_be_attached", "Online, no phone attached yet: PAIR", w.frame(T0), T0);
+    shot("07_waiting_to_be_attached", "Online, no phone selected, nothing connected: PAIR", w.frame(T0), T0);
   }
   {  // ready
     Model m(0);
     m.setLocal(online(true), 2000);
     m.setHub(hub("iQOO", UiRun::Idle), 2000);
-    shot("08_ready_iqoo", "Ready: phone name + status dots (Wi-Fi, server, Bluetooth)", m.frame(T0), T0);
+    TEST_ASSERT_EQUAL_STRING("iQOO", m.frame(T0).cur.text.c_str());
+    shot("08_ready_live_name", "Ready: the connected phone's name (its phone id matches the hub's ui) + status dots "
+         "(Wi-Fi, server, Bluetooth)", m.frame(T0), T0);
     Model m2(0);
-    m2.setLocal(online(true), 2000);
-    m2.setHub(hub("iPhone", UiRun::Idle), 2000);
-    shot("08_ready_iphone", "Ready: iPhone", m2.frame(T0), T0);
+    m2.setLocal(online(true, "ph_other"), 2000);
+    m2.setHub(hub("iQOO", UiRun::Idle), 2000);
+    TEST_ASSERT_EQUAL_STRING("", m2.frame(T0).cur.text.c_str());
+    shot("08_ready_no_name", "Ready, connected phone is not the one the hub named (or no phone id came): phone glyph "
+         "— Bluetooth + status dots, no name", m2.frame(T0), T0);
     Model m3(0);
     m3.setLocal(online(true), 2000);
     m3.setHub(hub("Pixel 8 Pro", UiRun::Idle), 2000);
     const uint32_t s = m3.frame(2000).cur.since;
-    shot("08_ready_long_name_start", "Ready, long name: marquee at rest", m3.frame(s + 500), s + 500);
-    shot("08_ready_long_name_scrolling", "Ready, long name: marquee scrolling", m3.frame(s + 2600), s + 2600);
-    shot("08_ready_long_name_wrap", "Ready, long name: marquee wrapping round", m3.frame(s + 5300), s + 5300);
+    shot("08_ready_long_name_start", "Ready, long live name: marquee at rest", m3.frame(s + 500), s + 500);
+    shot("08_ready_long_name_scrolling", "Ready, long live name: marquee scrolling", m3.frame(s + 2600), s + 2600);
+    shot("08_ready_long_name_wrap", "Ready, long live name: marquee wrapping round", m3.frame(s + 5300), s + 5300);
   }
   {  // working: tap echo
     Model m(0);
@@ -358,19 +475,31 @@ static void test_render_all_scenes_to_png() {
       shot(n, "Failed: cross stamp" + std::string(f.invert ? " (inverse flash)" : "") + " at " + std::to_string(t) + " ms", f, T0 + 8000 + t);
     }
   }
-  {  // switching
+  {  // switching: the hub serves another phone; it is not connected yet, so arrow + phone glyph
     Model m(0);
     m.setLocal(online(true), 2000);
     m.setHub(hub("iQOO", UiRun::Idle), 2000);
     m.frame(2000);
-    m.setHub(hub("iPhone", UiRun::Idle), T0);
+    m.setHub(hub("iPhone", UiRun::Idle, -1, "ph_2"), T0);
     m.frame(T0);
     for (uint32_t t : {Model::kSlideMs, 120u + Model::kSlideMs, 400u + Model::kSlideMs}) {
       char n[48]; snprintf(n, sizeof n, "12_switching_t%04u", t - Model::kSlideMs);
       Frame f = m.frame(T0 + t);
+      TEST_ASSERT_EQUAL_STRING("", f.cur.text.c_str());
       f.cur.since = T0 + Model::kSlideMs;
-      shot(n, "Switching: arrow + iPhone sliding in (" + std::to_string(t - Model::kSlideMs) + " ms)", f, T0 + t);
+      shot(n, "Switching to a phone that is not connected yet: arrow + phone glyph sliding in, no name (" +
+           std::to_string(t - Model::kSlideMs) + " ms)", f, T0 + t);
     }
+    Model k(0);  // the phone switched to is already the live peer: its name
+    k.setLocal(online(true, "ph_2"), 2000);
+    k.setHub(hub("iQOO", UiRun::Idle), 2000);
+    k.frame(2000);
+    k.setHub(hub("iPhone", UiRun::Idle, -1, "ph_2"), T0);
+    k.frame(T0);
+    Frame f = k.frame(T0 + 400 + Model::kSlideMs);
+    TEST_ASSERT_EQUAL_STRING("iPhone", f.cur.text.c_str());
+    f.cur.since = T0 + Model::kSlideMs;
+    shot("12_switching_live_name", "Switching to the phone that is the live peer: arrow + its name", f, T0 + 400 + Model::kSlideMs);
   }
   {  // updating
     Model m(0);
@@ -400,32 +529,42 @@ static void test_render_all_scenes_to_png() {
     m3.otaFailed(T0 - 2000);
     shot("14_error_update", "Error: update failed (the running firmware stays)", m3.frame(T0), T0);
   }
-  {  // status card, reset hold, attach mode
+  {  // status card, pairing mode, reset hold
     Model m(0);
     m.setLocal(online(true), 2000);
     m.setHub(hub("iQOO", UiRun::Idle), 2000);
     m.frame(2000);
-    m.button(ButtonEvent::Short, T0);
+    m.button(ButtonEvent::Double, T0);
     m.frame(T0);
-    shot("15_status_all_ok", "B short press: status card, phone + Wi-Fi / server / Bluetooth all OK", m.frame(T0 + 500), T0 + 500);
+    shot("15_status_all_ok", "B double click: status card, live phone name + Wi-Fi / server / Bluetooth all OK", m.frame(T0 + 500), T0 + 500);
     Model m2(0);
     Local l = online(false); l.server = Server::Connecting;
     m2.setLocal(l, 2000);
     m2.setHub(hub("iPhone", UiRun::Idle), 2000);
-    m2.button(ButtonEvent::Short, T0);
+    m2.button(ButtonEvent::Double, T0);
     m2.frame(T0);
-    shot("15_status_server_and_bluetooth_down", "Status card: Wi-Fi OK, server and Bluetooth down", m2.frame(T0 + 500), T0 + 500);
+    TEST_ASSERT_EQUAL_STRING("", m2.frame(T0 + 500).cur.text.c_str());
+    shot("15_status_no_phone_server_and_bluetooth_down", "Status card, nothing connected: no name; Wi-Fi OK, server "
+         "and Bluetooth down", m2.frame(T0 + 500), T0 + 500);
     Model m3(0);
     m3.setLocal(online(true), 2000);
-    Local a = online(true); a.attachMode = true;
+    Local a = online(true); a.pairing = true; a.pairUntil = T0 + Model::kPairMs;
     m3.setLocal(a, T0);
     m3.frame(T0);
-    shot("16_attach_mode_pair", "B long press (3 s): attach mode, advertising for a new phone", m3.frame(T0 + 500), T0 + 500);
-    m3.holding(6000, T0 + 3000);
-    m3.frame(T0 + 3000);
-    shot("17_reset_hold_6s", "B held 6 s: RESET countdown (forget Wi-Fi and server at 10 s)", m3.frame(T0 + 3500), T0 + 3500);
-    m3.holding(9000, T0 + 6000);
-    shot("17_reset_hold_9s", "B held 9 s: RESET nearly due", m3.frame(T0 + 6000), T0 + 6000);
+    TEST_ASSERT_EQUAL_STRING("3B9D-T", m3.frame(T0 + 500).cur.text.c_str());
+    shot("16_pairing_start", "B single click: pairing mode, PAIR + the Clicker's own live Bluetooth name suffix "
+         "(here 3B9D-T) + a full countdown bar (120 s)", m3.frame(T0 + 500), T0 + 500);
+    shot("16_pairing_half", "Pairing mode, 60 s left (ring of the Bluetooth disc off on this beat)",
+         m3.frame(T0 + Model::kPairMs / 2 + 700), T0 + Model::kPairMs / 2 + 700);
+    shot("16_pairing_ending", "Pairing mode, about 10 s left", m3.frame(T0 + Model::kPairMs - 10000), T0 + Model::kPairMs - 10000);
+    Model m4(0);
+    m4.setLocal(online(true), 2000);
+    m4.frame(2000);
+    m4.holding(6000, T0 + 3000);
+    m4.frame(T0 + 3000);
+    shot("17_reset_hold_6s", "B held 6 s: RESET countdown (forget Wi-Fi and server at 10 s)", m4.frame(T0 + 3500), T0 + 3500);
+    m4.holding(9000, T0 + 6000);
+    shot("17_reset_hold_9s", "B held 9 s: RESET nearly due", m4.frame(T0 + 6000), T0 + 6000);
   }
   {  // transition, burn-in
     Model m(0);
@@ -448,10 +587,13 @@ static void test_render_all_scenes_to_png() {
   // index.md for the review
   FILE* idx = fopen((std::string(SCREENS_DIR) + "/index.md").c_str(), "w");
   TEST_ASSERT_NOT_NULL(idx);
-  fprintf(idx, "# Clicker screen renders (fw 0.3.0)\n\n");
+  fprintf(idx, "# Clicker screen renders (fw 0.3.2)\n\n");
   fprintf(idx, "Generated by `pio test -e native` (`firmware/test/test_native/test_screens.cpp`): every scene and key animation\n"
                "frame of the 72×40 OLED, rendered with U8g2's full-buffer path (same controller setup as the board) and\n"
-               "upscaled ×6. Do not edit by hand; rerun the tests.\n\n");
+               "upscaled ×6. Do not edit by hand; rerun the tests.\n\n"
+               "Nothing on the screen is hardcoded (LEDGER F-48): a phone name appears only while that phone is the\n"
+               "connected Bluetooth peer (its bond's phone id equals the hub's `ui.phoneId`); otherwise the scene is\n"
+               "drawn glyph-only. Names in these renders are test data standing in for what the hub sends.\n\n");
   fprintf(idx, "| Screen | What it shows |\n|---|---|\n");
   for (const Shot& s : gShots) fprintf(idx, "| ![%s](%s) | %s |\n", s.file.c_str(), s.file.c_str(), s.what.c_str());
   fclose(idx);
@@ -461,6 +603,8 @@ static void test_render_all_scenes_to_png() {
 void run_screen_tests() {
   RUN_TEST(test_scene_priorities);
   RUN_TEST(test_scene_errors_status_reset_attach);
+  RUN_TEST(test_scene_pairing_mode);
+  RUN_TEST(test_live_name_rule);
   RUN_TEST(test_burn_in_timers);
   RUN_TEST(test_marquee);
   RUN_TEST(test_action_durations);

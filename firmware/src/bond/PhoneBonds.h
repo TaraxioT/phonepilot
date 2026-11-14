@@ -35,18 +35,22 @@ struct Entry {
 enum class Filter : uint8_t {
   Any,     // no filter: every bond and new bonds (select_phone null, no selection stored)
   Only,    // only `allow` (the selected phone's bond in this mode): white list + filter policy
-  NewFor,  // the selected phone has no bond in this mode yet (or attach mode): only identities no phone owns here
+  NewFor,  // the selected phone has no bond in this mode yet: only identities no phone owns here
 };
 
 struct LinkPolicy {
   Filter kind = Filter::Any;
-  /** NewFor: the phone the next unowned identity is recorded for ("" in attach mode: recorded by a claim only). */
+  /** NewFor: the phone the next unowned identity is recorded for. */
   std::string target;
   std::vector<Addr> allow;  // Only
   std::vector<Addr> deny;   // NewFor: identities owned by any phone in this mode
   /** Every kind: identities owned by any phone in this mode. A link the policy does not admit is dropped when its
    *  identity is in here (a known phone that is not selected) and kept as a setup-only link otherwise (F-47). */
   std::vector<Addr> owned;
+  /** Pairing mode (B single click, fw 0.3.2, F-50): advertising is open (no white list) and the gate never drops a
+   *  link: one the policy does not admit is kept as setup-only even when another phone id owns its identity, so a
+   *  handset with an old bond can come back and `claim`. What the policy admits is unchanged. */
+  bool pairing = false;
 };
 
 /**
@@ -106,8 +110,8 @@ class PhoneBonds {
   void select(const std::optional<std::string>& phone) { active_ = phone; }
   const std::optional<std::string>& active() const { return active_; }
 
-  /** The policy for `mode`. `attach` (B long press) admits only identities no phone owns in this mode. */
-  LinkPolicy policy(char mode, bool attach) const;
+  /** The policy for `mode` (from the selection); `pairing` sets LinkPolicy::pairing and changes nothing else. */
+  LinkPolicy policy(char mode, bool pairing) const;
 
   const std::vector<Entry>& entries() const { return entries_; }
 

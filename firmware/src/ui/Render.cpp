@@ -238,9 +238,10 @@ void scene(const P& p, const View& v, const Frame& f, uint32_t now) {
     case Scene::Off:
       break;
     case Scene::Starting: {
-      // Wordmark revealed by a wipe, then the tap mark lands.
+      // The Clicker's own live Bluetooth name suffix (e.g. "3B9D-T") revealed by a wipe, then the tap mark lands; with
+      // no name known yet, just the wipe and the mark (no fixed wordmark).
       const int wipe = 2 + (int)std::lround(ease((float)t / 700.f) * W);
-      text(p, "Clicker", 0, 60, 22, 0, true);
+      if (!v.text.empty()) text(p, v.text, 0, 60, 22, 0, true);
       p.color(0); p.box(wipe, 0, W, H); p.color(1);
       if (wipe < W) p.box(wipe - 2, 4, 2, 24);
       if (t > 700) {
@@ -262,6 +263,21 @@ void scene(const P& p, const View& v, const Frame& f, uint32_t now) {
       text(p, v.text, 26, 45, kBase, t, false);
       break;
     }
+    case Scene::Pairing: {
+      // Pairing mode: Bluetooth mark, "PAIR", the Clicker's own name suffix (what the phone lists), and a bar that
+      // empties over the 120 s (the motion; the LED breathes blue).
+      bluetooth(p, 8, 3, 24);
+      if (v.text.empty()) {
+        text(p, "PAIR", 20, 52, 21, t, false);
+      } else {
+        text(p, "PAIR", 20, 52, 13, t, false);
+        text(p, v.text, 20, 52, 29, t, false);
+      }
+      p.frame(1, 33, 70, 7);
+      const int left = std::max(0, std::min(1000, v.value));
+      p.box(3, 35, (int)std::lround(66.0 * left / 1000.0), 3);
+      break;
+    }
     case Scene::WifiConn: {
       wifi(p, 12, 29, (int)((t / 400) % 4));
       text(p, "WI-FI", 28, 43, kBase, t, false);
@@ -275,18 +291,28 @@ void scene(const P& p, const View& v, const Frame& f, uint32_t now) {
       break;
     }
     case Scene::Attaching: {
-      phone(p, 0, 2, 16, 35);
-      if ((t % 1000) < 650) bluetooth(p, 8, 12, 14);
-      // Link dots travelling from the phone to the name.
-      for (int i = 0; i < 3; i++) if ((int)((t / 200) % 4) > i) p.box(19 + i * 3, 19, 2, 2);
-      text(p, v.text.empty() ? std::string("PHONE") : v.text, 28, 43, kBase, t, false);
+      // The selected phone is not connected yet: phone ··· Bluetooth, the dots travelling, Bluetooth blinking. No
+      // name: there is no live peer to name (F-48).
+      phone(p, 10, 2, 16, 35);
+      for (int i = 0; i < 3; i++) if ((int)((t / 200) % 4) > i) p.box(30 + i * 4, 19, 2, 2);
+      if ((t % 1000) < 650) bluetooth(p, 52, 8, 22);
       break;
     }
     case Scene::Ready: {
-      text(p, v.text.empty() ? std::string("READY") : v.text, 1, 69, 20, t, true);
-      dot(p, 26, 32, v.wifiOk);
-      dot(p, 35, 32, v.serverOk);
-      dot(p, 44, 32, v.bleOk);
+      if (!v.text.empty()) {
+        text(p, v.text, 1, 69, 20, t, true);
+        dot(p, 26, 32, v.wifiOk);
+        dot(p, 35, 32, v.serverOk);
+        dot(p, 44, 32, v.bleOk);
+      } else {
+        // Connected, but the peer is not the phone the hub named (or no name came): phone — Bluetooth, glyphs only.
+        phone(p, 10, 2, 16, 35);
+        p.box(30, 18, 11, 2);
+        bluetooth(p, 52, 4, 20);
+        dot(p, 44, 33, v.wifiOk);
+        dot(p, 52, 33, v.serverOk);
+        dot(p, 60, 33, v.bleOk);
+      }
       break;
     }
     case Scene::Working: {
@@ -318,7 +344,8 @@ void scene(const P& p, const View& v, const Frame& f, uint32_t now) {
       const float k = ease((float)t / 350.f);
       arrow(p, (int)std::lround(-6 + 7 * k), 19, 17);
       const int x = 22 + (int)std::lround((1 - k) * 50);
-      text(p, v.text.empty() ? std::string("PHONE") : v.text, x, 70 - x + 1, kBase, t > 350 ? t - 350 : 0, false);
+      if (v.text.empty()) phone(p, x + 12, 2, 16, 35);  // the next phone, unnamed until it is the live peer
+      else text(p, v.text, x, 70 - x + 1, kBase, t > 350 ? t - 350 : 0, false);
       break;
     }
     case Scene::Updating: {
@@ -341,15 +368,20 @@ void scene(const P& p, const View& v, const Frame& f, uint32_t now) {
       break;
     }
     case Scene::Status: {
-      text(p, v.text.empty() ? std::string("NO PHONE") : v.text, 1, 69, 14, t, true);
-      // Wi-Fi, server, Bluetooth: icon, struck through when down.
-      wifi(p, 12, 36, 3, 3);
-      cloud(p, 26, 22);
-      bluetooth(p, 59, 21, 14);
+      // The live phone name on top (nothing when there is none), then Wi-Fi, server, Bluetooth: icon, struck through
+      // when down. Without a name the icons sit in the middle.
+      const int dy = v.text.empty() ? -8 : 0;
+      if (!v.text.empty()) text(p, v.text, 1, 69, 14, t, true);
+      wifi(p, 12, 36 + dy, 3, 3);
+      cloud(p, 26, 22 + dy);
+      bluetooth(p, 59, 21 + dy, 14);
       const bool ok[3] = {v.wifiOk, v.serverOk, v.bleOk};
       const int cx[3] = {12, 36, 59};
       for (int i = 0; i < 3; i++)
-        if (!ok[i]) { p.color(0); p.thick(cx[i] - 9, 37, cx[i] + 9, 21, 4); p.color(1); p.thick(cx[i] - 9, 37, cx[i] + 9, 21, 2); }
+        if (!ok[i]) {
+          p.color(0); p.thick(cx[i] - 9, 37 + dy, cx[i] + 9, 21 + dy, 4);
+          p.color(1); p.thick(cx[i] - 9, 37 + dy, cx[i] + 9, 21 + dy, 2);
+        }
       break;
     }
     case Scene::Reset: {

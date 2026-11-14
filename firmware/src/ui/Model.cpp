@@ -9,6 +9,7 @@ const char* sceneName(Scene s) {
     case Scene::Starting: return "starting";
     case Scene::NotSetUp: return "not_set_up";
     case Scene::Pair: return "pair";
+    case Scene::Pairing: return "pairing";
     case Scene::WifiConn: return "connecting_wifi";
     case Scene::ServerConn: return "connecting_server";
     case Scene::Attaching: return "attaching";
@@ -48,18 +49,31 @@ void Model::setLocal(const Local& l, uint32_t now) {
 }
 
 void Model::setHub(const Command& ui, uint32_t now) {
-  if (!phone_.empty() && !ui.uiPhone.empty() && ui.uiPhone != phone_) switchAt_ = now ? now : 1;
-  const bool changed = ui.uiPhone != phone_ || ui.uiRun != run_ || ui.uiStep != step_;
+  // The served phone is identified by its id when the hub sends one (fw ≥ 0.3.2 hubs), else by its name. A change
+  // between two phones plays the switching slide; its name is drawn only if the new phone is the live peer.
+  const std::string key = ui.uiHasPhoneId ? ui.uiPhoneId : ui.uiPhone;
+  if (!switchKey_.empty() && !key.empty() && key != switchKey_) switchAt_ = now ? now : 1;
+  if (!key.empty()) switchKey_ = key;
+  const std::string id = ui.uiHasPhoneId ? ui.uiPhoneId : std::string();
+  const bool changed = ui.uiPhone != phone_ || id != phoneId_ || ui.uiRun != run_ || ui.uiStep != step_;
   if ((ui.uiRun == UiRun::Done || ui.uiRun == UiRun::Failed) && ui.uiRun != run_) {
     stampAt_ = now ? now : 1;
     stampRun_ = ui.uiRun;
   }
   if (ui.uiRun == UiRun::Working) stampAt_ = 0;
   phone_ = ui.uiPhone;
+  phoneId_ = id;
   run_ = ui.uiRun;
   step_ = ui.uiStep;
   if (ui.uiHasTask) task_ = ui.uiTask;
   if (changed) lastActivity_ = now;
+}
+
+std::string Model::liveName() const {
+  // Live or nothing: no peer, a peer no phone id owns (setup-only links are never the peer), a ui without phoneId, or
+  // a ui naming a phone that is not the one connected → no name.
+  if (!local_.ble || local_.peerPhone.empty() || phoneId_.empty() || phoneId_ != local_.peerPhone) return std::string();
+  return phone_;
 }
 
 void Model::action(const Action& a, uint32_t now) {
@@ -70,8 +84,8 @@ void Model::action(const Action& a, uint32_t now) {
 
 void Model::button(ButtonEvent e, uint32_t now) {
   lastActivity_ = now;
-  if (e == ButtonEvent::Short) statusAt_ = now ? now : 1;
-  if (e == ButtonEvent::Long) statusAt_ = 0;
+  if (e == ButtonEvent::Double) statusAt_ = now ? now : 1;
+  if (e == ButtonEvent::Single) statusAt_ = 0;  // pairing mode toggles: show it, not a status card
 }
 
 void Model::holding(uint32_t heldMs, uint32_t now) {
@@ -87,8 +101,8 @@ void Model::otaFailed(uint32_t now) {
 View Model::pick(uint32_t now) const {
   View v;
   auto within = [&](uint32_t at, uint32_t ms) { return at && now - at < ms; };
-  const std::string& name = phone_;
-  if (now - boot_ < kStartMs) { v.scene = Scene::Starting; return v; }
+  const std::string name = liveName();
+  if (now - boot_ < kStartMs) { v.scene = Scene::Starting; v.text = local_.selfName; return v; }  // live name or none
   if (holdMs_ >= kResetShowMs) {
     v.scene = Scene::Reset;
     const uint32_t left = holdMs_ >= ButtonLogic::kForgetMs ? 0 : ButtonLogic::kForgetMs - holdMs_;
@@ -104,7 +118,13 @@ View Model::pick(uint32_t now) const {
     v.bleOk = local_.ble;
     return v;
   }
-  if (local_.attachMode) { v.scene = Scene::Pair; v.text = "PAIR"; return v; }
+  if (local_.pairing) {
+    v.scene = Scene::Pairing;
+    v.text = local_.selfName;
+    const int32_t left = (int32_t)(local_.pairUntil - now);
+    v.value = left <= 0 ? 0 : left >= (int32_t)kPairMs ? 1000 : (int)((int64_t)left * 1000 / kPairMs);
+    return v;
+  }
   if (within(otaFailAt_, kErrorHoldMs)) { v.scene = Scene::Error; v.err = ErrKind::Update; v.text = "UPDATE"; return v; }
   if (local_.wifi == Wifi::Failed) { v.scene = Scene::Error; v.err = ErrKind::Wifi; v.text = "WI-FI"; return v; }
   if (local_.provisioned && local_.server == Server::Failed) {
@@ -120,7 +140,8 @@ View Model::pick(uint32_t now) const {
   if (local_.server != Server::Online) { v.scene = Scene::ServerConn; return v; }
   if (within(switchAt_, kSwitchMs)) { v.scene = Scene::Switching; v.text = name; return v; }
   if (!local_.ble) {
-    if (local_.phoneSelected || !name.empty()) { v.scene = Scene::Attaching; v.text = name; return v; }
+    // Nothing connected: never a name (there is no live peer to name).
+    if (local_.phoneSelected) { v.scene = Scene::Attaching; return v; }
     v.scene = Scene::Pair;
     v.text = "PAIR";
     return v;
@@ -138,7 +159,7 @@ View Model::pick(uint32_t now) const {
 bool Model::keepsAwake(Scene s) const {
   switch (s) {
     case Scene::Starting: case Scene::Working: case Scene::Updating: case Scene::Reset: case Scene::Status:
-    case Scene::Done: case Scene::Failed: case Scene::Switching:
+    case Scene::Done: case Scene::Failed: case Scene::Switching: case Scene::Pairing:
       return true;
     default:
       return false;

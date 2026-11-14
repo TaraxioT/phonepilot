@@ -130,12 +130,14 @@ static void test_bond_policy_and_gate() {
   p = b.policy('T', false);
   TEST_ASSERT_EQUAL((int)Filter::Only, (int)p.kind);
   TEST_ASSERT_TRUE(admit(p, A(50)));
-  // Attach mode (B long press): only identities nobody owns, whatever is selected; no target.
+  // Pairing mode (B single click, fw 0.3.2): the same policy, flagged; what it admits does not change (the gate is
+  // what keeps the others as setup-only, test_links).
   p = b.policy('T', true);
-  TEST_ASSERT_EQUAL((int)Filter::NewFor, (int)p.kind);
-  TEST_ASSERT_EQUAL_STRING("", p.target.c_str());
-  TEST_ASSERT_FALSE(admit(p, A(50)));
-  TEST_ASSERT_TRUE(admit(p, A(99)));
+  TEST_ASSERT_EQUAL((int)Filter::Only, (int)p.kind);
+  TEST_ASSERT_TRUE(p.pairing);
+  TEST_ASSERT_TRUE(admit(p, A(50)));
+  TEST_ASSERT_FALSE(admit(p, A(1)));
+  TEST_ASSERT_FALSE(admit(p, A(99)));
 }
 
 static void test_bond_claim_moves_selection_with_the_handset() {

@@ -19,6 +19,8 @@ final class AttachController: AttachPrompts {
 
     @ObservationIgnored private var flow: AttachFlow?
     @ObservationIgnored private var run: Task<Void, Never>?
+    /// Which run `run` is: a cancelled run finishing late (still flushing reports) mustn't clear a newer one.
+    @ObservationIgnored private var runId = UUID()
     @ObservationIgnored private var wifiAnswer: CheckedContinuation<WifiAnswer, Never>?
     @ObservationIgnored private var mouseAnswer: CheckedContinuation<Bool, Never>?
     @ObservationIgnored private var targetShown: CheckedContinuation<Void, Never>?
@@ -27,13 +29,36 @@ final class AttachController: AttachPrompts {
     @ObservationIgnored private let picker = ClickerPicker()
 
     func start(_ entry: AttachEntry, model: AppModel) {
-        guard run == nil, let api = model.api else { return }
-        steps = [:]
-        let flow = AttachFlow(server: api, picker: picker, prompts: self) { [weak self, weak model] step, state, detail in
-            self?.steps[step] = (state, detail)
-            model?.report(step, state, detail)
-            if state == .done { Haptics.stepDone() }
+        let log = Log.attach
+        guard run == nil else {
+            log.notice("start(\(String(describing: entry), privacy: .public)) ignored: an attach is already running")
+            return
         }
+        guard let api = model.api else {
+            // Nothing to report to: there is no link.
+            log.error("start(\(String(describing: entry), privacy: .public)) refused: this iPhone isn't linked (no pairing)")
+            phase = .failed(AttachFailure(message: "This iPhone isn't linked to esp-auto. Scan the code on the computer's Add phone screen first."))
+            return
+        }
+        log.notice("""
+            start(\(String(describing: entry), privacy: .public)): origin=\(api.origin.absoluteString, privacy: .public) \
+            phoneId=\(model.pairing?.phoneId ?? "nil", privacy: .public) linked=\(model.linked, privacy: .public) \
+            accessorySetup=\(AccessorySupport.available, privacy: .public) \
+            iOS \(ProcessInfo.processInfo.operatingSystemVersionString, privacy: .public)
+            """)
+        if !model.linked {
+            log.error("start: this phone was removed from esp-auto; reports won't reach the server")
+        }
+        steps = [:]
+        let flow = AttachFlow(server: api, picker: picker, prompts: self, report: { [weak self, weak model] step, state, detail in
+            self?.steps[step] = (state, detail)
+            if let model { model.report(step, state, detail) } else {
+                log.error("report \(SetupReport(step, state, detail: detail).logLine, privacy: .public) lost: the app model is gone")
+            }
+            if state == .done { Haptics.stepDone() }
+        }, flush: { [weak model] in
+            await model?.flushReports()
+        })
         flow.onPhase = { [weak self] p in
             guard let self else { return }
             withAnimation(Motion.standard) { self.phase = p }
@@ -41,26 +66,35 @@ final class AttachController: AttachPrompts {
             if case .failed = p { Haptics.failure() }
         }
         self.flow = flow
+        let id = UUID()
+        runId = id
         run = Task { [weak self] in
             await flow.run(entry, phoneId: model.pairing?.phoneId, accessorySetupAvailable: AccessorySupport.available)
-            self?.run = nil
+            log.notice("attach run finished: \(String(describing: flow.phase), privacy: .public)")
+            if self?.runId == id { self?.run = nil }
             await model.refreshStatus()
         }
     }
 
     func retryTap(model: AppModel) {
         guard let flow, run == nil else { return }
+        let id = UUID()
+        runId = id
         run = Task { [weak self] in
             await flow.retryTestTap()
-            self?.run = nil
+            if self?.runId == id { self?.run = nil }
             await model.refreshStatus()
         }
     }
 
-    func skipTap() { flow?.skipTestTap() }
+    func skipTap(model: AppModel) {
+        flow?.skipTestTap()
+        Task { await model.flushReports() }
+    }
 
-    /// The sheet closed: stop waiting on anything.
-    func cancel() {
+    /// The sheet closed (or "Try again"): stop waiting on anything.
+    func cancel(_ why: String) {
+        Log.attach.notice("cancel (\(why, privacy: .public)): run \(self.run == nil ? "idle" : "running", privacy: .public), phase \(String(describing: self.phase), privacy: .public)")
         run?.cancel()
         run = nil
         wifiAnswer?.resume(returning: .cancel); wifiAnswer = nil
@@ -162,7 +196,7 @@ struct AttachSheet: View {
         .presentationDragIndicator(.visible)
         .overlay(alignment: .top) { Rectangle().fill(Neo.border).frame(height: Border.strong).ignoresSafeArea() }
         .onAppear { controller.start(request.entry, model: model) }
-        .onDisappear { controller.cancel() }
+        .onDisappear { controller.cancel("sheet disappeared") }
         .onChange(of: controller.phase) { _, p in if p == .cancelled { dismiss() } }
         .sheet(isPresented: Binding(get: { controller.wifiPrompt != nil }, set: { if !$0 { controller.answerWifi(.cancel) } })) {
             if let prompt = controller.wifiPrompt {
@@ -175,7 +209,7 @@ struct AttachSheet: View {
     }
 
     private func close() {
-        controller.cancel()
+        controller.cancel("closed by the person")
         dismiss()
     }
 
@@ -273,9 +307,9 @@ struct AttachSheet: View {
                 Button("Done") { close() }.buttonStyle(.primary)
             case .failed(let f) where f.atTestTap:
                 Button("Try the tap again") { Haptics.primary(); controller.retryTap(model: model) }.buttonStyle(.primary)
-                Button("Skip the test") { controller.skipTap() }.buttonStyle(.ghost)
+                Button("Skip the test") { controller.skipTap(model: model) }.buttonStyle(.ghost)
             case .failed, .notFound:
-                Button("Try again") { Haptics.primary(); controller.cancel(); controller.start(request.entry, model: model) }
+                Button("Try again") { Haptics.primary(); controller.cancel("try again"); controller.start(request.entry, model: model) }
                     .buttonStyle(.primary)
             case .unavailable:
                 Button("Close") { close() }.buttonStyle(.secondary)

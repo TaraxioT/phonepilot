@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // Attach Clicker on iPhone (decisions §4.2–4.4, brief "Attach Clicker"). The flow is written against small protocols so
 // every path runs in tests with fakes: the server (/app/*), the system accessory picker (AccessorySetupKit), the setup
@@ -70,7 +71,9 @@ public enum AttachRoute: Equatable, Sendable {
 
     public static let oldFirmwareText = "Set up this Clicker's Wi-Fi from an Android phone, or update it."
     public static let oldIOSText = "Set up this Clicker's Wi-Fi from an Android phone, or update this iPhone to iOS 18.4."
-    public static let noClickerText = "No Clicker nearby. Plug it in and keep it close, or attach it from the computer: select this phone, then Attach Clicker."
+    /// No Clicker known and the picker found none (or was closed, or couldn't add it). A single press of the Clicker's
+    /// button puts it in pairing mode.
+    public static let noClickerText = "Press the button on the Clicker once to put it in pairing mode, then try again — or attach it from the computer: select this phone, then Attach Clicker."
 
     public static func decide(_ s: RigStatus, accessorySetupAvailable ask: Bool) -> AttachRoute {
         guard let clicker = s.clicker else {
@@ -122,7 +125,10 @@ public enum PickResult: Equatable, Sendable {
     /// Nothing turned up before the timeout.
     case notFound
     case cancelled
+    /// Adding or pairing the picked Clicker failed; the message says why.
     case failed(String)
+    /// iOS wouldn't run the picker (app not on screen, Bluetooth off for the app): the message says what to fix.
+    case blocked(String)
 }
 
 /// The system accessory picker and connections to what it picked.
@@ -178,163 +184,265 @@ public struct SystemAttachClock: AttachClock {
     /// Where the test tap lands: the middle of the screen, where the sheet shows its target.
     public static let tapPoint = (x: 0.5, y: 0.5)
 
+    public static let cancelledText = "Cancelled on the phone."
+    public static let closedText = "Cancelled on the phone: the attach sheet was closed."
+
     private let server: AttachServer
     private let picker: AccessoryPicking
     private let prompts: AttachPrompts
     private let clock: AttachClock
     private let report: (SetupStep, SetupStepState, String?) -> Void
+    private let flushReports: () async -> Void
     private let timing: Timing
-    public private(set) var phase: AttachPhase = .idle { didSet { onPhase?(phase) } }
+    private let log = Log.attach
+    public private(set) var phase: AttachPhase = .idle {
+        didSet {
+            if phase != oldValue { log.notice("phase \(String(describing: self.phase), privacy: .public)") }
+            onPhase?(phase)
+        }
+    }
     public var onPhase: ((AttachPhase) -> Void)?
     /// The Wi-Fi prompt while `phase == .wifi`.
     public private(set) var wifiPrompt: WifiPrompt?
+    /// The step being worked on: an exit nobody reported yet is reported as this step failing.
+    private var current: SetupStep = .clickerFound
 
+    /// `report` hands one setup-progress report to the server's queue (in call order); `flush` waits until every report
+    /// handed over so far was sent (or given up on). Each run ends with a flush.
     public init(server: AttachServer, picker: AccessoryPicking, prompts: AttachPrompts, clock: AttachClock = SystemAttachClock(),
-                timing: Timing = Timing(), report: @escaping (SetupStep, SetupStepState, String?) -> Void) {
+                timing: Timing = Timing(), report: @escaping (SetupStep, SetupStepState, String?) -> Void,
+                flush: @escaping () async -> Void = {}) {
         self.server = server; self.picker = picker; self.prompts = prompts; self.clock = clock; self.timing = timing
         self.report = report
+        self.flushReports = flush
     }
 
-    private struct Stop: Error { let phase: AttachPhase }
+    /// Ends the flow in `phase`. `reported` = the failure was already reported to the server with its own detail.
+    private struct Stop: Error {
+        let phase: AttachPhase
+        var reported = false
+    }
 
     /// Runs the whole attach for this phone. `phoneId` is this phone (for `claim`); `ask` = AccessorySetupKit can run.
     public func run(_ entry: AttachEntry, phoneId: String?, accessorySetupAvailable ask: Bool) async {
+        log.notice("run start: entry=\(String(describing: entry), privacy: .public) phoneId=\(phoneId ?? "nil", privacy: .public) accessorySetup=\(ask, privacy: .public)")
+        current = .clickerFound
         do {
             let s = try await fetchStatus()
             let pid = phoneId ?? s.you
+            if phoneId == nil { log.notice("phone id from status: \(pid ?? "nil", privacy: .public)") }
             // Finishing an attach the computer started: the Clicker may already be connected (an earlier bond).
             if entry == .finish, s.me?.clickerConnected == true {
-                report(.clickerConnected, .done, nil)
+                log.notice("finish: the Clicker is already connected to this iPhone; straight to the test tap")
+                say(.clickerConnected, .done)
                 try await testTap()
-                return
+            } else {
+                let route = AttachRoute.decide(s, accessorySetupAvailable: ask)
+                log.notice("route: \(String(describing: route), privacy: .public)")
+                switch route {
+                case .unavailable(let text):
+                    throw Stop(phase: .unavailable(text))
+                case .guided(let clicker, let useHere):
+                    try await guided(clicker, useHere: useHere)
+                    try await testTap()
+                case .accessorySetup(let known, let useHere):
+                    try await accessorySetup(known: known, useHere: useHere, phoneId: pid)
+                    try await testTap()
+                }
             }
-            switch AttachRoute.decide(s, accessorySetupAvailable: ask) {
-            case .unavailable(let text):
-                phase = .unavailable(text)
-            case .guided(let clicker, let useHere):
-                try await guided(clicker, useHere: useHere)
-                try await testTap()
-            case .accessorySetup(let known, let useHere):
-                try await accessorySetup(known: known, useHere: useHere, phoneId: pid)
-                try await testTap()
-            }
-        } catch let stop as Stop {
-            phase = stop.phase
-        } catch is CancellationError {
-            phase = .cancelled
         } catch {
-            phase = .failed(AttachFailure(message: "Something went wrong. Try again."))
+            end(error)
         }
+        log.notice("run end: phase=\(String(describing: self.phase), privacy: .public); flushing reports")
+        await flushReports()
+        log.notice("run end: reports flushed")
     }
 
     /// "Try the tap again" after a failed test tap.
     public func retryTestTap() async {
-        do { try await testTap() } catch let stop as Stop { phase = stop.phase } catch { phase = .cancelled }
+        log.notice("retry test tap")
+        do { try await testTap() } catch { end(error) }
+        await flushReports()
     }
 
     /// "Skip" after a failed test tap.
     public func skipTestTap() {
-        report(.testTap, .skipped, "Not needed")
+        log.notice("test tap skipped")
+        say(.testTap, .skipped, "Not needed")
         phase = .done
+    }
+
+    /// Every way out other than success: the phase, plus a `failed` report of the current step unless one was sent.
+    private func end(_ error: Error) {
+        let next: AttachPhase
+        let detail: String
+        switch error {
+        case let stop as Stop:
+            next = stop.phase
+            if stop.reported {
+                log.notice("stopped (already reported): \(String(describing: next), privacy: .public)")
+                phase = next
+                return
+            }
+            detail = Self.exitDetail(next)
+        case is CancellationError:
+            next = .cancelled
+            detail = Self.closedText
+        default:
+            next = .failed(AttachFailure(message: "Something went wrong. Try again."))
+            detail = "Something went wrong on the iPhone (\(error)). Try again."
+        }
+        log.error("stopped at \(self.current.rawValue, privacy: .public): \(String(describing: error), privacy: .public) → \(String(describing: next), privacy: .public)")
+        say(current, .failed, detail)
+        phase = next
+    }
+
+    static func exitDetail(_ phase: AttachPhase) -> String {
+        switch phase {
+        case .failed(let f): f.message
+        case .cancelled: cancelledText
+        case .notFound: AttachRoute.noClickerText
+        case .unavailable(let text): text
+        default: "Stopped on the iPhone. Try again."
+        }
     }
 
     // MARK: AccessorySetupKit
 
     private func accessorySetup(known: RigStatus.Clicker?, useHere: Bool, phoneId: String?) async throws {
+        current = .clickerFound
         if let known {
+            log.notice("known Clicker \(known.id, privacy: .public) (\(known.name, privacy: .public), fw \(known.fw ?? "?", privacy: .public)); useHere=\(useHere, privacy: .public)")
+            say(.clickerFound, .active, "Getting \(known.name) ready for this iPhone")
             if useHere {
                 phase = .preparing("Getting \(known.name) ready for this iPhone…")
                 _ = try await serveThisPhone()
             }
             // Pick the Clicker in its mouse identity, so iOS pairs the side it will use.
             phase = .preparing("Getting \(known.name) ready for this iPhone…")
-            _ = try await waitServer(timeout: timing.mouseMode) { s in !s.bridge.online || Self.servesHereAsMouse(s) }
+            let s = try await waitServer(timeout: timing.mouseMode) { s in !s.bridge.online || Self.servesHereAsMouse(s) }
+            if !Self.servesHereAsMouse(s) { log.notice("the Clicker isn't this iPhone's mouse yet; opening the picker anyway") }
+        } else {
+            log.notice("no Clicker known: it may be brand-new")
         }
 
-        report(.clickerFound, .active, nil)
+        say(.clickerFound, .active, "Pick the Clicker in the list on the iPhone")
         phase = .picking
+        log.notice("picker: opening (timeout \(String(describing: self.timing.pick), privacy: .public))")
+        let result = await picker.pick(timeout: timing.pick)
+        log.notice("picker: \(String(describing: result), privacy: .public)")
         let name: String
-        switch await picker.pick(timeout: timing.pick) {
+        switch result {
         case .picked(let n):
             name = n
         case .cancelled:
-            report(.clickerFound, .failed, "Cancelled on the phone")
-            throw Stop(phase: .cancelled)
+            guard known == nil else {
+                say(.clickerFound, .failed, Self.cancelledText)
+                throw Stop(phase: .cancelled, reported: true)
+            }
+            say(.clickerFound, .failed, "Picker closed without a Clicker. \(AttachRoute.noClickerText)")
+            throw Stop(phase: .notFound, reported: true)
         case .notFound:
-            report(.clickerFound, .failed, "No Clicker nearby. Plug it in and keep it close.")
-            if let known { return try await guided(known, useHere: false) }
-            throw Stop(phase: .notFound)
+            if let known {
+                say(.clickerFound, .failed, "No Clicker found nearby; using Settings → Bluetooth instead.")
+                return try await guided(known, useHere: false)
+            }
+            say(.clickerFound, .failed, "No Clicker found nearby. \(AttachRoute.noClickerText)")
+            throw Stop(phase: .notFound, reported: true)
         case .failed(let message):
-            report(.clickerFound, .failed, message)
-            throw Stop(phase: .failed(AttachFailure(message: message)))
+            guard known == nil else {
+                say(.clickerFound, .failed, message)
+                throw Stop(phase: .failed(AttachFailure(message: message)), reported: true)
+            }
+            say(.clickerFound, .failed, "Adding the Clicker failed. \(AttachRoute.noClickerText)")
+            throw Stop(phase: .failed(AttachFailure(message: AttachRoute.noClickerText)), reported: true)
+        case .blocked(let message):
+            say(.clickerFound, .failed, message)
+            throw Stop(phase: .failed(AttachFailure(message: message)), reported: true)
         }
-        report(.clickerFound, .done, name)
+        say(.clickerFound, .done, name)
 
         phase = .connecting(name)
-        report(.clickerConnected, .active, nil)
+        say(.clickerConnected, .active)
         let link = try await connect()
         defer { link.close() }
         try await claim(link, phoneId: phoneId)
         let first = try await read(link)
+        // fw 0.3.1 while serving another phone: this is a setup-only link (no taps, dropped after 120 s unless the server
+        // selects this phone), and the status shows the phone the Clicker serves. That's expected: attach right away.
+        if let other = first.phoneId, let phoneId, other != phoneId {
+            log.notice("setup-only link: the Clicker serves phone \(other, privacy: .public), not this one (\(phoneId, privacy: .public)); attaching now")
+        }
 
         // Which Clicker is this? One this account knows, or a brand-new one.
         var fresh: AppNewClickerResponse?
         if let rig = first.rigId, rig == known?.id {
-            // Already attached to this phone.
+            log.notice("the picked Clicker is the one already attached (\(rig, privacy: .public))")
         } else if let rig = first.rigId {
             do {
-                _ = try await server.attach(clickerId: rig)
+                _ = try await apiCall("attach \(rig)") { () async throws(AppApiError) in try await server.attach(clickerId: rig) }
             } catch where error.code == "not_found" {
                 // Set up for another account (or deleted there): it becomes a new Clicker of this one.
+                log.notice("attach \(rig, privacy: .public): not in this account; making it a new Clicker")
                 fresh = try await createClicker()
             } catch {
                 throw Stop(phase: .failed(AttachFailure(message: error.message)))
             }
         } else {
+            log.notice("the picked Clicker has no server settings: a new Clicker")
             fresh = try await createClicker()
         }
 
         // Wi-Fi: only when it isn't on a network already.
         if first.wifiConnected {
-            report(.clickerWifi, .skipped, "Not needed")
+            say(.clickerWifi, .skipped, "Not needed")
         } else {
             try await joinWifi(link)
         }
 
         // Server settings for a new Clicker, then wait until it is online.
+        current = .clickerOnline
         if let fresh {
+            log.notice("set_server rigId=\(fresh.clickerId, privacy: .public) origin=\(fresh.origin, privacy: .public)")
             try await send(link, .setServer(origin: fresh.origin, rigId: fresh.clickerId, bridgeToken: fresh.bridgeToken))
         }
         if fresh == nil && first.online {
-            report(.clickerOnline, .done, nil)
+            say(.clickerOnline, .done)
         } else {
             phase = .goingOnline
-            report(.clickerOnline, .active, nil)
+            say(.clickerOnline, .active)
             let st: SetupStatus
             do {
                 st = try await link.waitStatus(timeout: timing.online) { $0.online || $0.serverFailed }
             } catch .timeout {
+                log.error("online: no answer within \(String(describing: self.timing.online), privacy: .public)")
                 try fail(.clickerOnline, "The Clicker can't reach esp-auto. Check the Wi-Fi.")
             } catch {
+                log.error("online: link error \(String(describing: error), privacy: .public)")
                 try fail(.clickerOnline, Self.linkText(error))
             }
+            log.notice("online: \(st.logLine, privacy: .public)")
             if !st.online { try fail(.clickerOnline, ClickerSetupText.serverFailure(st)) }
-            report(.clickerOnline, .done, nil)
+            say(.clickerOnline, .done)
         }
         link.close()
+        current = .clickerConnected
 
         // Picked while it wasn't this iPhone's mouse: it restarts as one (the server switches it), then one more pick.
         if first.mode != ClickerCard.mouseMode {
+            log.notice("picked in mode \(first.mode, privacy: .public): waiting for it to restart as this iPhone's mouse")
             try await pickMouseIdentity(phoneId: phoneId)
         }
 
         // iOS connects the paired mouse by itself; the server is the only one that can see it.
         phase = .waitingConnected
+        current = .clickerConnected
         let s = try await waitServer(timeout: timing.connected) { $0.me?.clickerConnected == true }
         if s.me?.clickerConnected == true {
-            report(.clickerConnected, .done, nil)
+            say(.clickerConnected, .done)
             return
         }
+        log.notice("the mouse didn't connect within \(String(describing: self.timing.connected), privacy: .public); falling back to Settings")
         guard let clicker = s.clicker else {
             try fail(.clickerConnected, "The Clicker isn't attached to this phone any more. Try again.")
         }
@@ -342,9 +450,11 @@ public struct SystemAttachClock: AttachClock {
     }
 
     private func pickMouseIdentity(phoneId: String?) async throws {
+        current = .clickerConnected
         phase = .preparing("The Clicker is restarting for this iPhone…")
         var s = try await waitServer(timeout: timing.mouseMode) { Self.servesHereAsMouse($0) || ($0.bridge.online && $0.servedElsewhere != nil) }
-        if s.servedElsewhere != nil {
+        if let other = s.servedElsewhere {
+            log.notice("the Clicker serves \(other.id, privacy: .public) (\(other.name, privacy: .public)): use it here")
             s = try await serveThisPhone()
             s = try await waitServer(timeout: timing.mouseMode) { Self.servesHereAsMouse($0) }
         }
@@ -352,9 +462,14 @@ public struct SystemAttachClock: AttachClock {
             try fail(.clickerConnected, "The Clicker didn't restart for this iPhone. Check that it is plugged in, then try again.")
         }
         phase = .pickMouse
-        guard await prompts.confirmMousePick() else { throw Stop(phase: .cancelled) }
+        guard await prompts.confirmMousePick() else {
+            log.notice("second pick: the person didn't continue")
+            throw Stop(phase: .cancelled)
+        }
         phase = .picking
-        switch await picker.pick(timeout: timing.pick) {
+        let result = await picker.pick(timeout: timing.pick)
+        log.notice("picker (mouse): \(String(describing: result), privacy: .public)")
+        switch result {
         case .picked(let name):
             phase = .connecting(name)
             let link = try await connect()
@@ -362,53 +477,64 @@ public struct SystemAttachClock: AttachClock {
             link.close()
         case .cancelled:
             throw Stop(phase: .cancelled)
-        case .notFound, .failed:
+        case .notFound, .failed, .blocked:
             // Settings can pair it just as well.
             if let clicker = s.clicker { try await settingsStep(clicker) }
         }
     }
 
     private func joinWifi(_ link: ClickerSetupLink) async throws {
-        report(.clickerWifi, .active, nil)
+        say(.clickerWifi, .active)
         let phoneSSID = await prompts.phoneSSID()
         var error: String?
         while true {
-            let networks = (try? await link.scanWifi()) ?? []
+            let networks: [WifiNetwork]
+            do { networks = try await link.scanWifi() } catch {
+                log.error("scan_wifi: \(String(describing: error), privacy: .public)")
+                networks = []
+            }
+            log.notice("scan_wifi: \(networks.count) networks; phone SSID \(phoneSSID ?? "unknown", privacy: .public)")
             let prompt = WifiPrompt.make(networks: networks, phoneSSID: phoneSSID, error: error)
             wifiPrompt = prompt
             phase = .wifi
             guard case .join(let ssid, let password) = await prompts.wifi(prompt) else {
                 wifiPrompt = nil
-                report(.clickerWifi, .failed, "Cancelled on the phone")
-                throw Stop(phase: .cancelled)
+                say(.clickerWifi, .failed, Self.cancelledText)
+                throw Stop(phase: .cancelled, reported: true)
             }
             wifiPrompt = nil
             let cmd = SetupCommand.setWifi(ssid: ssid, password: password)
             guard cmd.isValid else { error = "That network name or password is too long."; continue }
             phase = .joiningWifi(ssid)
+            log.notice("set_wifi ssid=\(ssid, privacy: .public) (password not logged)")
             try await send(link, cmd)
             do {
                 let st = try await link.waitStatus(timeout: timing.wifiJoin) { $0.wifi == "connected" || $0.wifi == "failed" }
-                if st.wifiConnected { report(.clickerWifi, .done, st.ssid ?? ssid); return }
+                log.notice("wifi: \(st.logLine, privacy: .public)")
+                if st.wifiConnected { say(.clickerWifi, .done, st.ssid ?? ssid); return }
                 error = ClickerSetupText.wifiFailure(st.err)
             } catch .timeout {
+                log.error("wifi: no answer within \(String(describing: self.timing.wifiJoin), privacy: .public)")
                 error = ClickerSetupText.wifiFailure("timeout")
             } catch {
+                log.error("wifi: link error \(String(describing: error), privacy: .public)")
                 try fail(.clickerWifi, Self.linkText(error))
             }
-            report(.clickerWifi, .failed, error)
+            say(.clickerWifi, .failed, error)
         }
     }
 
     // MARK: Guided Settings step
 
     private func guided(_ clicker: RigStatus.Clicker, useHere: Bool) async throws {
+        current = .clickerConnected
+        log.notice("guided step for \(clicker.id, privacy: .public) (fw \(clicker.fw ?? "?", privacy: .public)); useHere=\(useHere, privacy: .public)")
         if useHere {
             phase = .preparing("Getting \(clicker.name) ready for this iPhone…")
             _ = try await serveThisPhone()
         }
-        if (try? await server.status())?.me?.clickerConnected == true {
-            report(.clickerConnected, .done, nil)
+        if (try? await apiCall("status") { () async throws(AppApiError) in try await server.status() })?.me?.clickerConnected == true {
+            say(.clickerConnected, .done)
             return
         }
         try await settingsStep(clicker)
@@ -419,11 +545,11 @@ public struct SystemAttachClock: AttachClock {
     private func settingsStep(_ clicker: RigStatus.Clicker) async throws {
         let bt = ClickerFirmware.bluetoothName(displayName: clicker.name, fw: clicker.fw)
         phase = .settings(bluetoothName: bt)
-        report(.clickerConnected, .active, "Settings → Bluetooth → \(bt ?? "the Clicker ending in -A")")
+        say(.clickerConnected, .active, "Settings → Bluetooth → \(bt ?? "the Clicker ending in -A")")
         while true {
             try Task.checkCancellation()
-            if let s = try? await server.status() {
-                if s.me?.clickerConnected == true { report(.clickerConnected, .done, nil); return }
+            if let s = try? await apiCall("status", quiet: true, { () async throws(AppApiError) in try await server.status() }) {
+                if s.me?.clickerConnected == true { say(.clickerConnected, .done); return }
                 if s.clicker == nil { try fail(.clickerConnected, "The Clicker was detached from this phone.") }
                 if let other = s.servedElsewhere {
                     try fail(.clickerConnected, "The Clicker moved to \(other.name). Tap Use it here, then try again.")
@@ -436,15 +562,18 @@ public struct SystemAttachClock: AttachClock {
     // MARK: Test tap
 
     private func testTap() async throws {
-        report(.testTap, .active, nil)
+        say(.testTap, .active)
         phase = .testTap
         await prompts.showTestTarget()
         let ack: DeviceAck
         do {
-            ack = try await server.testTap(x: Self.tapPoint.x, y: Self.tapPoint.y)
+            ack = try await apiCall("test-tap") { () async throws(AppApiError) in
+                try await server.testTap(x: Self.tapPoint.x, y: Self.tapPoint.y)
+            }
         } catch {
             try failTap(error.message)
         }
+        log.notice("test tap ack: ok=\(ack.ok, privacy: .public) err=\(ack.err ?? "nil", privacy: .public) \(ack.durMs) ms")
         guard ack.ok else {
             try failTap(ack.err == "ble_disconnected"
                 ? "The Clicker isn't connected to this iPhone. Check Bluetooth, then try the tap again."
@@ -453,13 +582,13 @@ public struct SystemAttachClock: AttachClock {
         guard await prompts.tapLanded(within: timing.tapLanded) else {
             try failTap("The tap didn't reach the screen. Check that AssistiveTouch is on, then try again.")
         }
-        report(.testTap, .done, "Tapped")
+        say(.testTap, .done, "Tapped")
         phase = .done
     }
 
     private func failTap(_ message: String) throws -> Never {
-        report(.testTap, .failed, message)
-        throw Stop(phase: .failed(AttachFailure(message: message, atTestTap: true)))
+        say(.testTap, .failed, message)
+        throw Stop(phase: .failed(AttachFailure(message: message, atTestTap: true)), reported: true)
     }
 
     // MARK: Helpers
@@ -469,21 +598,63 @@ public struct SystemAttachClock: AttachClock {
         s.bridge.online && s.bridge.mode == ClickerCard.mouseMode && (s.me?.active ?? false)
     }
 
+    /// One setup-progress report: logged, remembered as the step being worked on, handed to the server's queue.
+    private func say(_ step: SetupStep, _ state: SetupStepState, _ detail: String? = nil) {
+        current = step
+        let r = SetupReport(step, state, detail: detail)
+        if state == .failed {
+            log.error("report \(r.logLine, privacy: .public)")
+        } else {
+            log.notice("report \(r.logLine, privacy: .public)")
+        }
+        report(step, state, detail)
+    }
+
     private func fail(_ step: SetupStep, _ message: String) throws -> Never {
-        report(step, .failed, message)
-        throw Stop(phase: .failed(AttachFailure(message: message)))
+        say(step, .failed, message)
+        throw Stop(phase: .failed(AttachFailure(message: message)), reported: true)
+    }
+
+    /// A server call, logged with its result or error code.
+    private func apiCall<T>(_ name: String, quiet: Bool = false, _ op: () async throws(AppApiError) -> T) async throws(AppApiError) -> T {
+        let api = Log.api
+        do {
+            let v = try await op()
+            // Only shapes known to hold no secrets are spelled out (a new Clicker's response carries its bridge token).
+            let line: String = switch v {
+            case let s as RigStatus: s.logLine
+            case let a as DeviceAck: "ack ok=\(a.ok) err=\(a.err ?? "-") \(a.durMs) ms"
+            default: "\(T.self)"
+            }
+            if quiet { api.debug("\(name, privacy: .public) ok: \(line, privacy: .public)") }
+            else { api.notice("\(name, privacy: .public) ok: \(line, privacy: .public)") }
+            return v
+        } catch {
+            api.error("\(name, privacy: .public) failed: code=\(error.code, privacy: .public) status=\(error.status ?? 0) detail=\(error.detail ?? "", privacy: .public)")
+            throw error
+        }
     }
 
     private func fetchStatus() async throws -> RigStatus {
-        do { return try await server.status() } catch { throw Stop(phase: .failed(AttachFailure(message: error.message))) }
+        do { return try await apiCall("status") { () async throws(AppApiError) in try await server.status() } } catch {
+            throw Stop(phase: .failed(AttachFailure(message: error.message)))
+        }
     }
 
     private func serveThisPhone() async throws -> RigStatus {
-        do { return try await server.useClicker() } catch { throw Stop(phase: .failed(AttachFailure(message: error.message))) }
+        do { return try await apiCall("use-clicker") { () async throws(AppApiError) in try await server.useClicker() } } catch {
+            throw Stop(phase: .failed(AttachFailure(message: error.message)))
+        }
     }
 
     private func createClicker() async throws -> AppNewClickerResponse {
-        do { return try await server.newClicker() } catch { throw Stop(phase: .failed(AttachFailure(message: error.message))) }
+        do {
+            let r = try await apiCall("clickers", quiet: true) { () async throws(AppApiError) in try await server.newClicker() }
+            Log.api.notice("clickers ok: new Clicker \(r.clickerId, privacy: .public) (bridge token not logged)")
+            return r
+        } catch {
+            throw Stop(phase: .failed(AttachFailure(message: error.message)))
+        }
     }
 
     /// Polls `/app/status` until `until` holds (returns that status) or `timeout` passes (returns the last one).
@@ -492,37 +663,69 @@ public struct SystemAttachClock: AttachClock {
         let deadline = clock.now + timeout
         var last = try await fetchStatus()
         while !until(last) {
-            guard clock.now < deadline else { return last }
+            guard clock.now < deadline else {
+                log.notice("waited \(String(describing: timeout), privacy: .public) on the server; last: \(last.logLine, privacy: .public)")
+                return last
+            }
             try await clock.sleep(for: timing.poll)
-            if let s = try? await server.status() { last = s }
+            if let s = try? await apiCall("status", quiet: true, { () async throws(AppApiError) in try await server.status() }) { last = s }
         }
         return last
     }
 
     private func connect() async throws -> ClickerSetupLink {
-        do { return try await picker.connectPicked() } catch {
-            report(.clickerConnected, .failed, "Bluetooth pairing didn't finish. Try again.")
-            throw Stop(phase: .failed(AttachFailure(message: "Bluetooth pairing didn't finish. Keep the Clicker close and try again.")))
+        log.notice("connecting to the picked Clicker over Bluetooth")
+        do {
+            let link = try await picker.connectPicked()
+            log.notice("connected: setup service ready")
+            return link
+        } catch {
+            log.error("connect failed: \(String(describing: error), privacy: .public)")
+            let text: String = switch error {
+            case .timeout: "Bluetooth connection timed out. Keep the Clicker close to this iPhone and try again."
+            case .disconnected: "The Clicker disconnected while pairing. Keep it close to this iPhone and try again."
+            case .rejected: "Bluetooth pairing didn't finish. Keep the Clicker close and try again."
+            case .failed(let m): m
+            }
+            try fail(.clickerConnected, text)
         }
     }
 
     private func claim(_ link: ClickerSetupLink, phoneId: String?) async throws {
-        guard let phoneId else { return }
-        do { try await link.send(.claim(phoneId: phoneId)) } catch .rejected {
+        guard let phoneId else {
+            log.notice("claim skipped: this phone's id is unknown")
+            return
+        }
+        do {
+            try await link.send(.claim(phoneId: phoneId))
+            log.notice("claim \(phoneId, privacy: .public): ok")
+        } catch .rejected {
             // Older firmware: no claim; the server's select_phone does without it.
+            log.notice("claim \(phoneId, privacy: .public): rejected (firmware before 0.3.0), carrying on")
         } catch {
+            log.error("claim \(phoneId, privacy: .public): \(String(describing: error), privacy: .public)")
             try fail(.clickerConnected, Self.linkText(error))
         }
     }
 
     private func read(_ link: ClickerSetupLink) async throws -> SetupStatus {
-        do { return try await link.readStatus() } catch { try fail(.clickerConnected, Self.linkText(error)) }
+        do {
+            let s = try await link.readStatus()
+            log.notice("status read: \(s.logLine, privacy: .public)")
+            return s
+        } catch {
+            log.error("status read: \(String(describing: error), privacy: .public)")
+            try fail(.clickerConnected, Self.linkText(error))
+        }
     }
 
     private func send(_ link: ClickerSetupLink, _ cmd: SetupCommand) async throws {
         var step = SetupStep.clickerWifi
         if case .setServer = cmd { step = .clickerOnline }
-        do { try await link.send(cmd) } catch { try fail(step, Self.linkText(error)) }
+        do { try await link.send(cmd) } catch {
+            log.error("send \(cmd.op, privacy: .public): \(String(describing: error), privacy: .public)")
+            try fail(step, Self.linkText(error))
+        }
     }
 
     static func linkText(_ e: SetupLinkError) -> String {
@@ -531,6 +734,40 @@ public struct SystemAttachClock: AttachClock {
         case .timeout: "The Clicker didn't answer. Keep it close to this iPhone and try again."
         case .rejected: "The Clicker refused that. Update it, then try again."
         case .failed(let m): m
+        }
+    }
+}
+
+// MARK: - Log lines (no secrets)
+
+extension SetupStatus {
+    /// Everything the Clicker said about itself, for the log.
+    public var logLine: String {
+        "fw=\(fw) mode=\(mode) wifi=\(wifi) ssid=\(ssid ?? "-") server=\(server) rigId=\(rigId ?? "-") phoneId=\(phoneId ?? "-") "
+            + "bleConnected=\(bleConnected) err=\(err ?? "-")"
+    }
+}
+
+extension RigStatus {
+    /// What the flow reads from `/app/status`, for the log.
+    public var logLine: String {
+        let c = clicker.map { "\($0.id) fw=\($0.fw ?? "-") iosAttach=\($0.features.iosAttach)" } ?? "none"
+        let m = me.map { "active=\($0.active) attach=\($0.attach ?? "-") connected=\($0.clickerConnected ?? false)" } ?? "-"
+        return "you=\(you ?? "-") clicker=\(c) bridge(online=\(bridge.online) mode=\(bridge.mode ?? "-") ble=\(bridge.bleConnected)) "
+            + "me(\(m)) servedElsewhere=\(servedElsewhere?.id ?? "-")"
+    }
+}
+
+extension SetupCommand {
+    /// The command's op only (never its values: passwords and tokens stay out of the log).
+    public var op: String {
+        switch self {
+        case .scanWifi: "scan_wifi"
+        case .setWifi: "set_wifi"
+        case .setServer: "set_server"
+        case .reboot: "reboot"
+        case .forget: "forget"
+        case .claim: "claim"
         }
     }
 }

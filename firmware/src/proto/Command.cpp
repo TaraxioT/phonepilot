@@ -175,6 +175,12 @@ bool parseCmd(JsonObjectConst c, Command& out) {
   if (!strcmp(op, "ui")) {
     out.op = Op::Ui;
     if (!printable(c["phone"], 24, out.uiPhone)) return false;
+    if (!c["phoneId"].isNull()) {  // optional; same rule as select_phone's phoneId (1–40 UTF-16 units)
+      const char* pid;
+      if (!str(c["phoneId"], pid) || !bonds::validPhoneId(pid)) return false;
+      out.uiPhoneId = pid;
+      out.uiHasPhoneId = true;
+    }
     const char* r;
     if (!str(c["run"], r)) return false;
     if (!strcmp(r, "idle")) out.uiRun = UiRun::Idle;

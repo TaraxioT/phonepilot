@@ -1,12 +1,14 @@
 // Clicker firmware: BLE HID (hands) + executor, driven over WSS by the Worker's DeviceHub. The Bluetooth setup
 // service (src/setup) lets the PhoneBridge app set Wi-Fi and the server; the captive portal is the fallback.
 // fw 0.3.0: bond ↔ phone mapping (setup `claim`, `select_phone`), the OLED + LED (src/ui, own task) and the B button.
+// fw 0.3.2: B single click = pairing mode (F-49, F-50); the screen names a phone only while it is the live peer (F-48).
 // Bench: CmdEnvelope JSON lines on the serial console are executed too (acks printed back); `info` prints state;
 // `srv <origin> <rig> <token>` stores the server without the portal; `reboot`.
 #include <Arduino.h>
 #include <WiFi.h>
 #include <algorithm>
 #include <optional>
+#include "bond/Links.h"
 #include "bond/PhoneBonds.h"
 #include "exec/Executor.h"
 #include "hid/BleHid.h"
@@ -18,6 +20,7 @@
 #include "store/NvsKv.h"
 #include "ui/Button.h"
 #include "ui/Display.h"
+#include "ui/Model.h"
 
 static NvsKv kv;
 static Settings settings(kv);
@@ -29,10 +32,8 @@ static int8_t otaPct = -1;
 
 // ── phones (fix 5 (a)(b)) ────────────────────────────────────────────────────────────────────────────────────────
 static bonds::PhoneBonds phoneBonds;
-static bool attachMode = false;            // B long press: advertising for a new phone
-static uint32_t attachUntil = 0;
-static bonds::Addr attachPeer;             // a new phone that came in during attach mode (keeps it open while up)
-static constexpr uint32_t kAttachMs = 120000;
+static bonds::PairingWindow pairing;       // B single click: any phone may pair now (F-50)
+static_assert(bonds::PairingWindow::kMs == ui::Model::kPairMs, "the screen's countdown bar spans the pairing window");
 static ui::ButtonLogic button;
 static uint32_t lastHoldShown = 0;
 
@@ -48,25 +49,34 @@ static std::string peerPhone() {
 static void saveBonds() {
   if (!kv.put("bonds", phoneBonds.save())) log_w("bonds: NVS write failed");
 }
-static void applyPolicy() {
-  bonds::LinkPolicy p = phoneBonds.policy(modeChar(), attachMode);
-  // The new phone that came in during attach mode stays while it claims itself and the hub decides.
-  if (attachMode && !attachPeer.mac.empty()) p.deny.erase(std::remove(p.deny.begin(), p.deny.end(), attachPeer), p.deny.end());
-  hid.setPolicy(p);
+static void applyPolicy() { hid.setPolicy(phoneBonds.policy(modeChar(), pairing.on())); }
+
+/** Pairing mode on (B single click): open advertising, the gate keeps every new link as setup-only (F-50). */
+static void startPairing(uint32_t now) {
+  pairing.start(now);
+  log_i("pairing mode on for %u s (%s)", (unsigned)(bonds::PairingWindow::kMs / 1000), hid.name().c_str());
+  applyPolicy();
+  toServer(eventJson("button", "pair_on"));
+}
+/** Pairing mode has ended (the window is already off): restore the policy and report it. */
+static void pairingOff(const char* why) {
+  log_i("pairing mode off (%s)", why);
+  applyPolicy();
+  toServer(eventJson("button", "pair_off"));
+}
+/** Pairing mode off early: a second click, or a phone claimed. (The 120 s timeout comes from pairing.expired().) */
+static void endPairing(const char* why) {
+  if (!pairing.on()) return;
+  pairing.end();
+  pairingOff(why);
 }
 
 static void recordClaim(const std::string& phone, const bonds::Addr& peer) {
   if (phoneBonds.claim(phone, modeChar(), peer)) saveBonds();
   log_i("bonds: %s/%u is %s", peer.mac.c_str(), peer.type, phone.c_str());
   toServer(eventJson("phone_claimed", phone.c_str()));
-  applyPolicy();
-}
-
-static void endAttachMode() {
-  if (!attachMode) return;
-  attachMode = false;
-  attachPeer = bonds::Addr{};
-  applyPolicy();
+  if (pairing.on()) endPairing("phone claimed");  // reapplies the policy
+  else applyPolicy();
 }
 
 static std::string hello() {
@@ -100,9 +110,7 @@ static ExecHooks hooks() {
   h.selectPhone = [](const Command& c) {
     if (c.hasKeep && phoneBonds.keepOnly(c.keep)) log_i("bonds: forgot phones the server no longer has");
     phoneBonds.select(c.phoneNull ? std::nullopt : std::optional<std::string>(c.phoneId));
-    attachMode = false;
-    attachPeer = bonds::Addr{};
-    applyPolicy();
+    applyPolicy();  // pairing mode, if on, stays on: only a click, its timeout or a claim end it
     return kv.put("bonds", phoneBonds.save());  // false → ack internal: applied now, but lost on the next restart
   };
   h.ui = [](const Command& c) { display::hub(c); };
@@ -130,11 +138,11 @@ static void serialLine(String& line) {
     restartAt = millis() + 50;
   } else if (line == "info") {
     const bonds::Addr id = hid.peerId();
-    Serial.printf("name=%s mac=%s mode=%s ble=%d peer=%s id=%s phone=%s active=%s attach=%d rejected=%u wifi=%d ip=%s "
+    Serial.printf("name=%s mac=%s mode=%s ble=%d peer=%s id=%s phone=%s active=%s pairing=%d rejected=%u wifi=%d ip=%s "
                   "ws=%d reconnects=%u portal=%d srv=%s rig=%s hw=%s heap=%u minheap=%u psram=%u up=%lu\n",
                   hid.name().c_str(), hid.mac().c_str(), modeName(hid.mode()), hid.connected(), hid.peer().c_str(),
                   id.mac.c_str(), peerPhone().c_str(), phoneBonds.active() ? phoneBonds.active()->c_str() : "-",
-                  attachMode, (unsigned)hid.rejected(), WiFi.status() == WL_CONNECTED, WiFi.localIP().toString().c_str(),
+                  pairing.on(), (unsigned)hid.rejected(), WiFi.status() == WL_CONNECTED, WiFi.localIP().toString().c_str(),
                   ws.connected(), (unsigned)ws.reconnects(), provisioning::portalActive(), settings.srv().c_str(),
                   settings.rig().c_str(), hw::reportJson(display::report()).c_str(), (unsigned)ESP.getFreeHeap(),
                   (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getPsramSize(), millis() / 1000);
@@ -176,8 +184,15 @@ static ui::Local localState() {
     default: l.server = ui::Server::Connecting; break;
   }
   l.ble = hid.connected();
+  l.peerPhone = peerPhone();  // the HID peer only; a setup-only link is never the peer (F-47)
   l.phoneSelected = phoneBonds.active().has_value();
-  l.attachMode = attachMode;
+  l.pairing = pairing.on();
+  l.pairUntil = pairing.until();
+  {  // the Clicker's own live Bluetooth name without the "Clicker-" prefix, e.g. "3B9D-T"
+    const std::string& n = hid.name();
+    const size_t dash = n.find('-');
+    l.selfName = dash == std::string::npos ? n : n.substr(dash + 1);
+  }
   l.otaPct = otaPct;
   return l;
 }
@@ -186,14 +201,12 @@ static void onBleChange(bool up) {
   exec.onBleChange(up);
   if (up) {
     const bonds::Addr id = hid.peerId();
-    const bonds::LinkPolicy pol = phoneBonds.policy(modeChar(), attachMode);
+    const bonds::LinkPolicy pol = phoneBonds.policy(modeChar(), pairing.on());
     const std::string owner = phoneBonds.phoneFor(modeChar(), id);
     if (owner.empty() && pol.kind == bonds::Filter::NewFor && !pol.target.empty()) {
       // select_phone named a phone with no bond here: this new bond is that phone (also without a setup claim,
       // e.g. an iPhone pairing in Settings).
       recordClaim(pol.target, id);
-    } else if (owner.empty() && attachMode) {
-      attachPeer = id;  // keep attach mode open while the new phone finishes (claim) and the hub decides
     } else if (!owner.empty() && phoneBonds.touch(modeChar(), id)) {
       saveBonds();
     }
@@ -209,18 +222,13 @@ static void pollButton(uint32_t now) {
     lastHoldShown = held;
   }
   switch (e) {
-    case ui::ButtonEvent::Short:
+    case ui::ButtonEvent::Single:  // toggles pairing mode (F-49)
       display::button(e);
-      toServer(eventJson("button", "short"));
+      if (pairing.on()) endPairing("button"); else startPairing(now);
       break;
-    case ui::ButtonEvent::Long:
-      log_i("B held 3 s: attach mode for %u s", (unsigned)(kAttachMs / 1000));
-      attachMode = true;
-      attachUntil = now + kAttachMs;
-      attachPeer = bonds::Addr{};
-      applyPolicy();
+    case ui::ButtonEvent::Double:  // the status card
       display::button(e);
-      toServer(eventJson("button", "long"));
+      toServer(eventJson("button", "status"));
       break;
     case ui::ButtonEvent::Forget:
       log_w("B held %u s: erasing Wi-Fi and server settings", (unsigned)(ui::ButtonLogic::kForgetMs / 1000));
@@ -273,10 +281,7 @@ void loop() {
   ws.loop(now);
   blesetup::loop(millis());
   pollButton(now);
-  if (attachMode) {
-    const bool newPhoneUp = !attachPeer.mac.empty() && hid.connected() && hid.peerId() == attachPeer;
-    if (!newPhoneUp && (int32_t)(now - attachUntil) >= 0) endAttachMode();
-  }
+  if (pairing.expired(now)) pairingOff("timeout");
   static uint32_t lastUi = 0;
   if ((int32_t)(now - lastUi) >= 100) {
     lastUi = now;

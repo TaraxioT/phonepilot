@@ -5,11 +5,12 @@ namespace bonds {
 
 Verdict gate(const LinkPolicy& p, const Addr& id, bool hidSlotFree) {
   if (admit(p, id)) return hidSlotFree ? Verdict::Hid : Verdict::Setup;
+  if (p.pairing) return Verdict::Setup;  // pairing mode never drops: owned elsewhere or unknown, it may claim
   const bool known = std::find(p.owned.begin(), p.owned.end(), id) != p.owned.end();
   return known ? Verdict::Drop : Verdict::Setup;
 }
 
-bool wantsFilter(const LinkPolicy& p) { return p.kind == Filter::Only && !p.allow.empty(); }
+bool wantsFilter(const LinkPolicy& p) { return p.kind == Filter::Only && !p.allow.empty() && !p.pairing; }
 
 AdvPlan planAdvertising(size_t links, const FilterCycle& cycle, uint32_t now) {
   AdvPlan a;

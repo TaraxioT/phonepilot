@@ -78,7 +78,7 @@ export const BridgeHello = z.object({ t: z.literal("hello"), role: z.literal("br
   peerPhone: z.string().max(40).nullable().optional() });
 /**
  * phone_claimed (fw ≥ 0.3.0): a bond was recorded for a phone; detail = phoneId.
- * button (fw ≥ 0.3.0): the B button; detail = "short" | "long".
+ * button (fw ≥ 0.3.0): the B button; detail = "pair_on" | "pair_off" | "status" (fw ≥ 0.3.2; 0.3.0–0.3.1 sent "short" | "long").
  */
 export const BridgeEvent = z.object({ t: z.literal("evt"), kind: z.enum(["ble_connected", "ble_disconnected", "mode_changed", "ota_progress", "error",
   "phone_claimed", "button"]), detail: z.string().optional() });

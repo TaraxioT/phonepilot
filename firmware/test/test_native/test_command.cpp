@@ -144,8 +144,12 @@ static void test_new_ops_fixture_fields() {
   TEST_ASSERT_TRUE(c.uiHasTask);
   TEST_ASSERT_EQUAL_STRING("Send the photo to Mum", c.uiTask.c_str());
   TEST_ASSERT_EQUAL(4, c.uiStep);
+  TEST_ASSERT_TRUE(c.uiHasPhoneId);  // fw 0.3.2 (F-48): the phone the name belongs to
+  TEST_ASSERT_EQUAL_STRING("ph_01JCF8Z5Q7H3K9M2N4P6R8T0VW", c.uiPhoneId.c_str());
+  c = Command{};
   TEST_ASSERT_EQUAL((int)ParseResult::Ok, (int)parse(readFixture("CmdEnvelope.ui_idle.json"), c, id));
   TEST_ASSERT_TRUE(c.uiRun == UiRun::Idle);
+  TEST_ASSERT_FALSE(c.uiHasPhoneId);  // optional: older hubs send no phoneId
   TEST_ASSERT_FALSE(c.uiHasTask);
   TEST_ASSERT_EQUAL(-1, c.uiStep);
   TEST_ASSERT_EQUAL((int)ParseResult::Ok, (int)parse(readFixture("CmdEnvelope.set_hw.json"), c, id));
@@ -162,11 +166,15 @@ static void test_new_ops_limits() {
     R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"set_hw","screen":false,"led":"none"}})",
     R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"set_hw","i2cAddr":61,"sda":0,"scl":48}})",
     R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"select_phone","phoneId":"x"}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ui","phone":"a","phoneId":"1234567890123456789012345678901234567890","run":"idle"}})",
   };
   for (auto* s : ok) { Command c; std::string id; TEST_ASSERT_EQUAL_MESSAGE((int)ParseResult::Ok, (int)parse(s, c, id), s); }
   const char* bad[] = {
     R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ui","phone":"1234567890123456789012345","run":"idle"}})",
     R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ui","run":"idle"}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ui","phone":"a","phoneId":"","run":"idle"}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ui","phone":"a","phoneId":"12345678901234567890123456789012345678901","run":"idle"}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ui","phone":"a","phoneId":7,"run":"idle"}})",
     R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ui","phone":"a","run":"idle","task":"tab	here"}})",
     R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ui","phone":"a","run":"idle","task":"12345678901234567890123456789012345678901234567890123456789012345"}})",
     R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ui","phone":"a","run":"idle","step":1000}})",
@@ -214,6 +222,10 @@ static void test_hello_v030_matches_fixtures() {
   TEST_ASSERT_TRUE_MESSAGE(sameJson(readFixture("BridgeHello.v030_no_screen.json"), helloJson(n)), helloJson(n).c_str());
   TEST_ASSERT_TRUE(sameJson(readFixture("BridgeEvent.phone_claimed.json"), eventJson("phone_claimed", "ph_01")));
   TEST_ASSERT_TRUE(sameJson(readFixture("BridgeEvent.button.json"), eventJson("button", "long")));
+  // fw 0.3.2 button details (detail is a free string in the contract): pair_on / pair_off / status.
+  for (const char* d : {"pair_on", "pair_off", "status"})
+    TEST_ASSERT_TRUE_MESSAGE(sameJson(std::string(R"({"t":"evt","kind":"button","detail":")") + d + "\"}",
+                                      eventJson("button", d)), d);
 }
 
 void run_command_tests() {

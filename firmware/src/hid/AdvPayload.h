@@ -14,7 +14,7 @@ namespace advert {
 enum class State : uint8_t {
   Open,      // no filter (no selection, or the white list is in its open window)
   Filtered,  // connect-white-list-only (select_phone)
-  Attach,    // B-button attach mode / select_phone for a phone with no bond here (NewFor policy)
+  Attach,    // B-button pairing mode / select_phone for a phone with no bond here (NewFor policy)
 };
 
 constexpr size_t kMaxAdvBytes = 31;

@@ -49,7 +49,7 @@ final class AppModel {
     @ObservationIgnored private var statusLoop: Task<Void, Never>?
     @ObservationIgnored private var activityLoop: Task<Void, Never>?
     @ObservationIgnored private var reportLoop: Task<Void, Never>?
-    @ObservationIgnored private var reporter: SetupProgressReporter?
+    @ObservationIgnored private var reports: SetupReportQueue?
     @ObservationIgnored private var sharingWasLive = false
     static let setupSeenKey = "setup.seen"
 
@@ -118,7 +118,7 @@ final class AppModel {
             status = nil; activity = nil; statusError = nil
             if newPhone { setSetupSeen(false) }
             makeReporter()
-            Task { await reporter?.report(.linked, .done) }
+            reports?.post(.linked, .done)
             Haptics.success()
             restartLoops()
         } catch {
@@ -196,6 +196,7 @@ final class AppModel {
             }
         } catch {
             guard p == pairing else { return }
+            Log.api.error("status (poll) failed: code=\(error.code, privacy: .public) status=\(error.status ?? 0) detail=\(error.detail ?? "", privacy: .public)")
             if error.isRemoved { markRemoved() } else { statusError = error.message }
         }
     }
@@ -234,14 +235,29 @@ final class AppModel {
 
     // MARK: Setup reports (pushed live to the computer's Add phone sheet)
 
+    /// Hands one report to the server's queue; reports keep the order they were made in.
     func report(_ step: SetupStep, _ state: SetupStepState, _ detail: String?) {
-        Task { await reporter?.report(step, state, detail: detail) }
+        guard let reports else {
+            if step.isClickerStep { Log.setup.error("not linked: \(SetupReport(step, state, detail: detail).logLine, privacy: .public) not sent") }
+            return
+        }
+        reports.post(step, state, detail: detail)
+    }
+
+    /// Waits until every report made so far was sent (or given up on).
+    func flushReports() async {
+        await reports?.flush()
     }
 
     private func makeReporter() {
-        guard let p = pairing else { reporter = nil; return }
+        guard let p = pairing else {
+            reports = nil
+            Log.setup.notice("no link: setup reports off")
+            return
+        }
         let api = AppApiClient(pairing: p)
-        reporter = SetupProgressReporter { r throws(AppApiError) in try await api.setupProgress(r) }
+        reports = SetupReportQueue(SetupProgressReporter { r throws(AppApiError) in try await api.setupProgress(r) })
+        Log.setup.notice("setup reports to \(p.origin.absoluteString, privacy: .public) as phone \(p.phoneId ?? "unknown yet", privacy: .public)")
         sharingWasLive = false
     }
 
