@@ -1,5 +1,5 @@
 // Lane C. /internal/* (INTERNAL_TOKEN) except /internal/recipes.
-import {
+import { SetActivePhoneRequest,
   ClipboardRequest, CommandInput, CreateApprovalRequest, type FrameOptions, HubError, type InternalFrameResponse, LaunchAppRequest,
   type LaunchAppResponse, RunEvent, type SaveScreenshotResponse, TreeOptions,
 } from "@esp-auto/contracts";
@@ -73,6 +73,10 @@ export const handleInternal: Handler = async (req, env) => {
     const { text } = await body(req, ClipboardRequest);
     await (await rigHub(env, p.rigId!)).setClipboard(text);
     return noContent();
+  }
+  if ((p = match("/internal/rigs/:rigId/active-phone", pathname)) && m === "POST") {
+    const { phoneId } = await body(req, SetActivePhoneRequest);
+    return json(await (await rigHub(env, p.rigId!)).setActivePhone(phoneId));
   }
   if ((p = match("/internal/rigs/:rigId/status", pathname)) && m === "GET") {
     return json(await (await rigHub(env, p.rigId!)).status());

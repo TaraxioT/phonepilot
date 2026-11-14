@@ -346,3 +346,38 @@ describe("POST /api/rigs/:rigId/phones", () => {
     expect((await exports.default.fetch(`${BASE}/api/rigs/${rig.rigId}/phones`, { method: "POST" })).status).toBe(401);
   });
 });
+
+describe("taking the board from a phone or the Mac", () => {
+  const appPost = (path: string, rigId: string, token: string) =>
+    exports.default.fetch(`${BASE}${path}`, { method: "POST", headers: { "X-Rig-Id": rigId, Authorization: `Bearer ${token}` } });
+
+  it("POST /app/use-board makes the calling phone active and switches the board to its mode", async () => {
+    const { rig, second, hub } = await rigWithTwoPhones();
+    const bridge = await openBridge(rig.rigId, rig.bridgeToken, { mode: "abs_mouse" });
+    autoAck(bridge);
+    const res = await appPost("/app/use-board", rig.rigId, second.phoneToken);
+    expect(res.status).toBe(200);
+    expect(RigStatus.parse(await res.json()).phones!.find((p) => p.active)!.id).toBe(second.phoneId);
+    expect(CmdEnvelope.parse(await bridge.next(isSetMode)).cmd).toEqual({ op: "set_mode", mode: "touch" });
+    expect((await hub.status()).phone.platform).toBe("android");
+  });
+
+  it("POST /app/use-board → 409 busy during a run; 401 with a wrong token", async () => {
+    const { rig, second, hub } = await rigWithTwoPhones();
+    expect(await hub.claimRun("run_use_board")).toBe(true);
+    const res = await appPost("/app/use-board", rig.rigId, second.phoneToken);
+    expect(res.status).toBe(409);
+    expect(ApiError.parse(await res.json()).error).toBe("busy");
+    await hub.releaseRun("run_use_board");
+    expect((await appPost("/app/use-board", rig.rigId, "wrong")).status).toBe(401);
+  });
+
+  it("POST /internal/rigs/:rigId/active-phone switches with the internal token", async () => {
+    const { rig, second } = await rigWithTwoPhones();
+    const res = await exports.default.fetch(`${BASE}/internal/rigs/${rig.rigId}/active-phone`, {
+      method: "POST", body: JSON.stringify({ phoneId: second.phoneId }),
+      headers: { Authorization: `Bearer ${env.INTERNAL_TOKEN}`, "Content-Type": "application/json" } });
+    expect(res.status).toBe(200);
+    expect(RigStatus.parse(await res.json()).phones!.find((p) => p.active)!.id).toBe(second.phoneId);
+  });
+});

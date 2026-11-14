@@ -66,6 +66,12 @@ export const APP_ROUTES = {
   status: "GET /app/status",
   /** One tap through the board, for the setup wizard's "watch this" step. Responds with the DeviceAck. */
   testTap: "POST /app/test-tap",
+  /**
+   * Makes the calling phone the active phone of this rig's board (one board, several phones): the board restarts in
+   * this phone's mode (touch for Android, mouse for iPhone) and shows up in its Bluetooth settings under that mode's
+   * name. Responds with RigStatus; 409 busy during a run. A no-op when this phone is already active.
+   */
+  useBoard: "POST /app/use-board",
 } as const;
 
 export const AppBridgeTokenResponse = z.object({ bridgeToken: z.string().min(1).max(128) });
