@@ -1,0 +1,76 @@
+{
+  "rigId": "rig_01",
+  "paused": false,
+  "activeRunId": null,
+  "bridge": {
+    "online": true,
+    "fw": "0.3.0",
+    "mode": "touch",
+    "bleConnected": true,
+    "lastSeen": 1762880000000
+  },
+  "phone": {
+    "online": true,
+    "platform": "android",
+    "screen": {
+      "w": 1260,
+      "h": 2800
+    },
+    "appVer": "0.3.0",
+    "lastSeen": 1762880000000
+  },
+  "phones": [
+    {
+      "id": "ph_01",
+      "name": "iQOO",
+      "platform": "android",
+      "online": true,
+      "active": true,
+      "lastSeen": 1762880000000,
+      "setup": {
+        "linked": {
+          "state": "done",
+          "at": 1762879000000
+        },
+        "ready": {
+          "state": "done",
+          "at": 1762880000000
+        }
+      },
+      "attach": "attached",
+      "clickerConnected": true
+    },
+    {
+      "id": "ph_02",
+      "name": "iPhone",
+      "platform": "ios",
+      "online": false,
+      "active": false,
+      "lastSeen": null,
+      "setup": {},
+      "attach": "pending",
+      "clickerConnected": false
+    }
+  ],
+  "clicker": {
+    "id": "rig_01",
+    "name": "Clicker F429",
+    "fw": "0.3.0",
+    "features": {
+      "selectPhone": true,
+      "ui": true,
+      "iosAttach": true
+    },
+    "hw": {
+      "screen": {
+        "sda": 8,
+        "scl": 9,
+        "addr": 60,
+        "w": 72,
+        "h": 40
+      },
+      "led": "none"
+    }
+  },
+  "you": "ph_01"
+}

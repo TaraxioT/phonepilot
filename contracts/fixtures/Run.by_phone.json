@@ -1,0 +1,14 @@
+{
+  "id": "run_03",
+  "rigId": "rig_01",
+  "kind": "agent",
+  "status": "succeeded",
+  "prompt": "Open Settings",
+  "recipeId": null,
+  "recipeVersion": null,
+  "summary": "Android 16",
+  "startedAt": 1762880000000,
+  "endedAt": 1762880060000,
+  "phoneId": "ph_01",
+  "phoneName": "iQOO"
+}

@@ -1,0 +1,9 @@
+{
+  "runId": "run_03",
+  "rigId": "rig_01",
+  "phoneId": "ph_01",
+  "phoneName": "iQOO",
+  "kind": "agent",
+  "prompt": "Open Settings",
+  "platform": "android"
+}

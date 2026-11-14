@@ -1,0 +1,11 @@
+{
+  "t": "cmd",
+  "id": "01JCF8Z5Q7H3K9M2N4P6R8T0VZ",
+  "cmd": {
+    "op": "ui",
+    "phone": "iQOO",
+    "run": "working",
+    "task": "Send the photo to Mum",
+    "step": 4
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "id": "ph_02",
+  "name": "iPhone",
+  "platform": "ios",
+  "createdAt": 1762871000000,
+  "online": false,
+  "lastSeen": null,
+  "hubId": "rig_01",
+  "setup": {},
+  "onboarding": true,
+  "clicker": {
+    "state": "elsewhere",
+    "id": "rig_01",
+    "name": "Clicker F429",
+    "online": true,
+    "connected": false,
+    "onPhone": {
+      "id": "ph_01",
+      "name": "iQOO"
+    },
+    "fw": "0.2.0",
+    "features": {
+      "selectPhone": false,
+      "ui": false,
+      "iosAttach": false
+    },
+    "updateTo": "0.3.0"
+  },
+  "activeRunId": null,
+  "paused": false,
+  "lastActivity": null
+}

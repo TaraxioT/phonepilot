@@ -1,0 +1,15 @@
+{
+  "id": "rcp_01",
+  "name": "Morning SMS",
+  "platform": "android",
+  "activeVersion": 1,
+  "latestVersion": 1,
+  "phoneId": null,
+  "schedule": {
+    "cron": "0 8 * * *",
+    "rigId": "rig_01",
+    "params": {},
+    "phoneId": null,
+    "needsPhone": true
+  }
+}

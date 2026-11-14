@@ -1,0 +1,35 @@
+{
+  "rigId": "phone:ph_03",
+  "paused": false,
+  "activeRunId": null,
+  "bridge": {
+    "online": false,
+    "bleConnected": false,
+    "lastSeen": null
+  },
+  "phone": {
+    "online": true,
+    "platform": "ios",
+    "lastSeen": 1762880000000
+  },
+  "phones": [
+    {
+      "id": "ph_03",
+      "name": "iPhone",
+      "platform": "ios",
+      "online": true,
+      "active": true,
+      "lastSeen": 1762880000000,
+      "setup": {
+        "linked": {
+          "state": "done",
+          "at": 1762880000000
+        }
+      },
+      "attach": null,
+      "clickerConnected": false
+    }
+  ],
+  "clicker": null,
+  "you": "ph_03"
+}

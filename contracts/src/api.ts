@@ -1,7 +1,8 @@
 // HTTP shapes (public /api/*, internal /internal/*) and the run event stream.
 import { z } from "zod";
 import { Action, ActionError } from "./action.js";
-import { DeviceAck, DeviceCommand, PointerMode } from "./device.js";
+import { ClickerFeatures, ClickerHw, DeviceAck, DeviceCommand, PointerMode } from "./device.js";
+import { SetupProgress } from "./setup.js";
 import { type Frame, FrameOptions, Platform, type TreeOptions, type TreeSnapshot } from "./phone.js";
 
 export const RunKind = z.enum(["agent", "recipe", "repair"]);
@@ -17,19 +18,39 @@ export const RunEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("done"), outcome: z.enum(["succeeded", "failed", "cancelled"]), summary: z.string() }),
 ]);
 export const StoredRunEvent = z.object({ runId: z.string(), seq: z.number().int(), ts: z.number().int(), event: RunEvent });
+/** The Clicker's pointer mode for each phone kind: each mode is its own Bluetooth identity with its own bond. */
+export const MODE_FOR_PLATFORM: Record<z.infer<typeof Platform>, z.infer<typeof PointerMode>> = { android: "touch", ios: "abs_mouse" };
+
+/**
+ * Status of one hub: a Clicker with the phones attached to it, or (rigId "phone:<phoneId>", clicker null) one phone
+ * with no Clicker. `phone` describes the phone the Clicker serves now (the active phone).
+ */
 export const RigStatus = z.object({ rigId: z.string(), paused: z.boolean(), activeRunId: z.string().nullable(),
   bridge: z.object({ online: z.boolean(), fw: z.string().optional(), mode: PointerMode.optional(), bleConnected: z.boolean(), lastSeen: z.number().int().nullable() }),
   phone: z.object({ online: z.boolean(), platform: Platform.optional(), screen: z.object({ w: z.number(), h: z.number() }).optional(), appVer: z.string().optional(), lastSeen: z.number().int().nullable() }),
   /**
-   * One board, several phones (contract change 2026-11-14): every phone paired to this rig's board. Exactly one is
-   * active; `phone` above describes the active one, and tasks, frames and commands go to it. Optional: older hubs omit it.
+   * Every phone of this hub. Exactly one is active on a Clicker hub. Optional: older hubs omit it.
+   * phones-first additions (optional): setup = the phone's onboarding progress; attach = the Clicker link state
+   * ("pending" = server linked, Bluetooth not finished); clickerConnected = this phone is active and the Clicker is
+   * online, connected over Bluetooth, in this phone's mode (and, fw ≥ 0.3.0, serving this phone's bond).
    */
   phones: z.array(z.object({ id: z.string(), name: z.string(), platform: Platform, online: z.boolean(), active: z.boolean(),
-    lastSeen: z.number().int().nullable() })).optional(),
-  /** Only on /app/* responses: the calling phone's id, so a phone app can tell whether it holds the board. */
+    lastSeen: z.number().int().nullable(),
+    setup: SetupProgress.optional(), attach: z.enum(["pending", "attached"]).nullable().optional(),
+    clickerConnected: z.boolean().optional() })).optional(),
+  /** phones-first: the hub's Clicker; null on a phone-only hub. Optional: older hubs omit it. */
+  clicker: z.object({ id: z.string(), name: z.string(), fw: z.string().optional(), features: ClickerFeatures,
+    hw: ClickerHw.optional() }).nullable().optional(),
+  /** Only on /app/* responses: the calling phone's id, so a phone app can tell whether it holds the Clicker. */
   you: z.string().optional() });
 export const CommandInput = z.object({ cmd: DeviceCommand, runId: z.string().optional() });
-export const StartAgentRun = z.object({ runId: z.string(), rigId: z.string(), kind: z.enum(["agent", "repair"]), prompt: z.string().min(1),
+/**
+ * Runs start BY PHONE: phoneId is the phone the task is for; rigId is the hub (its Clicker) the server resolved when the
+ * run started, which the agent uses for /internal/rigs/:rigId/* (a Clicker can't move while a run holds it).
+ * phoneId/phoneName are optional only so a runner can still read a start from an older Worker.
+ */
+export const StartAgentRun = z.object({ runId: z.string(), rigId: z.string(), phoneId: z.string().optional(), phoneName: z.string().optional(),
+  kind: z.enum(["agent", "repair"]), prompt: z.string().min(1),
   platform: Platform, repair: z.object({ recipeId: z.string(), version: z.number().int(), failedIndex: z.number().int(), error: ActionError }).optional() });
 
 export type RunKind = z.infer<typeof RunKind>;
@@ -65,7 +86,20 @@ export interface HubClient {
 export interface WaitTextInput { text: string; absent?: boolean; timeoutMs?: number; quietMs?: number; maxSettleMs?: number; runId?: string }
 export interface WaitTextResult { hit: boolean; tree: TreeSnapshot }
 
-// Route table (paths are contract; handlers belong to lanes):
+// Route table (paths are contract; handlers belong to lanes).
+// phones-first (2026-11-14): the website uses /api/phones* and /api/clickers; /api/rigs* stay as legacy routes on top of
+// the new tables. Phone-scoped routes resolve the phone → its hub on every request.
+//  GET  /api/phones → PhoneListResponse · POST /api/phones {name?} → CreatePhoneResponse (pairing link; token shown once)
+//  GET  /api/phones/:phoneId → PhoneSummary · PATCH /api/phones/:phoneId {name} → PhoneSummary
+//  DELETE /api/phones/:phoneId → 204 (409 busy while a run uses it; its Clicker stays, "not attached" if it was the last)
+//  WS   /api/phones/:phoneId/ws (Access) → its hub's UI socket (UiMessage). Closed with HUB_CLOSE.moved when the phone
+//       changes hub: reconnect to the same URL.
+//  POST /api/phones/:phoneId/attach AttachClickerRequest → PhoneSummary (attach "pending" until Bluetooth connects)
+//  POST /api/phones/:phoneId/use-clicker → PhoneSummary ("Use it here") · POST /api/phones/:phoneId/detach → PhoneSummary
+//  POST /api/phones/:phoneId/{snapshot|stop|resume|command} → as the /api/rigs/:rigId/* routes, on the phone's hub
+//  GET  /api/clickers → ClickerListResponse
+//  POST /api/runs StartRunRequest {phoneId,prompt} → {runId} (409 needs_clicker) · GET /api/runs?phoneId=
+// Legacy table:
 //  WS   /ws/bridge?rig=ID   (Bearer bridgeToken)          → DeviceHub tag "bridge"
 //  WS   /ws/phone?rig=ID    (Bearer phoneToken)           → DeviceHub tag "phone"
 //  WS   /ws/runner          (Bearer INTERNAL_TOKEN)        → AgentRunner DO "default" (contracts/src/runner.ts)
@@ -95,8 +129,11 @@ export interface WaitTextResult { hit: boolean; tree: TreeSnapshot }
 //  GET  /internal/approvals/:id?waitMs=25000 → {status}
 //  POST /internal/runs/:runId/events RunEvent → 204
 //  POST /internal/recipes {runId, draft: RecipeDraft, recipeId?} → {recipeId, version}
-// Phone pairing URI: phonebridge://pair?u=<urlencoded worker origin>&r=<rigId>&t=<phoneToken>
-// Pairing link (preferred, one scan with the phone's camera): https://<worker origin>/pair#r=<rigId>&t=<phoneToken>
+// Phone pairing URI: phonebridge://pair?u=<urlencoded worker origin>&p=<phoneId>&t=<phoneToken>
+// Pairing link (preferred, one scan with the phone's camera): https://<worker origin>/pair#p=<phoneId>&t=<phoneToken>
+//   The older r=<rigId> form is still accepted everywhere (the server resolves by token; r and p are informational).
+//   Apps link a URL whose origin is our own server WITHOUT a confirm dialog, also via phonebridge://: only our server can
+//   mint a token that works, so a hostile page gains nothing.
 //   Android App Link / iOS Universal Link: opens PhoneBridge directly; the origin is the link's own origin, so a link
 //   from a verified origin needs no confirmation. The token sits in the fragment, so it never reaches the server; if
 //   the app isn't installed the /pair page (public, outside Access) explains how to get it.

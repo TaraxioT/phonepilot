@@ -1,0 +1,13 @@
+{
+  "t": "cmd",
+  "id": "01JCF8Z5Q7H3K9M2N4P6R8T0W1",
+  "cmd": {
+    "op": "set_hw",
+    "screen": true,
+    "sda": 8,
+    "scl": 9,
+    "i2cAddr": 60,
+    "led": "ws2812",
+    "ledPin": 16
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "id": "ph_03",
+  "name": "Pixel",
+  "platform": "android",
+  "createdAt": 1762872000000,
+  "online": true,
+  "lastSeen": 1762880000000,
+  "hubId": "phone:ph_03",
+  "setup": {
+    "linked": {
+      "state": "done",
+      "at": 1762872000000
+    }
+  },
+  "onboarding": true,
+  "clicker": {
+    "state": "none",
+    "online": false,
+    "connected": false
+  },
+  "activeRunId": null,
+  "paused": false,
+  "lastActivity": null
+}

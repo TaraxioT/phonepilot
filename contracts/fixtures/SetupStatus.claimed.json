@@ -1,0 +1,12 @@
+{
+  "fw": "0.3.0",
+  "mode": "touch",
+  "wifi": "connected",
+  "ssid": "Home",
+  "ip": "192.168.1.40",
+  "rssi": -52,
+  "server": "online",
+  "rigId": "rig_01",
+  "bleConnected": true,
+  "phoneId": "ph_01"
+}

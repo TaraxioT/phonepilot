@@ -11,7 +11,9 @@
 //   WS   /api/rigs/:rigId/ws        server → client: UiMessage (JSON text); "ping"/"pong" keepalive is plain text
 import { z } from "zod";
 import { RunKind, RunStatus, RigStatus, StoredRunEvent } from "./api.js";
+import { ClickerFeatures, ClickerHw, PointerMode } from "./device.js";
 import { FrameResponse, Platform } from "./phone.js";
+import { SetupProgress } from "./setup.js";
 import { Recipe, RecipeDraft } from "./recipe.js";
 
 const Ts = z.number().int(); // epoch ms
@@ -35,6 +37,39 @@ export const AddPhoneResponse = z.object({ rigId: z.string(), phoneId: z.string(
 /** POST /api/rigs/:rigId/active-phone. */
 export const SetActivePhoneRequest = z.object({ phoneId: z.string() });
 
+// Phones and Clickers (phones-first, 2026-11-14)
+/** POST /api/phones. */
+export const CreatePhoneRequest = z.object({ name: z.string().min(1).max(80).optional() });
+/** Token shown once. pairingLink = https://<origin>/pair#p=<phoneId>&t=<token> (the QR); phonePairingUri for iPhone. */
+export const CreatePhoneResponse = z.object({ phoneId: z.string(), phoneToken: z.string(),
+  phonePairingUri: z.string().startsWith("phonebridge://pair?"), pairingLink: z.string().url() });
+/** PATCH /api/phones/:phoneId. */
+export const RenamePhoneRequest = z.object({ name: z.string().min(1).max(80) });
+/**
+ * A phone and its Clicker as the website shows it. clicker.state: none = no Clicker · pending = attached on the
+ * server, Bluetooth not finished · here = the Clicker serves this phone · elsewhere = attached, but serving `onPhone`
+ * ("Clicker on <phone> · Use it here"). connected = here && the Clicker is online and connected to this phone over
+ * Bluetooth. updateTo = the firmware version to suggest ("Update the Clicker to …") when a feature needs it, else absent.
+ */
+export const PhoneSummary = z.object({ id: z.string(), name: z.string(), platform: Platform, createdAt: Ts,
+  online: z.boolean(), lastSeen: Ts.nullable(), hubId: z.string(), setup: SetupProgress,
+  /** True while the phone has never reported `ready` and has no Clicker attached. */
+  onboarding: z.boolean(),
+  clicker: z.object({ state: z.enum(["none", "pending", "here", "elsewhere"]), id: z.string().optional(), name: z.string().optional(),
+    online: z.boolean(), connected: z.boolean(), onPhone: z.object({ id: z.string(), name: z.string() }).nullable().optional(),
+    fw: z.string().optional(), features: ClickerFeatures.optional(), updateTo: z.string().optional() }),
+  activeRunId: z.string().nullable(), paused: z.boolean(),
+  /** The newest task on this phone, for the sidebar's last-activity line. */
+  lastActivity: z.object({ runId: z.string(), text: z.string(), status: RunStatus, at: Ts }).nullable() });
+/** GET /api/phones — oldest first (the order phones were added). */
+export const PhoneListResponse = z.object({ phones: z.array(PhoneSummary) });
+/** A Clicker of the account. activePhoneId = the phone it serves now; phoneIds = every phone attached to it. */
+export const ClickerSummary = z.object({ id: z.string(), name: z.string(), online: z.boolean(), lastSeen: Ts.nullable(),
+  fw: z.string().optional(), mode: PointerMode.optional(), bleConnected: z.boolean(), activePhoneId: z.string().nullable(),
+  phoneIds: z.array(z.string()), features: ClickerFeatures, hw: ClickerHw.optional() });
+/** GET /api/clickers. */
+export const ClickerListResponse = z.object({ clickers: z.array(ClickerSummary) });
+
 // Frames
 /** A Frame without its bytes; fetch the JPEG from GET /api/frames/:frameKey. */
 export const FrameMeta = FrameResponse.omit({ t: true, id: true, jpegB64: true }).extend({ frameKey: z.string() });
@@ -53,8 +88,12 @@ export const LaunchAppResponse = z.object({ pkg: z.string(), label: z.string() }
 // Runs
 export const Run = z.object({ id: z.string(), rigId: z.string(), kind: RunKind, status: RunStatus, prompt: z.string().nullable(),
   recipeId: z.string().nullable(), recipeVersion: z.number().int().nullable(), summary: z.string().nullable(),
-  startedAt: Ts, endedAt: Ts.nullable() });
-export const StartRunRequest = z.object({ rigId: z.string(), prompt: z.string().min(1).max(4000) });
+  startedAt: Ts, endedAt: Ts.nullable(),
+  /** phones-first: the phone the run was for, and its name when the run started (kept after the phone is deleted). */
+  phoneId: z.string().nullable().optional(), phoneName: z.string().nullable().optional() });
+/** POST /api/runs. phoneId is the new form; rigId (legacy) runs on that Clicker's active phone. One of them is required. */
+export const StartRunRequest = z.object({ phoneId: z.string().optional(), rigId: z.string().optional(), prompt: z.string().min(1).max(4000) })
+  .refine((r) => !!(r.phoneId || r.rigId), { message: "phoneId is required" });
 export const StartRunResponse = z.object({ runId: z.string() });
 /** GET /api/runs?rigId= — newest first. */
 export const RunListResponse = z.object({ runs: z.array(Run) });
@@ -77,9 +116,16 @@ export const ApprovalStatusResponse = z.object({ status: ApprovalState });
 
 // Recipes
 export const RecipeVersionStatus = z.enum(["draft", "active", "retired"]);
-export const RecipeSchedule = z.object({ cron: z.string(), rigId: z.string(), params: z.record(z.string(), z.string()).default({}) });
+/**
+ * rigId = the Clicker the schedule last ran through (legacy). phones-first: phoneId = the phone it runs on; a schedule
+ * whose phone is gone (null or deleted) is paused and needsPhone is true ("needs a phone").
+ */
+export const RecipeSchedule = z.object({ cron: z.string(), rigId: z.string(), params: z.record(z.string(), z.string()).default({}),
+  phoneId: z.string().nullable().optional(), needsPhone: z.boolean().default(false) });
 export const RecipeSummary = z.object({ id: z.string(), name: z.string(), platform: Platform, activeVersion: z.number().int().nullable(),
-  latestVersion: z.number().int().min(1), schedule: RecipeSchedule.nullable() });
+  latestVersion: z.number().int().min(1), schedule: RecipeSchedule.nullable(),
+  /** phones-first: the routine's default phone (nullable). */
+  phoneId: z.string().nullable().optional() });
 export const RecipeVersion = z.object({ recipeId: z.string(), version: z.number().int().min(1), status: RecipeVersionStatus,
   createdBy: z.enum(["user", "agent"]), createdAt: Ts, recipe: Recipe });
 /** GET /api/recipes */
@@ -90,13 +136,17 @@ export const RecipeDetail = z.object({ recipe: RecipeSummary, versions: z.array(
 export const SaveRecipeRequest = z.object({ runId: z.string(), draft: RecipeDraft, recipeId: z.string().optional() });
 export const SaveRecipeResponse = z.object({ recipeId: z.string(), version: z.number().int().min(1) });
 /** POST /api/recipes/:id/run */
-export const RunRecipeRequest = z.object({ rigId: z.string(), params: z.record(z.string(), z.string()).default({}) });
-/** PUT /api/recipes/:id/schedule — cron null removes the schedule. */
-export const ScheduleRequest = z.object({ cron: z.string().nullable(), rigId: z.string(), params: z.record(z.string(), z.string()).default({}) });
+/** phoneId is the new form; rigId (legacy) runs on that Clicker's active phone. One of them is required. */
+export const RunRecipeRequest = z.object({ phoneId: z.string().optional(), rigId: z.string().optional(), params: z.record(z.string(), z.string()).default({}) })
+  .refine((r) => !!(r.phoneId || r.rigId), { message: "phoneId is required" });
+/** PUT /api/recipes/:id/schedule — cron null removes the schedule. phoneId (new) or rigId (legacy) when cron is set. */
+export const ScheduleRequest = z.object({ cron: z.string().nullable(), phoneId: z.string().optional(), rigId: z.string().optional(),
+  params: z.record(z.string(), z.string()).default({}) })
+  .refine((r) => r.cron === null || !!(r.phoneId || r.rigId), { message: "phoneId is required" });
 /** POST /api/recipes/:id/webhook-token — shown once. */
 export const WebhookTokenResponse = z.object({ token: z.string() });
 /** POST /hooks/recipes/:id/run (Bearer webhookToken) → StartRunResponse */
-export const HookRunRequest = z.object({ rigId: z.string().optional(), params: z.record(z.string(), z.string()).default({}) });
+export const HookRunRequest = z.object({ phoneId: z.string().optional(), rigId: z.string().optional(), params: z.record(z.string(), z.string()).default({}) });
 
 // UI socket
 /** Every server → UI message on /api/rigs/:rigId/ws. */
@@ -116,6 +166,13 @@ export type ClipboardRequest = z.infer<typeof ClipboardRequest>;
 export type AddPhoneRequest = z.infer<typeof AddPhoneRequest>;
 export type AddPhoneResponse = z.infer<typeof AddPhoneResponse>;
 export type SetActivePhoneRequest = z.infer<typeof SetActivePhoneRequest>;
+export type CreatePhoneRequest = z.infer<typeof CreatePhoneRequest>;
+export type CreatePhoneResponse = z.infer<typeof CreatePhoneResponse>;
+export type RenamePhoneRequest = z.infer<typeof RenamePhoneRequest>;
+export type PhoneSummary = z.infer<typeof PhoneSummary>;
+export type PhoneListResponse = z.infer<typeof PhoneListResponse>;
+export type ClickerSummary = z.infer<typeof ClickerSummary>;
+export type ClickerListResponse = z.infer<typeof ClickerListResponse>;
 export type SaveScreenshotResponse = z.infer<typeof SaveScreenshotResponse>;
 export type LaunchAppRequest = z.infer<typeof LaunchAppRequest>;
 export type LaunchAppResponse = z.infer<typeof LaunchAppResponse>;

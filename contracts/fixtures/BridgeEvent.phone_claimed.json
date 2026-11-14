@@ -1,0 +1,5 @@
+{
+  "t": "evt",
+  "kind": "phone_claimed",
+  "detail": "ph_01"
+}

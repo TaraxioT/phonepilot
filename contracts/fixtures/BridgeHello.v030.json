@@ -1,0 +1,27 @@
+{
+  "t": "hello",
+  "role": "bridge",
+  "fw": "0.3.0",
+  "rigId": "rig_01",
+  "mac": "80:65:99:a7:f4:28",
+  "mode": "abs_mouse",
+  "bleConnected": true,
+  "freeHeap": 171000,
+  "name": "Clicker-F429",
+  "hw": {
+    "screen": {
+      "sda": 8,
+      "scl": 9,
+      "addr": 60,
+      "w": 72,
+      "h": 40
+    },
+    "led": "none"
+  },
+  "phones": [
+    "ph_01",
+    "ph_02"
+  ],
+  "activePhone": "ph_02",
+  "peerPhone": "ph_02"
+}

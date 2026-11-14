@@ -1,0 +1,8 @@
+{
+  "t": "cmd",
+  "id": "01JCF8Z5Q7H3K9M2N4P6R8T0W4",
+  "cmd": {
+    "op": "set_hw",
+    "i2cAddr": 62
+  }
+}

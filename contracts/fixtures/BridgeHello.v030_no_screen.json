@@ -1,0 +1,18 @@
+{
+  "t": "hello",
+  "role": "bridge",
+  "fw": "0.3.0",
+  "rigId": "rig_01",
+  "mac": "80:65:99:a7:f4:28",
+  "mode": "touch",
+  "bleConnected": false,
+  "freeHeap": 171000,
+  "name": "Clicker-F429",
+  "hw": {
+    "screen": null,
+    "led": "ws2812",
+    "ledPin": 16
+  },
+  "phones": [],
+  "activePhone": null
+}

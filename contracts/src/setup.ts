@@ -34,6 +34,12 @@ export const SetupCommand = z.discriminatedUnion("op", [
   z.object({ op: z.literal("reboot") }),
   /** Erases Wi-Fi and server settings (same as holding BOOT). Bonds are kept. */
   z.object({ op: z.literal("forget") }),
+  /**
+   * fw ≥ 0.3.0: tells the Clicker which phone this bonded link is (phones.id). The Clicker records the peer's identity
+   * address under this phone id (for select_phone) and sends BridgeEvent phone_claimed. Older firmware rejects it with
+   * ATT 0x13; apps ignore that.
+   */
+  z.object({ op: z.literal("claim"), phoneId: z.string().min(1).max(40) }),
 ]);
 
 export const SetupWifiState = z.enum(["unset", "connecting", "connected", "failed"]);
@@ -50,33 +56,71 @@ export const SetupStatus = z.object({
   /** Short machine-readable reason when wifi or server failed, e.g. "wrong_password", "no_ap", "dns", "tls". */
   err: z.string().max(64).optional(),
   bleConnected: z.boolean(),
+  /** fw ≥ 0.3.0: the phone id this link is claimed as, when known. */
+  phoneId: z.string().max(40).optional(),
 });
 export const WifiNetwork = z.object({ ssid: Ssid, rssi: z.number().int().min(-127).max(0), secure: z.boolean() });
 export const WifiNetworkList = z.object({ networks: z.array(WifiNetwork).max(SETUP_MAX_NETWORKS) });
 
 // ── Phone app HTTP API ─────────────────────────────────────────────────────────────────────────────────────────────
-// The app is setup only; tasks are given on the website. These three routes are all the setup wizard needs.
-// Served under /app/* outside Cloudflare Access, authenticated with the phone's pairing credentials:
-//   Authorization: Bearer <phoneToken>,  X-Rig-Id: <rigId>
-// Errors use ApiError + HUB_ERROR_STATUS.
+// Phones first (contract change 2026-11-14 "phones-first"): a phone's token identifies the PHONE. Every /app/* route
+// and /ws/phone authenticate with `Authorization: Bearer <phoneToken>` only; the server resolves phone → its current hub
+// (its Clicker, or a hub of its own when it has none). X-Rig-Id / ?rig= from older apps are ignored. Attaching, moving
+// or detaching is a server-side change: the app never re-pairs. When the phone moves to another hub its socket is
+// closed with HUB_CLOSE.moved (4005) and the app reconnects at once with the same token.
+// Served outside Cloudflare Access. Errors use ApiError + HUB_ERROR_STATUS.
 export const APP_ROUTES = {
-  /** Issues a fresh bridge token for this rig (the old one stops working) so the app can hand it to the board. */
-  bridgeToken: "POST /app/bridge-token",
-  /** RigStatus for this rig, with `you` = the calling phone's id. */
+  /** RigStatus of the phone's hub, with `you` = the calling phone's id. Works with no Clicker (clicker: null). */
   status: "GET /app/status",
-  /** One tap through the board, for the setup wizard's "watch this" step. Responds with the DeviceAck. */
-  testTap: "POST /app/test-tap",
+  /** Reports one onboarding step (SetupProgressRequest) → 204. Stored on the phone and pushed live to the computer. */
+  setupProgress: "POST /app/setup-progress",
   /**
-   * Makes the calling phone the active phone of this rig's board (one board, several phones): the board restarts in
-   * this phone's mode (touch for Android, mouse for iPhone) and shows up in its Bluetooth settings under that mode's
-   * name. Responds with RigStatus (with `you`); 409 busy during a run. A no-op when this phone is already active.
-   * "The board is connected to this phone" = phones[active].id == you && bridge.online && bridge.bleConnected &&
-   * bridge.mode matches the platform (android touch, ios abs_mouse). Apps use that instead of scanning Bluetooth (iOS
-   * hides HID devices from apps).
+   * Attaches an existing Clicker of this account (AttachClickerRequest) to the calling phone and makes this phone the
+   * one it serves (attach state "pending" until Bluetooth is connected). Responds with RigStatus. not_found for an
+   * unknown Clicker; busy (409) while a run holds that Clicker.
    */
+  attach: "POST /app/attach",
+  /**
+   * A brand-new Clicker (no server settings yet): creates it, attaches it to the calling phone, and returns its server
+   * credentials (AppNewClickerResponse) for setup `set_server`. Shown once.
+   */
+  newClicker: "POST /app/clickers",
+  /** Issues a fresh bridge token for the calling phone's attached Clicker (the old one stops working) → AppBridgeTokenResponse. */
+  bridgeToken: "POST /app/bridge-token",
+  /**
+   * "Use it here": the calling phone's attached Clicker serves this phone now (set_mode across kinds; select_phone
+   * within a kind on fw ≥ 0.3.0, else 409 with "Update the Clicker…"). Responds with RigStatus; busy during a run;
+   * needs_clicker when the phone has no Clicker.
+   */
+  useClicker: "POST /app/use-clicker",
+  /** Legacy alias of useClicker (apps before phones-first). */
   useBoard: "POST /app/use-board",
+  /** Detaches the calling phone's Clicker (server side only; the Clicker keeps its bond) → RigStatus of its own hub. */
+  detach: "POST /app/detach",
+  /** One tap through the Clicker (setup "test_tap" step) → DeviceAck. needs_clicker without one serving this phone. */
+  testTap: "POST /app/test-tap",
 } as const;
 
+/** Close codes a hub sends to phone, bridge and UI sockets (also listed in cloud/src/hub/DeviceHub.ts). */
+export const HUB_CLOSE = {
+  replaced: 4000, tokenRotated: 4001, noReply: 4002, idle: 4003, removed: 4004,
+  /** The phone moved to another hub (attached, detached, or its Clicker changed): reconnect with the same token. */
+  moved: 4005,
+} as const;
+
+// ── Setup progress (phone → server → computer) ─────────────────────────────────────────────────────────────────────
+export const SetupStep = z.enum(["linked", "screen", "permissions", "clicker_found", "clicker_connected", "clicker_wifi",
+  "clicker_online", "test_tap", "ready"]);
+export const SetupStepState = z.enum(["active", "done", "failed", "skipped"]);
+export const SetupProgressRequest = z.object({ step: SetupStep, state: SetupStepState, detail: z.string().max(200).optional() });
+export const SetupStepRecord = z.object({ state: SetupStepState, detail: z.string().max(200).optional(), at: z.number().int() });
+/** The latest report per step (steps never reported are absent). */
+export const SetupProgress = z.partialRecord(SetupStep, SetupStepRecord);
+
+export const AttachClickerRequest = z.object({ clickerId: z.string().min(1).max(64) });
+export const AppNewClickerResponse = z.object({ clickerId: z.string(), bridgeToken: z.string().min(1).max(128),
+  /** The Worker origin for set_server. */
+  origin: z.string().url() });
 export const AppBridgeTokenResponse = z.object({ bridgeToken: z.string().min(1).max(128) });
 export const AppTestTapRequest = z.object({ x: Norm, y: Norm });
 
@@ -86,3 +130,10 @@ export type WifiNetwork = z.infer<typeof WifiNetwork>;
 export type WifiNetworkList = z.infer<typeof WifiNetworkList>;
 export type AppBridgeTokenResponse = z.infer<typeof AppBridgeTokenResponse>;
 export type AppTestTapRequest = z.infer<typeof AppTestTapRequest>;
+export type SetupStep = z.infer<typeof SetupStep>;
+export type SetupStepState = z.infer<typeof SetupStepState>;
+export type SetupProgressRequest = z.infer<typeof SetupProgressRequest>;
+export type SetupStepRecord = z.infer<typeof SetupStepRecord>;
+export type SetupProgress = z.infer<typeof SetupProgress>;
+export type AttachClickerRequest = z.infer<typeof AttachClickerRequest>;
+export type AppNewClickerResponse = z.infer<typeof AppNewClickerResponse>;

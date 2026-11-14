@@ -1,0 +1,42 @@
+{
+  "id": "ph_01",
+  "name": "iQOO",
+  "platform": "android",
+  "createdAt": 1762870000000,
+  "online": true,
+  "lastSeen": 1762880000000,
+  "hubId": "rig_01",
+  "setup": {
+    "linked": {
+      "state": "done",
+      "at": 1762879000000
+    },
+    "ready": {
+      "state": "done",
+      "at": 1762880000000
+    }
+  },
+  "onboarding": false,
+  "clicker": {
+    "state": "here",
+    "id": "rig_01",
+    "name": "Clicker F429",
+    "online": true,
+    "connected": true,
+    "onPhone": null,
+    "fw": "0.3.0",
+    "features": {
+      "selectPhone": true,
+      "ui": true,
+      "iosAttach": true
+    }
+  },
+  "activeRunId": null,
+  "paused": false,
+  "lastActivity": {
+    "runId": "run_01",
+    "text": "Sent the photo to Mum",
+    "status": "succeeded",
+    "at": 1762880000000
+  }
+}
