@@ -292,3 +292,15 @@ Large layouts (tablet / foldable unfolded): two columns, status left, AI activit
   server-side unread state, PhoneBridge version in PhoneSummary, a cancel-only Stop.
 - **D-15 Git history note.** The web lane's staged deletions of the old rig pages were swept into the Android commit
   `b900294`. The tree is right; only the commit grouping is off. Not rewritten (no destructive git in this run).
+- **D-16 iPhone PhoneBridge (lane rulings).** AccessorySetupKit filters on the setup service UUID only (no name filter),
+  so a brand-new 0.2.0 Clicker (UUID in its scan response) is still found and can get Wi-Fi. A Clicker already attached is
+  switched to this iPhone's mouse identity first, then picked; a Clicker picked in touch mode is picked a second time
+  once it restarts as a mouse, falling back to the Settings step. Picker timeout 30 s on iOS 26+ (`discoveryTimeout`),
+  iOS's own on 18.4–25. The Settings-step name follows fw: `Clicker-F429-A` on 0.3.0, `PhoneBridge-F429-A` on older;
+  "connected" only from `/app/status`. A never-online Clicker on old fw or iOS < 18.4 gets "Set up this Clicker's Wi-Fi
+  from an Android phone, or update it". Test tap lands on a full-screen target at (0.5, 0.5); otherwise "Try the tap
+  again" / "Skip the test". 401 = removed (same as 4004). An old `r=` link learns its phone id from `you`. Wi-Fi isn't
+  preselected on iPhone in this build (no Wi-Fi Information entitlement in the NoLinks profile, no location prompt):
+  the Clicker's scan list, strongest first. Home opens "Finish attaching" once per Clicker when the computer left the
+  attach pending. Known API gaps: no `/app` route to list the account's Clickers; no setup command to change the
+  Clicker's mode.

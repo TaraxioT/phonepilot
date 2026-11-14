@@ -1,6 +1,6 @@
+import PhoneBridgeKit
 import SwiftUI
 import UIKit
-import PhoneBridgeKit
 
 @main
 struct PhoneBridgeApp: App {
@@ -11,37 +11,47 @@ struct PhoneBridgeApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
-                // phonebridge://pair?… (custom scheme), and Universal Links when SwiftUI routes them here.
+                // phonebridge://pair?… ("Open in PhoneBridge" on the /pair page), and Universal Links when iOS routes them.
                 .onOpenURL { model.open($0.absoluteString) }
-                // https://esp-auto.mathew.workers.dev/pair#r=…&t=… opened from the Camera app or Safari.
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                     if let url = activity.webpageURL { model.open(url.absoluteString) }
                 }
-                .onChange(of: scenePhase, initial: true) { _, phase in
-                    if phase == .active { model.probe.start(); model.board.start() } else { model.probe.stop(); model.board.stop() }
-                }
+                .onChange(of: scenePhase, initial: true) { _, phase in model.setActive(phase == .active) }
         }
     }
 }
 
+/// The phone's link to esp-auto and everything the screens read: the stored link, `/app/status` and `/app/activity`
+/// polled while the app is on screen, what iOS lets the app see (AssistiveTouch, the broadcast), and setup reports.
 @Observable @MainActor
 final class AppModel {
     let config = SharedConfig.shared()
     let probe: SetupProbe
-    /// Which phone holds the board and whether it's connected here, polled from the server.
-    let board: BoardStatus
-    private(set) var pairing: PairingPayload? {
-        didSet { board.pairing = pairing }
-    }
-    /// A parsed pairing waiting for the user's OK. Only https links from a known origin (the app's own Associated
-    /// Domain) pair at once; anything else decides where screen frames go, so nothing is saved without confirmation.
+    private(set) var pairing: PairingPayload?
+    /// A link to a server this phone doesn't know yet, waiting for the person's OK.
     var pending: PairingPayload?
     var pairError: String?
-    /// The checklist finished once for this pairing; from then on the app opens on the status screen.
-    private(set) var setupDone: Bool
+    /// The server said this phone is gone (4004 on the screen socket, or the token refused).
+    private(set) var removed: Bool
+    /// The setup screen was finished (or skipped) once for this link; from then on the app opens on Home.
+    private(set) var setupSeen: Bool
+
+    private(set) var status: RigStatus?
+    private(set) var statusError: String?
+    private(set) var activity: AppActivity?
+    /// Home is on screen: poll the AI's activity every ~2 s.
+    var activityVisible = false
+    /// "Use it here" / "Detach" in flight, and why the last one failed.
+    private(set) var acting = false
+    var actionError: String?
 
     @ObservationIgnored private var lastOpened: (uri: String, at: Date)?
-    static let setupDoneKey = "setup.done"
+    @ObservationIgnored private var statusLoop: Task<Void, Never>?
+    @ObservationIgnored private var activityLoop: Task<Void, Never>?
+    @ObservationIgnored private var reportLoop: Task<Void, Never>?
+    @ObservationIgnored private var reporter: SetupProgressReporter?
+    @ObservationIgnored private var sharingWasLive = false
+    static let setupSeenKey = "setup.seen"
 
     #if DEBUG
     /// Debug builds also accept `http://localhost` / `http://127.0.0.1` origins (wrangler dev).
@@ -52,15 +62,21 @@ final class AppModel {
 
     init() {
         probe = SetupProbe(defaults: config.defaults)
-        let saved = config.pairing
-        board = BoardStatus(pairing: saved)
-        pairing = saved
-        setupDone = config.defaults.bool(forKey: Self.setupDoneKey)
+        pairing = config.pairing
+        removed = config.removed
+        setupSeen = config.defaults.bool(forKey: Self.setupSeenKey)
         let native = UIScreen.main.nativeBounds.size
         config.nativeScreen = .init(w: Int(min(native.width, native.height)), h: Int(max(native.width, native.height)))
+        makeReporter()
     }
 
-    /// A pairing link from the camera (Universal Link), the in-app scanner, the paste box or the custom scheme.
+    var api: AppApiClient? { pairing.map { AppApiClient(pairing: $0) } }
+    var linked: Bool { pairing != nil && !removed }
+    var clickerCard: ClickerCard { status.map(ClickerCard.init) ?? .none }
+
+    // MARK: Linking
+
+    /// A link from the camera (via /pair → Open in PhoneBridge), the in-app scanner or the paste box.
     func open(_ uri: String) {
         // The same link can arrive through both onOpenURL and onContinueUserActivity.
         if let last = lastOpened, last.uri == uri, Date().timeIntervalSince(last.at) < 3 { return }
@@ -68,8 +84,8 @@ final class AppModel {
         do {
             let link = try PairingLink.parse(uri, allowInsecureLoopback: Self.allowInsecureLoopback)
             pairError = nil
-            if link.payload == pairing { pending = nil; return }
-            if link.isTrusted() {
+            if link.payload.isSameLink(as: pairing) && !removed { pending = nil; return }
+            if link.linksWithoutConfirm(linkedOrigin: pairing?.origin) {
                 pending = nil
                 save(link.payload)
             } else {
@@ -77,13 +93,13 @@ final class AppModel {
             }
         } catch let e as PairingPayload.ParseError {
             pairError = switch e {
-            case .wrongScheme, .notPairLink: "That is not a PhoneBridge pairing code."
-            case .missingField(let f): "The pairing link is missing “\(f)”."
-            case .invalidOrigin: "The pairing link has an invalid server address."
-            case .insecureOrigin: "The server address must use https."
+            case .wrongScheme, .notPairLink: "That isn't a PhoneBridge code. Scan the code on the computer's Add phone screen."
+            case .missingField: "That link is incomplete. Make a new code on the computer: Add phone."
+            case .invalidOrigin: "That link has a broken server address. Make a new code on the computer."
+            case .insecureOrigin: "That link isn't secure (it must start with https). Make a new code on the computer."
             }
         } catch {
-            pairError = "\(error)"
+            pairError = "That link didn't work. Make a new code on the computer: Add phone."
         }
     }
 
@@ -96,28 +112,166 @@ final class AppModel {
     private func save(_ p: PairingPayload) {
         do {
             try config.save(p)
-            // A new rig (or server) means a new board: run the checklist again. A fresh token for the same rig doesn't.
-            if pairing?.origin != p.origin || pairing?.rigId != p.rigId { setSetupDone(false); probe.resetBoard() }
+            let newPhone = !p.isSameLink(as: pairing)
             pairing = p
+            removed = false
+            status = nil; activity = nil; statusError = nil
+            if newPhone { setSetupSeen(false) }
+            makeReporter()
+            Task { await reporter?.report(.linked, .done) }
+            Haptics.success()
+            restartLoops()
         } catch {
-            pairError = "Could not save the pairing: \(error)"
+            pairError = "This iPhone couldn't save the link. Try again."
         }
     }
 
-    func unpair() {
+    func unlink() {
         try? config.clear()
         pairing = nil
-        setSetupDone(false)
-        probe.resetBoard()
+        removed = false
+        status = nil; activity = nil
+        setSetupSeen(false)
+        makeReporter()
+        restartLoops()
     }
 
-    /// The board step is done: the server sees the board connected to this iPhone as a mouse, or the user confirmed it
-    /// by hand and the server doesn't say the board is on another phone.
-    var boardReady: Bool { board.connected || (probe.boardConfirmed && board.holdsBoard != false) }
+    private func markRemoved() {
+        guard !removed else { return }
+        removed = true
+        config.removed = true
+        status = nil; activity = nil
+    }
 
-    func setSetupDone(_ done: Bool) {
-        setupDone = done
-        config.defaults.set(done, forKey: Self.setupDoneKey)
+    func setSetupSeen(_ seen: Bool) {
+        setupSeen = seen
+        config.defaults.set(seen, forKey: Self.setupSeenKey)
+    }
+
+    // MARK: Polling
+
+    private var active = false
+
+    func setActive(_ on: Bool) {
+        active = on
+        if on { probe.start() } else { probe.stop() }
+        restartLoops()
+    }
+
+    private func restartLoops() {
+        statusLoop?.cancel(); activityLoop?.cancel(); reportLoop?.cancel()
+        statusLoop = nil; activityLoop = nil; reportLoop = nil
+        guard active, linked else { return }
+        statusLoop = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refreshStatus()
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
+        activityLoop = Task { [weak self] in
+            while !Task.isCancelled {
+                if self?.activityVisible == true { await self?.refreshActivity() }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+        reportLoop = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.syncReports()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    func refreshStatus() async {
+        if config.removed { markRemoved(); return }
+        guard let api, let p = pairing else { return }
+        do {
+            let s = try await api.status()
+            guard p == pairing else { return }
+            status = s
+            statusError = nil
+            if p.phoneId == nil, let you = s.you {
+                config.savePhoneId(you)
+                pairing = config.pairing
+            }
+        } catch {
+            guard p == pairing else { return }
+            if error.isRemoved { markRemoved() } else { statusError = error.message }
+        }
+    }
+
+    func refreshActivity() async {
+        guard let api else { return }
+        if let a = try? await api.activity() { activity = a }
+    }
+
+    var activityLine: ActivityLine {
+        ActivityLine(activity ?? AppActivity(run: nil), now: Int64(Date().timeIntervalSince1970 * 1000))
+    }
+
+    // MARK: Clicker actions
+
+    func useHere() async {
+        await act { api throws(AppApiError) in try await api.useClicker() }
+        if actionError == nil { Haptics.selection() }
+    }
+
+    func detach() async {
+        await act { api throws(AppApiError) in try await api.detach() }
+    }
+
+    private func act(_ op: (AppApiClient) async throws(AppApiError) -> RigStatus) async {
+        guard let api, !acting else { return }
+        acting = true
+        actionError = nil
+        do {
+            status = try await op(api)
+        } catch {
+            if error.isRemoved { markRemoved() } else { actionError = error.message; Haptics.failure() }
+        }
+        acting = false
+    }
+
+    // MARK: Setup reports (pushed live to the computer's Add phone sheet)
+
+    func report(_ step: SetupStep, _ state: SetupStepState, _ detail: String?) {
+        Task { await reporter?.report(step, state, detail: detail) }
+    }
+
+    private func makeReporter() {
+        guard let p = pairing else { reporter = nil; return }
+        let api = AppApiClient(pairing: p)
+        reporter = SetupProgressReporter { r throws(AppApiError) in try await api.setupProgress(r) }
+        sharingWasLive = false
+    }
+
+    /// The phone-side steps, from what iOS lets the app see.
+    private func syncReports() {
+        guard linked else { return }
+        let name = status?.me?.name
+        report(.linked, .done, name.map { "Linked as \($0)" })
+        switch probe.sharing {
+        case .live:
+            sharingWasLive = true
+            report(.screen, .done, nil)
+        case .starting:
+            report(.screen, .active, nil)
+        case .error:
+            report(.screen, .failed, "Screen sharing stopped. Start it again.")
+        case .off:
+            if sharingWasLive { report(.screen, .failed, "Screen sharing stopped. Start it again.") }
+        }
+        report(.permissions, probe.assistiveReady ? .done : .active, probe.assistiveReady ? "AssistiveTouch on" : nil)
+        if setupComplete { report(.ready, .done, nil) }
+    }
+
+    /// Screen visible to the AI, AssistiveTouch on, and the Clicker connected to this iPhone.
+    var setupComplete: Bool {
+        probe.sharing == .live && probe.assistiveReady && clickerConnected
+    }
+
+    var clickerConnected: Bool {
+        if case .connected = clickerCard { true } else { false }
     }
 }
 
@@ -127,27 +281,27 @@ struct RootView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if model.pairing == nil {
+                if !model.linked {
                     PairView()
-                } else if !model.setupDone {
-                    SetupChecklistView()
+                } else if !model.setupSeen {
+                    SetupView()
                 } else {
-                    StatusView()
+                    HomeView()
                 }
             }
             .transition(.opacity)
-            .boardScreen()
+            .neoScreen()
         }
-        .animation(Motion.base, value: model.pairing == nil)
-        .animation(Motion.base, value: model.setupDone)
-        .boardScreen()
-        .alert("Pair with this server?", isPresented: Binding(get: { model.pending != nil }, set: { if !$0 { model.pending = nil } }),
+        .animation(Motion.standard, value: model.linked)
+        .animation(Motion.standard, value: model.setupSeen)
+        .neoScreen()
+        .alert("Link this iPhone to another server?", isPresented: Binding(get: { model.pending != nil }, set: { if !$0 { model.pending = nil } }),
                presenting: model.pending) { _ in
-            Button("Pair") { model.confirmPending() }
+            Button("Link") { model.confirmPending() }
             Button("Cancel", role: .cancel) { model.pending = nil }
         } message: { p in
-            Text("Screen frames will be sent to \(p.origin.host() ?? p.origin.absoluteString) (rig \(p.rigId))."
-                 + (model.pairing == nil ? "" : " This replaces the current pairing."))
+            Text("\(p.origin.host() ?? p.origin.absoluteString) will see this iPhone's screen when its AI works here. Only link to a server you trust."
+                 + (model.pairing == nil ? "" : " This replaces the current link."))
         }
     }
 }

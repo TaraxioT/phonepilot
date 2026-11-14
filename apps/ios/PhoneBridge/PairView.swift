@@ -1,9 +1,10 @@
+import PhoneBridgeKit
 @preconcurrency import AVFoundation
 import SwiftUI
 import UIKit
 
-/// Pairing. The usual path never shows this screen: the Camera app opens the website's QR link straight into the app
-/// (Universal Link). Here as a fallback: scan the code in-app, or paste either link form.
+/// Linking. Usually never seen: the computer's QR opens `/pair` in Safari, whose "Open in PhoneBridge" links at once.
+/// Here as a fallback: scan the code in-app, or paste the link. Also shown when the server removed this phone.
 struct PairView: View {
     @Environment(AppModel.self) private var model
     @State private var manual = ""
@@ -11,62 +12,74 @@ struct PairView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Space.l) {
+            VStack(alignment: .leading, spacing: Space.s7) {
                 hero
-                Card(label: "Or scan it here") {
+                if model.removed {
+                    Card {
+                        HStack(alignment: .top, spacing: Space.s4) {
+                            Stamp(state: .failed, size: Size.stampLarge)
+                            Text(AppApiError.removedMessage).neo(.bodyStrong).foregroundStyle(Neo.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                Card(label: "Scan the code") {
                     QRScannerView { model.open($0) }
-                        .frame(height: 280)
+                        .frame(height: 300)
                         .clipShape(RoundedRectangle(cornerRadius: Radius.md))
-                        .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(Color.ink, lineWidth: Metrics.border))
-                        .accessibilityLabel("Camera viewfinder for the pairing code")
+                        .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(Neo.border, lineWidth: Border.regular))
+                        .accessibilityLabel("Camera viewfinder for the code")
                 }
                 if let err = model.pairError {
                     Card {
-                        StatusRow(state: .danger, label: "Can't pair", value: err)
+                        HStack(alignment: .top, spacing: Space.s4) {
+                            Stamp(state: .failed)
+                            Text(err).neo(.small).foregroundStyle(Neo.ink).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
                 paste
             }
-            .padding(Space.screen)
+            .padding(Space.gutter)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationTitle("PhoneBridge")
+        .navigationBarTitleDisplayMode(.large)
     }
 
-    /// Straight on the board, like the silkscreen legend next to a connector.
     private var hero: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            Lamp(state: .working, label: "PhoneBridge", value: "waiting for a pairing code")
-            Text("Pair this phone").type(.display).foregroundStyle(.onBoard)
+        VStack(alignment: .leading, spacing: Space.s4) {
+            HStack(spacing: Space.s3) {
+                StatusDot(state: .attaching)
+                Text("Waiting for a code").neo(.small).foregroundStyle(Neo.inkMuted)
+            }
+            .accessibilityElement(children: .combine)
+            Text(model.removed ? "Link this iPhone again" : "Link this iPhone").neo(.title).foregroundStyle(Neo.ink)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("On your computer, open esp-auto and choose Add phone. Point the Camera app at the code: PhoneBridge opens and pairs by itself.")
-                .type(.body).foregroundStyle(.onBoard2)
+            Text("On the computer, open esp-auto and choose Add phone. Point this iPhone's Camera at the code, then tap Open in PhoneBridge.")
+                .neo(.body).foregroundStyle(Neo.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.top, Space.l)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder private var paste: some View {
         if showPaste {
             Card(label: "Paste the link") {
-                TextField("Pairing link", text: $manual,
-                          prompt: Text(verbatim: "https://…/pair#r=…&t=…").foregroundStyle(Color.ink2), axis: .vertical)
+                TextField("Link", text: $manual, prompt: Text(verbatim: "https://…/pair#p=…&t=…").foregroundStyle(Neo.inkSubtle), axis: .vertical)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
-                    .type(.mono)
-                    .foregroundStyle(.ink)
-                    .tint(.ink)
-                    .boardField()
-                Button("Pair") { model.open(manual) }
+                    .neoField()
+                Button("Link this iPhone") { Haptics.primary(); model.open(manual) }
                     .buttonStyle(.primary)
                     .disabled(manual.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .padding(.top, Space.xxs)
             }
         } else {
-            Button("Paste a link instead") { withAnimation(Motion.base) { showPaste = true } }
-                .buttonStyle(.secondary)
+            Button("Paste a link instead") { withAnimation(Motion.standard) { showPaste = true } }
+                .buttonStyle(.ghost)
         }
     }
 }

@@ -7,12 +7,16 @@ public protocol SecretStore: Sendable {
     func write(_ key: String, _ value: String?) throws
 }
 
-/// Pairing shared by the app and the broadcast extension: origin and rigId in App Group defaults,
-/// the phone token in the shared Keychain group.
+/// The phone link shared by the app and the broadcast extension: origin and phone id in App Group defaults, the phone
+/// token in the shared Keychain group.
 public final class SharedConfig: @unchecked Sendable {
     public static let appGroup = "group.com.scalexy.espauto.phonebridge"
     static let originKey = "pairing.origin"
-    static let rigKey = "pairing.rigId"
+    static let phoneKey = "pairing.phoneId"
+    /// Written by links made before phones first; read never, removed on the next save or clear.
+    static let legacyRigKey = "pairing.rigId"
+    /// Set by the broadcast extension when the server closed its socket with 4004 (this phone was removed).
+    static let removedKey = "pairing.removed"
     static let tokenKey = "pairing.phoneToken"
     static let screenKey = "device.nativeScreen"
 
@@ -32,15 +36,28 @@ public final class SharedConfig: @unchecked Sendable {
 
     public var pairing: PairingPayload? {
         guard let o = defaults.string(forKey: Self.originKey), let origin = URL(string: o),
-              let rig = defaults.string(forKey: Self.rigKey),
               let token = secrets.read(Self.tokenKey) else { return nil }
-        return PairingPayload(origin: origin, rigId: rig, token: token)
+        return PairingPayload(origin: origin, phoneId: defaults.string(forKey: Self.phoneKey), token: token)
     }
 
     public func save(_ p: PairingPayload) throws {
         try secrets.write(Self.tokenKey, p.token)
         defaults.set(p.origin.absoluteString, forKey: Self.originKey)
-        defaults.set(p.rigId, forKey: Self.rigKey)
+        defaults.set(p.phoneId, forKey: Self.phoneKey)
+        defaults.removeObject(forKey: Self.legacyRigKey)
+        defaults.removeObject(forKey: Self.removedKey)
+    }
+
+    /// Learned from `/app/status.you` when the link was an older `r=` link without the phone's id.
+    public func savePhoneId(_ id: String) {
+        defaults.set(id, forKey: Self.phoneKey)
+    }
+
+    /// The server said this phone is gone (socket closed with 4004, or `/app/*` refused the token). The link stays
+    /// stored, so the app can say what happened until a new code replaces it.
+    public var removed: Bool {
+        get { defaults.bool(forKey: Self.removedKey) }
+        set { defaults.set(newValue, forKey: Self.removedKey) }
     }
 
     /// Native screen pixels, written by the app (the extension can't read `UIScreen`, and ReplayKit buffers are downscaled).
@@ -55,7 +72,9 @@ public final class SharedConfig: @unchecked Sendable {
     public func clear() throws {
         try secrets.write(Self.tokenKey, nil)
         defaults.removeObject(forKey: Self.originKey)
-        defaults.removeObject(forKey: Self.rigKey)
+        defaults.removeObject(forKey: Self.phoneKey)
+        defaults.removeObject(forKey: Self.legacyRigKey)
+        defaults.removeObject(forKey: Self.removedKey)
     }
 }
 

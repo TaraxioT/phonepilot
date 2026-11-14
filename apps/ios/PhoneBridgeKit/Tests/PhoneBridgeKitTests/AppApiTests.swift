@@ -2,40 +2,100 @@ import XCTest
 @testable import PhoneBridgeKit
 
 final class AppApiTests: XCTestCase {
-    private let pairing = PairingPayload(origin: URL(string: "https://esp.example.dev")!, rigId: "rig_01", token: "pt_secret")
+    private let pairing = PairingPayload(origin: URL(string: "https://esp.example.dev")!, phoneId: "ph_01", token: "pt_secret")
 
-    // MARK: Request building
-
-    func testStatusRequestCarriesPairingCredentials() {
-        let r = AppApiClient(pairing: pairing).request(.status)
-        XCTAssertEqual(r.httpMethod, "GET")
-        XCTAssertEqual(r.url?.absoluteString, "https://esp.example.dev/app/status")
-        XCTAssertEqual(r.value(forHTTPHeaderField: "Authorization"), "Bearer pt_secret")
-        XCTAssertEqual(r.value(forHTTPHeaderField: "X-Rig-Id"), "rig_01")
-        XCTAssertNil(r.httpBody)
+    private func json(_ data: Data?) throws -> NSDictionary {
+        try JSONSerialization.jsonObject(with: data ?? Data()) as! NSDictionary
     }
 
-    func testUseBoardIsAPostWithAnEmptyJsonBody() {
-        let p = PairingPayload(origin: URL(string: "http://localhost:8787")!, rigId: "r", token: "t")
-        let r = AppApiClient(pairing: p).request(.useBoard)
-        XCTAssertEqual(r.httpMethod, "POST")
-        XCTAssertEqual(r.url?.absoluteString, "http://localhost:8787/app/use-board")
-        XCTAssertEqual(r.value(forHTTPHeaderField: "Content-Type"), "application/json")
-        XCTAssertEqual(r.httpBody, Data("{}".utf8))
-    }
+    // MARK: Requests
 
-    // MARK: Decoding
-
-    func testDecodesRigStatusFixtures() throws {
-        let names = try Fixtures.names(prefix: "RigStatus")
-        XCTAssertGreaterThanOrEqual(names.count, 2)
-        for name in names {
-            let s = try AppApiClient.decode(try Fixtures.data(name), status: 200)
-            XCTAssertFalse(s.rigId.isEmpty, name)
+    func testEveryRouteSendsTheBearerTokenOnly() {
+        let client = AppApiClient(pairing: pairing)
+        for route in AppApiClient.Route.allCases {
+            let r = client.request(route)
+            XCTAssertEqual(r.value(forHTTPHeaderField: "Authorization"), "Bearer pt_secret", route.rawValue)
+            XCTAssertNil(r.value(forHTTPHeaderField: "X-Rig-Id"), route.rawValue)
+            XCTAssertNil(r.url?.query, route.rawValue)
+            XCTAssertEqual("\(r.httpMethod!) \(r.url!.path)", route.rawValue)
         }
-        let online = try AppApiClient.decode(try Fixtures.data("RigStatus.online.json"), status: 200)
-        XCTAssertEqual(online.bridge.mode, "touch")
-        XCTAssertNil(online.phones)
+    }
+
+    func testRoutesMatchTheContract() {
+        // contracts/src/setup.ts APP_ROUTES
+        XCTAssertEqual(AppApiClient.Route.allCases.map(\.rawValue).sorted(), [
+            "GET /app/activity", "GET /app/status", "POST /app/attach", "POST /app/clickers", "POST /app/detach",
+            "POST /app/setup-progress", "POST /app/test-tap", "POST /app/use-clicker",
+        ])
+    }
+
+    func testGetHasNoBodyAndPostDefaultsToEmptyJson() {
+        let client = AppApiClient(pairing: pairing)
+        XCTAssertNil(client.request(.status).httpBody)
+        let use = client.request(.useClicker)
+        XCTAssertEqual(use.value(forHTTPHeaderField: "Content-Type"), "application/json")
+        XCTAssertEqual(use.httpBody, Data("{}".utf8))
+    }
+
+    func testBodiesMatchContractFixtures() throws {
+        XCTAssertEqual(try json(AppApiClient.encode(AttachClickerRequest(clickerId: "rig_01"))),
+                       try json(Fixtures.data("AttachClickerRequest.default.json")))
+        XCTAssertEqual(try json(AppApiClient.encode(SetupReport(.clickerWifi, .active))),
+                       try json(Fixtures.data("SetupProgressRequest.default.json")))
+        XCTAssertEqual(try json(AppApiClient.encode(SetupReport(.testTap, .failed, detail: "The Clicker didn't answer. Check it's on and near the phone."))),
+                       try json(Fixtures.data("SetupProgressRequest.failed.json")))
+        XCTAssertEqual(try json(AppApiClient.encode(AppTestTapRequest(x: 0.5, y: 0.5))), ["x": 0.5, "y": 0.5])
+    }
+
+    func testEverySetupStepIsInTheContract() throws {
+        // A request with each step must be one the server's zod schema takes; the invalid fixture holds a bad one.
+        let bad = try json(Fixtures.data("invalid/SetupProgressRequest.bad_step.json"))
+        XCTAssertNil(SetupStep(rawValue: bad["step"] as? String ?? ""))
+        XCTAssertEqual(SetupStep.allCases.map(\.rawValue), ["linked", "screen", "permissions", "clicker_found", "clicker_connected",
+                                                         "clicker_wifi", "clicker_online", "test_tap", "ready"])
+    }
+
+    func testReportDetailIsCappedAt200() {
+        XCTAssertEqual(SetupReport(.ready, .done, detail: String(repeating: "x", count: 250)).detail?.count, 200)
+    }
+
+    // MARK: Responses
+
+    func testDecodesEveryRigStatusFixture() throws {
+        let names = try Fixtures.names(prefix: "RigStatus")
+        XCTAssertGreaterThanOrEqual(names.count, 4)
+        for name in names { XCTAssertFalse(try AppApiClient.decode(Fixtures.data(name), status: 200).rigId.isEmpty, name) }
+    }
+
+    func testDecodesPhonesFirstStatus() throws {
+        let s = try AppApiClient.decode(Fixtures.data("RigStatus.phones_first.json"), status: 200)
+        XCTAssertEqual(s.you, "ph_01")
+        XCTAssertEqual(s.me?.name, "iQOO")
+        XCTAssertEqual(s.me?.clickerConnected, true)
+        XCTAssertEqual(s.me?.setup?["linked"]?.state, "done")
+        XCTAssertEqual(s.phones?[1].attach, "pending")
+        XCTAssertEqual(s.clicker, RigStatus.Clicker(id: "rig_01", name: "Clicker F429", fw: "0.3.0",
+                                                     features: .init(selectPhone: true, ui: true, iosAttach: true)))
+        XCTAssertNil(s.servedElsewhere)
+    }
+
+    func testDecodesPhoneOnlyStatus() throws {
+        let s = try AppApiClient.decode(Fixtures.data("RigStatus.phone_only.json"), status: 200)
+        XCTAssertNil(s.clicker)
+        XCTAssertEqual(s.me?.attach, nil)
+        XCTAssertEqual(s.rigId, "phone:ph_03")
+    }
+
+    func testDecodesActivityAndNewClickerAndAcks() throws {
+        XCTAssertNil(try AppApiClient.decode(AppActivity.self, Fixtures.data("AppActivity.idle.json"), status: 200).run)
+        let working = try AppApiClient.decode(AppActivity.self, Fixtures.data("AppActivity.working.json"), status: 200)
+        XCTAssertEqual(working.run?.step, 4)
+        XCTAssertEqual(working.run?.status, "running")
+        let fresh = try AppApiClient.decode(AppNewClickerResponse.self, Fixtures.data("AppNewClickerResponse.default.json"), status: 201)
+        XCTAssertEqual(fresh.clickerId, "rig_02")
+        XCTAssertEqual(fresh.origin, "https://esp-auto.mathew.workers.dev")
+        XCTAssertTrue(try AppApiClient.decode(DeviceAck.self, Fixtures.data("DeviceAck.ok.json"), status: 200).ok)
+        XCTAssertEqual(try AppApiClient.decode(DeviceAck.self, Fixtures.data("DeviceAck.error.json"), status: 200).err, "ble_disconnected")
     }
 
     func testDecodingToleratesUnknownFieldsAndValues() throws {
@@ -43,107 +103,82 @@ final class AppApiTests: XCTestCase {
         {"rigId":"rig_01","paused":false,"activeRunId":null,"future":{"x":1},
          "bridge":{"online":true,"mode":"pen","bleConnected":true,"lastSeen":null,"rssi":-40},
          "phone":{"online":true,"platform":"ios","screen":{"w":1179,"h":2556},"lastSeen":1762880000000},
-         "phones":[{"id":"ph_a","name":"Pixel","platform":"android","online":true,"active":true,"lastSeen":null,"extra":true}],
+         "phones":[{"id":"ph_a","name":"Pixel","platform":"android","online":true,"active":true,"lastSeen":null,"extra":true,"attach":"later"}],
+         "clicker":{"id":"rig_01","name":"Clicker","features":{"selectPhone":false,"ui":false,"iosAttach":false,"pen":true},"hw":{"led":"rgbw"}},
          "you":"ph_i"}
         """#
         let s = try AppApiClient.decode(Data(json.utf8), status: 200)
         XCTAssertEqual(s.bridge.mode, "pen")
-        XCTAssertEqual(s.phones?.first?.name, "Pixel")
-        XCTAssertEqual(s.you, "ph_i")
+        XCTAssertEqual(s.phones?.first?.attach, "later")
+        XCTAssertEqual(s.servedElsewhere?.name, "Pixel")
+        XCTAssertNil(s.me)
     }
 
-    func testErrorsDecodeAsApiError() {
-        XCTAssertThrowsError(try AppApiClient.decode(Data(#"{"error":"busy","detail":"a task is running on this board"}"#.utf8), status: 409)) {
-            let e = $0 as! AppApiError
-            XCTAssertEqual(e, AppApiError(code: "busy", status: 409, detail: "a task is running on this board"))
-            XCTAssertTrue(e.isBusy)
-            XCTAssertEqual(e.message, "A task is running on the board. Try when it ends.")
-        }
-        XCTAssertThrowsError(try AppApiClient.decode(Data("<html>".utf8), status: 502)) {
-            XCTAssertEqual(($0 as! AppApiError).code, "http_502")
-        }
-        XCTAssertThrowsError(try AppApiClient.decode(Data("{}".utf8), status: 200)) {
-            XCTAssertEqual(($0 as! AppApiError).code, "bad_response")
+    // MARK: Errors
+
+    func testErrorsSayWhatHappenedAndWhatToDo() {
+        func message(_ status: Int, _ body: String) -> String { AppApiClient.error(Data(body.utf8), status: status).message }
+        XCTAssertEqual(message(401, #"{"error":"unauthorized","detail":"phone token required"}"#), AppApiError.removedMessage)
+        XCTAssertEqual(message(409, #"{"error":"busy","detail":"A task is running with this Clicker. Stop it or wait until it ends."}"#),
+                       "A task is running with this Clicker. Stop it or wait until it ends.")
+        XCTAssertEqual(message(409, #"{"error":"conflict","detail":"Update the Clicker to 0.3.0 to switch between two iPhones (or two Android phones)."}"#),
+                       "Update the Clicker to 0.3.0 to switch between two iPhones (or two Android phones).")
+        XCTAssertEqual(message(409, #"{"error":"needs_clicker"}"#), "Attach a Clicker so the AI can work on this phone.")
+        XCTAssertEqual(message(404, #"{"error":"not_found","detail":"Clicker"}"#), "That Clicker isn't in your account.")
+        XCTAssertEqual(message(404, #"{"error":"not_found","detail":"POST /app/test-tap"}"#), "esp-auto needs an update to do this.")
+        XCTAssertEqual(message(503, #"{"error":"bridge_offline","detail":"bridge offline"}"#),
+                       "The Clicker is offline. Check that it is plugged in and on Wi-Fi.")
+        XCTAssertEqual(message(502, "<html>"), "Something went wrong on esp-auto. Try again.")
+        XCTAssertTrue(AppApiClient.error(Data(), status: 401).isRemoved)
+        for word in ["rig", "board", "bridge", "hub", "token", "device"] {
+            for e in ["unauthorized", "busy", "bridge_offline", "paused", "timeout", "network", "bad_response", "needs_clicker", "not_found"] {
+                let words = AppApiError(code: e).message.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init)
+                XCTAssertFalse(words.contains(word), "\(e) says \(word)")
+            }
         }
     }
 
     // MARK: Over the wire
 
-    func testUseBoardRoundTripThroughURLSession() async throws {
-        StubProtocol.respond { req in
-            XCTAssertEqual(req.value(forHTTPHeaderField: "X-Rig-Id"), "rig_01")
-            return (200, #"{"rigId":"rig_01","paused":false,"activeRunId":null,"bridge":{"online":false,"bleConnected":false,"lastSeen":null},"phone":{"online":true,"lastSeen":null},"phones":[{"id":"ph_i","name":"iPhone","platform":"ios","online":true,"active":true,"lastSeen":null}],"you":"ph_i"}"#)
-        }
-        let client = AppApiClient(pairing: pairing, session: StubProtocol.session())
-        let s = try await client.useBoard()
-        XCTAssertEqual(StubProtocol.lastRequest?.httpMethod, "POST")
-        XCTAssertEqual(StubProtocol.lastRequest?.url?.path, "/app/use-board")
-        XCTAssertTrue(BoardLink(s).holdsBoard)
-        XCTAssertFalse(BoardLink(s).connected)
+    func testAttachRoundTripThroughURLSession() async throws {
+        StubProtocol.respond { _ in (200, String(decoding: try! Fixtures.data("RigStatus.phones_first.json"), as: UTF8.self)) }
+        let s = try await AppApiClient(pairing: pairing, session: StubProtocol.session()).attach(clickerId: "rig_01")
+        let req = StubProtocol.lastRequest!
+        XCTAssertEqual(req.httpMethod, "POST")
+        XCTAssertEqual(req.url?.path, "/app/attach")
+        XCTAssertEqual(try json(StubProtocol.lastBody), ["clickerId": "rig_01"])
+        XCTAssertEqual(s.clicker?.name, "Clicker F429")
     }
 
-    func testUnauthorizedOverTheWire() async {
-        StubProtocol.respond { _ in (401, #"{"error":"unauthorized","detail":"phone token and X-Rig-Id required"}"#) }
+    func testSetupProgressAcceptsNoContent() async throws {
+        StubProtocol.respond { _ in (204, "") }
+        try await AppApiClient(pairing: pairing, session: StubProtocol.session()).setupProgress(SetupReport(.screen, .done))
+        XCTAssertEqual(try json(StubProtocol.lastBody), ["step": "screen", "state": "done"])
+    }
+
+    func testRemovedPhoneOverTheWire() async {
+        StubProtocol.respond { _ in (401, #"{"error":"unauthorized","detail":"phone token required"}"#) }
         do {
             _ = try await AppApiClient(pairing: pairing, session: StubProtocol.session()).status()
             XCTFail("expected an error")
         } catch {
-            XCTAssertEqual(error.code, "unauthorized")
-            XCTAssertEqual(error.message, "The server didn't accept this phone. Scan the pairing QR code again.")
+            XCTAssertTrue(error.isRemoved)
+            XCTAssertEqual(error.message, "This phone was removed. Scan a new code to link it again.")
         }
     }
 }
 
-final class BoardLinkTests: XCTestCase {
-    private func status(mode: String? = "abs_mouse", online: Bool = true, ble: Bool = true, run: String? = nil,
-                        activeId: String? = "ph_i", you: String? = "ph_i") -> RigStatus {
-        let phones = activeId.map { a in [
-            RigStatus.RigPhone(id: "ph_a", name: "Pixel 8", platform: "android", active: a == "ph_a"),
-            RigStatus.RigPhone(id: "ph_i", name: "iPhone", platform: "ios", active: a == "ph_i"),
-        ] }
-        return RigStatus(rigId: "rig_01", activeRunId: run, bridge: .init(online: online, mode: mode, bleConnected: ble),
-                         phone: .init(online: true), phones: phones, you: you)
-    }
-
-    func testConnectedOnlyWhenActiveOnlineBleAndMouse() {
-        XCTAssertEqual(BoardLink(status()), BoardLink(holdsBoard: true, connected: true, otherPhoneName: nil, busy: false, boardOnline: true))
-        XCTAssertFalse(BoardLink(status(mode: "touch")).connected)       // still restarting from Android's mode
-        XCTAssertFalse(BoardLink(status(online: false)).connected)
-        XCTAssertFalse(BoardLink(status(ble: false)).connected)
-        XCTAssertTrue(BoardLink(status(ble: false)).holdsBoard)
-    }
-
-    func testBoardOnTheOtherPhone() {
-        let link = BoardLink(status(mode: "touch", run: "run_1", activeId: "ph_a"))
-        XCTAssertFalse(link.holdsBoard)
-        XCTAssertFalse(link.connected)
-        XCTAssertEqual(link.otherPhoneName, "Pixel 8")
-        XCTAssertTrue(link.busy)
-    }
-
-    func testWithoutYouTheRigsOnlyIPhoneIsThisOne() {
-        XCTAssertTrue(BoardLink(status(you: nil)).holdsBoard)
-        XCTAssertFalse(BoardLink(status(activeId: "ph_a", you: nil)).holdsBoard)
-    }
-
-    func testOlderHubWithoutPhonesMeansThisPhoneHoldsTheBoard() throws {
-        let s = try AppApiClient.decode(try Fixtures.data("RigStatus.online.json"), status: 200)
-        let link = BoardLink(s)
-        XCTAssertTrue(link.holdsBoard)
-        XCTAssertFalse(link.connected)  // the fixture's board is in touch mode
-        XCTAssertNil(link.otherPhoneName)
-    }
-}
-
-/// Serves canned responses to a URLSession and remembers the last request.
+/// Serves canned responses to a URLSession and remembers the last request and its body.
 final class StubProtocol: URLProtocol, @unchecked Sendable {
     typealias Handler = @Sendable (URLRequest) -> (Int, String)
     private static let lock = NSLock()
     nonisolated(unsafe) private static var handler: Handler?
     nonisolated(unsafe) private static var last: URLRequest?
+    nonisolated(unsafe) private static var body: Data?
 
     static var lastRequest: URLRequest? { lock.withLock { last } }
-    static func respond(_ h: @escaping Handler) { lock.withLock { handler = h; last = nil } }
+    static var lastBody: Data? { lock.withLock { body } }
+    static func respond(_ h: @escaping Handler) { lock.withLock { handler = h; last = nil; body = nil } }
 
     static func session() -> URLSession {
         let c = URLSessionConfiguration.ephemeral
@@ -155,7 +190,17 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        let h = Self.lock.withLock { Self.last = request; return Self.handler }
+        // URLSession moves the body into a stream before a protocol sees it.
+        var data = request.httpBody
+        if data == nil, let stream = request.httpBodyStream {
+            stream.open()
+            var buf = [UInt8](repeating: 0, count: 4096)
+            var out = Data()
+            while stream.hasBytesAvailable { let n = stream.read(&buf, maxLength: buf.count); if n <= 0 { break }; out.append(buf, count: n) }
+            stream.close()
+            data = out
+        }
+        let h = Self.lock.withLock { Self.last = request; Self.body = data; return Self.handler }
         let (code, body) = h?(request) ?? (500, "")
         let res = HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: "HTTP/1.1",
                                   headerFields: ["Content-Type": "application/json"])!

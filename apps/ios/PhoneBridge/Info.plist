@@ -31,8 +31,18 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSAccessorySetupBluetoothServices</key>
+	<array>
+		<string>7b1e0001-5a3c-4c8e-9f2a-3d6b8e1c4f00</string>
+	</array>
+	<key>NSAccessorySetupSupports</key>
+	<array>
+		<string>Bluetooth</string>
+	</array>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>PhoneBridge talks to your Clicker over Bluetooth to attach it and set up its Wi-Fi.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Scan the pairing QR code shown in the esp-auto web app.</string>
+	<string>Scan the code on the computer's Add phone screen to link this iPhone.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UIRequiresFullScreen</key>

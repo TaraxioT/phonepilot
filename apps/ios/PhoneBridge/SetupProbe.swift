@@ -4,8 +4,7 @@ import UIKit
 
 /// Watches what iOS lets an app see about setup, so the checklist ticks itself:
 /// - AssistiveTouch: `UIAccessibility.isAssistiveTouchRunning` (+ its change notification).
-/// - Board: not here. iOS doesn't show HID devices to apps (`retrieveConnectedPeripherals` never returns the board), so
-///   `BoardStatus` asks the server instead; this only keeps the user's manual "It's connected" as a fallback.
+/// - Clicker: not here. iOS doesn't show HID devices to apps, so "Clicker connected" comes from `/app/status` only.
 /// - Screen sharing: the broadcast extension's heartbeat in App Group defaults (`BroadcastStats`, sampled every 5 s).
 @Observable @MainActor
 final class SetupProbe {
@@ -14,12 +13,6 @@ final class SetupProbe {
     private(set) var assistiveTouch = UIAccessibility.isAssistiveTouchRunning
     private(set) var stats: BroadcastStats?
     private(set) var sharing: Sharing = .off
-
-    /// Set by the user when the server can't tell (fallback only; `BoardStatus.connected` ticks the step by itself).
-    var boardConfirmed: Bool {
-        get { access(keyPath: \.boardConfirmed); return defaults.bool(forKey: Self.boardKey) }
-        set { withMutation(keyPath: \.boardConfirmed) { defaults.set(newValue, forKey: Self.boardKey) } }
-    }
 
     /// Set by the user: iOS doesn't always report AssistiveTouch to apps (isAssistiveTouchRunning can stay false).
     var assistiveConfirmed: Bool {
@@ -32,7 +25,6 @@ final class SetupProbe {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var observer: NSObjectProtocol?
-    static let boardKey = "setup.boardConfirmed"
     static let assistiveKey = "setup.assistiveConfirmed"
 
     init(defaults: UserDefaults) {
@@ -65,11 +57,6 @@ final class SetupProbe {
         if s != stats { stats = s }
         let next = Self.sharing(from: s)
         if next != sharing { sharing = next }
-    }
-
-    /// A new rig means a new board. AssistiveTouch is a setting of this phone, so its confirmation stays.
-    func resetBoard() {
-        boardConfirmed = false
     }
 
     static func sharing(from s: BroadcastStats?, now: Date = Date()) -> Sharing {

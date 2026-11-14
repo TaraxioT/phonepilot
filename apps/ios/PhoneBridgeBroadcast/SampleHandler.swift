@@ -18,9 +18,9 @@ final class SampleHandler: RPBroadcastSampleHandler {
         self.stats = stats
         stats.started()
         guard let pairing = config.pairing else {
-            stats.error("not paired")
+            stats.error("not linked")
             finishBroadcastWithError(NSError(domain: "PhoneBridge", code: 1, userInfo: [
-                NSLocalizedFailureReasonErrorKey: "Open PhoneBridge and pair this phone first.",
+                NSLocalizedFailureReasonErrorKey: "Open PhoneBridge and link this iPhone first.",
             ]))
             return
         }
@@ -51,10 +51,22 @@ final class SampleHandler: RPBroadcastSampleHandler {
             let hello = Self.hello(screen: SharedConfig.shared().nativeScreen
                 ?? .init(w: min(screen.0, screen.1), h: max(screen.0, screen.1)))
             let hub = HubClient(pairing: pairing, hello: hello) { await server.handle($0) }
-            hub.onState = { stats.state($0) }
+            let finish = UncheckedBox(self)
+            hub.onState = { state in
+                stats.state(state)
+                // 4004: this phone was removed from the account. Tell the app, and stop sharing.
+                if state == .removed { finish.value?.removed() }
+            }
             self.hub = hub
             hub.start()
         }
+    }
+
+    private func removed() {
+        SharedConfig.shared().removed = true
+        finishBroadcastWithError(NSError(domain: "PhoneBridge", code: 4004, userInfo: [
+            NSLocalizedFailureReasonErrorKey: AppApiError.removedMessage,
+        ]))
     }
 
     override func broadcastFinished() {
@@ -84,4 +96,10 @@ final class SampleHandler: RPBroadcastSampleHandler {
         return nil
         #endif
     }
+}
+
+/// ReplayKit's handler isn't Sendable; the socket's state callback only calls its thread-safe `finishBroadcastWithError`.
+private final class UncheckedBox<T: AnyObject>: @unchecked Sendable {
+    weak var value: T?
+    init(_ value: T) { self.value = value }
 }

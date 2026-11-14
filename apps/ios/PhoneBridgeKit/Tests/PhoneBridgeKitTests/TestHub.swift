@@ -31,6 +31,20 @@ final class TestHub: @unchecked Sendable {
         }
 
         func close() { nw.cancel() }
+
+        /// Sends a WebSocket close frame with `code`, then drops the connection.
+        func close(code: Int) async throws {
+            let meta = NWProtocolWebSocket.Metadata(opcode: .close)
+            meta.closeCode = .privateCode(UInt16(code))
+            let ctx = NWConnection.ContentContext(identifier: "close", metadata: [meta])
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                nw.send(content: nil, contentContext: ctx, isComplete: true, completion: .contentProcessed { e in
+                    if let e { c.resume(throwing: e) } else { c.resume() }
+                })
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+            nw.cancel()
+        }
     }
 
     private let listener: NWListener
@@ -62,7 +76,12 @@ final class TestHub: @unchecked Sendable {
 
     func url(path: String) -> URL { URL(string: "ws://127.0.0.1:\(listener.port!.rawValue)\(path)")! }
 
+    /// Connections accepted so far (ready or not).
+    var accepted: Int { lock.withLock { acceptedCount } }
+    private var acceptedCount = 0
+
     private func accept(_ nw: NWConnection) {
+        lock.withLock { acceptedCount += 1 }
         let conn = Conn(nw)
         nw.stateUpdateHandler = { [weak self] state in
             guard case .ready = state, let self else { return }

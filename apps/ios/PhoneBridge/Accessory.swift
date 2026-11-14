@@ -1,0 +1,379 @@
+@preconcurrency import AccessorySetupKit
+@preconcurrency import CoreBluetooth
+import NetworkExtension
+import PhoneBridgeKit
+import SwiftUI
+import UIKit
+
+// The system side of Attach Clicker: the AccessorySetupKit picker (iOS 18.4+) that finds the Clicker by its setup
+// service (firmware LEDGER F-46), and a CoreBluetooth connection to that service on the accessory the picker added.
+// With AccessorySetupKit declared in Info.plist, CoreBluetooth only ever sees accessories the person picked, and iOS
+// asks no separate Bluetooth permission.
+
+enum AccessorySupport {
+    /// AccessorySetupKit with `.bluetoothHID` needs iOS 18.4.
+    static var available: Bool {
+        if #available(iOS 18.4, *) { true } else { false }
+    }
+}
+
+// MARK: - Picker
+
+@MainActor final class ClickerPicker: AccessoryPicking {
+    private let session = ASAccessorySession()
+    private var activated = false
+    private var waiting: CheckedContinuation<PickResult, Never>?
+    private var picked: ASAccessory?
+
+    init() {}
+
+    deinit { session.invalidate() }
+
+    private func activate() {
+        guard !activated else { return }
+        activated = true
+        session.activate(on: .main) { [weak self] event in
+            MainActor.assumeIsolated { self?.handle(event) }
+        }
+    }
+
+    private func handle(_ event: ASAccessoryEvent) {
+        switch event.eventType {
+        case .accessoryAdded, .accessoryChanged:
+            guard let a = event.accessory, a.bluetoothIdentifier != nil else { return }
+            picked = a
+            finish(.picked(name: a.displayName))
+        case .pickerSetupFailed:
+            finish(Self.result(for: event.error))
+        case .pickerDidDismiss:
+            finish(.cancelled)
+        default:
+            break
+        }
+    }
+
+    private func finish(_ r: PickResult) {
+        waiting?.resume(returning: r)
+        waiting = nil
+    }
+
+    static func result(for error: Error?) -> PickResult {
+        guard let e = error as NSError?, e.domain == ASErrorDomain else { return .failed("The Clicker couldn't be added. Try again.") }
+        switch ASError.Code(rawValue: e.code) {
+        case .userCancelled: return .cancelled
+        case .discoveryTimeout: return .notFound
+        case .connectionFailed: return .failed("Bluetooth pairing didn't finish. Keep the Clicker close and try again.")
+        case .pickerRestricted: return .failed("Open PhoneBridge on screen, then try again.")
+        case .userRestricted: return .failed("Bluetooth for PhoneBridge is off. Turn it on in Settings → PhoneBridge.")
+        default: return .failed("The Clicker couldn't be added. Try again.")
+        }
+    }
+
+    func pick(timeout: Duration) async -> PickResult {
+        activate()
+        let descriptor = ASDiscoveryDescriptor()
+        descriptor.bluetoothServiceUUID = CBUUID(string: SetupUUID.service)
+        var options: ASAccessory.SupportOptions = [.bluetoothPairingLE]
+        if #available(iOS 18.4, *) { options.insert(.bluetoothHID) }
+        descriptor.supportedOptions = options
+        let item = ASPickerDisplayItem(name: "Clicker", productImage: ClickerArt.pickerImage(), descriptor: descriptor)
+        if #available(iOS 26.0, *) {
+            let settings = ASPickerDisplaySettings.default
+            settings.discoveryTimeout = ASPickerDisplaySettings.DiscoveryTimeout(rawValue: Double(timeout.components.seconds))
+            session.pickerDisplaySettings = settings
+        }
+        picked = nil
+        return await withCheckedContinuation { c in
+            waiting = c
+            session.showPicker(for: [item]) { [weak self] error in
+                guard let error else { return }
+                MainActor.assumeIsolated { self?.finish(Self.result(for: error)) }
+            }
+        }
+    }
+
+    func connectPicked() async throws(SetupLinkError) -> ClickerSetupLink {
+        guard let id = picked?.bluetoothIdentifier else { throw .failed("Pick the Clicker again.") }
+        let link = BluetoothSetupLink(peripheralId: id)
+        try await link.open()
+        return link
+    }
+}
+
+// MARK: - CoreBluetooth link to the setup service
+
+@MainActor final class BluetoothSetupLink: NSObject, ClickerSetupLink {
+    private let peripheralId: UUID
+    private var central: CBCentralManager?
+    private var peripheral: CBPeripheral?
+    private var chars: [CBUUID: CBCharacteristic] = [:]
+    private var latest: SetupStatus?
+    private var latestNetworks: [WifiNetwork]?
+    private var closed = false
+
+    // One pending continuation per kind of operation.
+    private var powered: CheckedContinuation<Void, Error>?
+    private var connected: CheckedContinuation<Void, Error>?
+    private var discovered: CheckedContinuation<Void, Error>?
+    private var subscribed: CheckedContinuation<Void, Error>?
+    private var written: CheckedContinuation<Void, Error>?
+    private var read: CheckedContinuation<SetupStatus, Error>?
+    private var networks: CheckedContinuation<[WifiNetwork], Error>?
+    private var watchers: [(id: UUID, until: (SetupStatus) -> Bool, c: CheckedContinuation<SetupStatus, Error>)] = []
+
+    nonisolated private static var service: CBUUID { CBUUID(string: SetupUUID.service) }
+    nonisolated private static var statusId: CBUUID { CBUUID(string: SetupUUID.status) }
+    nonisolated private static var networksId: CBUUID { CBUUID(string: SetupUUID.networks) }
+    nonisolated private static var controlId: CBUUID { CBUUID(string: SetupUUID.control) }
+
+    init(peripheralId: UUID) { self.peripheralId = peripheralId }
+
+    func open() async throws(SetupLinkError) {
+        do {
+            try await withDeadline(.seconds(25)) {
+                try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                    self.powered = c
+                    self.central = CBCentralManager(delegate: self, queue: .main)
+                }
+                guard let central = self.central,
+                      let p = central.retrievePeripherals(withIdentifiers: [self.peripheralId]).first else {
+                    throw SetupLinkError.failed("The Clicker isn't nearby. Keep it close and try again.")
+                }
+                self.peripheral = p
+                p.delegate = self
+                try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                    self.connected = c
+                    central.connect(p)
+                }
+                try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                    self.discovered = c
+                    p.discoverServices([Self.service])
+                }
+                // Subscribing needs the encrypted link: this is where iOS finishes pairing.
+                for id in [Self.statusId, Self.networksId] {
+                    guard let ch = self.chars[id] else { throw SetupLinkError.failed("This isn't a Clicker. Pick the Clicker again.") }
+                    try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                        self.subscribed = c
+                        p.setNotifyValue(true, for: ch)
+                    }
+                }
+            }
+        } catch {
+            close()
+            throw Self.linkError(error)
+        }
+    }
+
+    func send(_ command: SetupCommand) async throws(SetupLinkError) {
+        guard let p = peripheral, let ch = chars[Self.controlId] else { throw .disconnected }
+        do {
+            try await withDeadline(.seconds(10)) {
+                try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                    self.written = c
+                    p.writeValue(command.json(), for: ch, type: .withResponse)
+                }
+            }
+        } catch { throw Self.linkError(error) }
+    }
+
+    func readStatus() async throws(SetupLinkError) -> SetupStatus {
+        do { return try await withDeadline(.seconds(10)) { try await self.readStatusValue() } } catch { throw Self.linkError(error) }
+    }
+
+    private func readStatusValue() async throws -> SetupStatus {
+        guard let p = peripheral, let ch = chars[Self.statusId] else { throw SetupLinkError.disconnected }
+        return try await withCheckedThrowingContinuation { c in
+            read = c
+            p.readValue(for: ch)
+        }
+    }
+
+    func scanWifi() async throws(SetupLinkError) -> [WifiNetwork] {
+        latestNetworks = nil
+        try await send(.scanWifi)
+        do {
+            return try await withDeadline(.seconds(15)) {
+                try await withCheckedThrowingContinuation { (c: CheckedContinuation<[WifiNetwork], Error>) in
+                    // The notification can land before this runs.
+                    if let n = self.latestNetworks { c.resume(returning: n) } else { self.networks = c }
+                }
+            }
+        } catch { throw Self.linkError(error) }
+    }
+
+    func waitStatus(timeout: Duration, until: @escaping (SetupStatus) -> Bool) async throws(SetupLinkError) -> SetupStatus {
+        if let s = latest, until(s) { return s }
+        let id = UUID()
+        do {
+            return try await withDeadline(timeout, onTimeout: { self.dropWatcher(id) }) {
+                try await withCheckedThrowingContinuation { (c: CheckedContinuation<SetupStatus, Error>) in
+                    self.watchers.append((id, until, c))
+                }
+            }
+        } catch { throw Self.linkError(error) }
+    }
+
+    func close() {
+        guard !closed else { return }
+        closed = true
+        failAll(SetupLinkError.disconnected)
+        if let p = peripheral { central?.cancelPeripheralConnection(p) }
+        central?.delegate = nil
+        peripheral?.delegate = nil
+    }
+
+    // MARK: Plumbing
+
+    private func dropWatcher(_ id: UUID) {
+        if let i = watchers.firstIndex(where: { $0.id == id }) {
+            watchers.remove(at: i).c.resume(throwing: SetupLinkError.timeout)
+        }
+    }
+
+    private func got(_ s: SetupStatus) {
+        latest = s
+        var keep: [(id: UUID, until: (SetupStatus) -> Bool, c: CheckedContinuation<SetupStatus, Error>)] = []
+        for w in watchers { if w.until(s) { w.c.resume(returning: s) } else { keep.append(w) } }
+        watchers = keep
+    }
+
+    private func failAll(_ e: Error) {
+        for c in [powered, connected, discovered, subscribed, written] { c?.resume(throwing: e) }
+        powered = nil; connected = nil; discovered = nil; subscribed = nil; written = nil
+        read?.resume(throwing: e); read = nil
+        networks?.resume(throwing: e); networks = nil
+        for w in watchers { w.c.resume(throwing: e) }
+        watchers = []
+    }
+
+    /// Runs `op`; after `d` the pending operation is failed with `.timeout` (its continuation resumed by `onTimeout`
+    /// or by failing every pending one) so nothing waits forever.
+    private func withDeadline<T>(_ d: Duration, onTimeout: (() -> Void)? = nil, _ op: @escaping () async throws -> T) async throws -> T {
+        let timer = Task { [weak self] in
+            try await Task.sleep(for: d)
+            guard let self else { return }
+            if let onTimeout { onTimeout() } else { self.timeOutPending() }
+        }
+        defer { timer.cancel() }
+        return try await op()
+    }
+
+    private func timeOutPending() {
+        let e = SetupLinkError.timeout
+        for c in [powered, connected, discovered, subscribed, written] { c?.resume(throwing: e) }
+        powered = nil; connected = nil; discovered = nil; subscribed = nil; written = nil
+        read?.resume(throwing: e); read = nil
+        networks?.resume(throwing: e); networks = nil
+    }
+
+    static func linkError(_ e: Error) -> SetupLinkError {
+        if let e = e as? SetupLinkError { return e }
+        let ns = e as NSError
+        // ATT 0x13 "value not allowed": valid JSON, but a command this firmware doesn't know (claim on fw < 0.3.0).
+        if ns.domain == CBATTErrorDomain && ns.code == 0x13 { return .rejected }
+        if ns.domain == CBATTErrorDomain && (ns.code == CBATTError.insufficientAuthentication.rawValue
+                                             || ns.code == CBATTError.insufficientEncryption.rawValue) {
+            return .failed("Bluetooth pairing didn't finish. Keep the Clicker close and try again.")
+        }
+        if ns.domain == CBErrorDomain { return .disconnected }
+        return .failed("The Clicker didn't answer. Keep it close to this iPhone and try again.")
+    }
+}
+
+extension BluetoothSetupLink: CBCentralManagerDelegate, CBPeripheralDelegate {
+    nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        let state = central.state
+        MainActor.assumeIsolated {
+            switch state {
+            case .poweredOn: powered?.resume(); powered = nil
+            case .poweredOff: powered?.resume(throwing: SetupLinkError.failed("Bluetooth is off. Turn it on in Control Center, then try again.")); powered = nil
+            case .unauthorized: powered?.resume(throwing: SetupLinkError.failed("Bluetooth for PhoneBridge is off. Turn it on in Settings → PhoneBridge.")); powered = nil
+            case .unsupported: powered?.resume(throwing: SetupLinkError.failed("This iPhone can't use Bluetooth here.")); powered = nil
+            default: break
+            }
+        }
+    }
+
+    nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        MainActor.assumeIsolated { connected?.resume(); connected = nil }
+    }
+
+    nonisolated func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        MainActor.assumeIsolated { connected?.resume(throwing: error ?? SetupLinkError.disconnected); connected = nil }
+    }
+
+    nonisolated func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        MainActor.assumeIsolated { failAll(SetupLinkError.disconnected) }
+    }
+
+    nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        let service = peripheral.services?.first { $0.uuid == Self.service }
+        MainActor.assumeIsolated {
+            guard error == nil, let service else {
+                discovered?.resume(throwing: error ?? SetupLinkError.failed("This isn't a Clicker. Pick the Clicker again."))
+                discovered = nil
+                return
+            }
+            peripheral.discoverCharacteristics([Self.statusId, Self.networksId, Self.controlId], for: service)
+        }
+    }
+
+    nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        let found = service.characteristics ?? []
+        MainActor.assumeIsolated {
+            for ch in found { chars[ch.uuid] = ch }
+            if let error { discovered?.resume(throwing: error) } else { discovered?.resume() }
+            discovered = nil
+        }
+    }
+
+    nonisolated func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
+        MainActor.assumeIsolated {
+            if let error { subscribed?.resume(throwing: error) } else { subscribed?.resume() }
+            subscribed = nil
+        }
+    }
+
+    nonisolated func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        MainActor.assumeIsolated {
+            if let error { written?.resume(throwing: error) } else { written?.resume() }
+            written = nil
+        }
+    }
+
+    nonisolated func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        let uuid = characteristic.uuid
+        let value = characteristic.value ?? Data()
+        MainActor.assumeIsolated {
+            if uuid == Self.statusId {
+                if let error { read?.resume(throwing: error); read = nil; return }
+                guard let s = SetupStatus.decode(value) else {
+                    // A notification cut off at the MTU (F-30): read the whole value.
+                    if let ch = chars[Self.statusId] { peripheral.readValue(for: ch) }
+                    return
+                }
+                read?.resume(returning: s); read = nil
+                got(s)
+            } else if uuid == Self.networksId {
+                guard error == nil, let list = WifiNetworkList.decode(value) else {
+                    if error == nil, let ch = chars[Self.networksId] { peripheral.readValue(for: ch) }
+                    return
+                }
+                latestNetworks = list.networks
+                networks?.resume(returning: list.networks); networks = nil
+            }
+        }
+    }
+}
+
+// MARK: - This iPhone's Wi-Fi
+
+enum PhoneWifi {
+    /// The network this iPhone is on, when iOS tells the app (it needs the Wi-Fi information capability and location
+    /// access; without them this is nil and the person picks from the Clicker's list).
+    static func currentSSID() async -> String? {
+        await withCheckedContinuation { c in
+            NEHotspotNetwork.fetchCurrent { network in c.resume(returning: network?.ssid) }
+        }
+    }
+}

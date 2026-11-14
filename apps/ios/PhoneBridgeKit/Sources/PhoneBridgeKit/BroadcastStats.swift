@@ -94,6 +94,7 @@ public final class BroadcastStatsWriter: @unchecked Sendable {
             case .connected: $0.state = "connected"; $0.connected = true; $0.lastError = nil
             case .waiting(let retry, let reason): $0.state = "retrying in \(Int(retry)) s"; $0.connected = false; $0.lastError = reason
             case .stopped: $0.state = "stopped"; $0.connected = false
+            case .removed: $0.state = "removed"; $0.connected = false; $0.lastError = AppApiError.removedMessage
             }
         }
     }

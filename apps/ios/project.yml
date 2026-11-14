@@ -9,8 +9,8 @@ settings:
     DEVELOPMENT_TEAM: B2AA43A5CZ
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.3.0"
+    CURRENT_PROJECT_VERSION: "3"
     TARGETED_DEVICE_FAMILY: "1"
 packages:
   PhoneBridgeKit:
@@ -38,15 +38,19 @@ targets:
         UILaunchScreen: {}
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSCameraUsageDescription: Scan the pairing QR code shown in the esp-auto web app.
+        NSCameraUsageDescription: Scan the code on the computer's Add phone screen to link this iPhone.
+        # Attach Clicker (firmware LEDGER F-46): AccessorySetupKit finds the Clicker by its setup service; CoreBluetooth
+        # then talks only to the accessory the person picked (no separate Bluetooth permission prompt).
+        NSAccessorySetupSupports: [Bluetooth]
+        NSAccessorySetupBluetoothServices: [7b1e0001-5a3c-4c8e-9f2a-3d6b8e1c4f00]
+        NSBluetoothAlwaysUsageDescription: PhoneBridge talks to your Clicker over Bluetooth to attach it and set up its Wi-Fi.
         CFBundleURLTypes:
           - CFBundleURLName: com.scalexy.espauto.phonebridge.pair
             CFBundleURLSchemes: [phonebridge]
-    # Associated Domains: the website's QR (https://esp-auto.mathew.workers.dev/pair#r=…&t=…) opens the app as a Universal
-    # Link (AASA served by cloud/src/routes/wellKnown.ts). The team's automatic signing adds the capability to the App ID
-    # on the first device build with -allowProvisioningUpdates (or from Xcode). If a profile can't carry it, build with
-    # CODE_SIGN_ENTITLEMENTS=PhoneBridge/PhoneBridge-NoLinks.entitlements: everything else works, and pairing falls back
-    # to the in-app scanner and the phonebridge:// link.
+    # Associated Domains: the computer's QR (https://esp-auto.mathew.workers.dev/pair#p=…&t=…) opens the app as a
+    # Universal Link (AASA served by cloud/src/routes/wellKnown.ts) once a build from Xcode with the team account adds
+    # the capability. Command-line device builds use CODE_SIGN_ENTITLEMENTS=PhoneBridge/PhoneBridge-NoLinks.entitlements:
+    # the camera then opens /pair in Safari, whose "Open in PhoneBridge" (phonebridge://) links at once for our server.
     entitlements:
       path: PhoneBridge/PhoneBridge.entitlements
       properties:

@@ -13,11 +13,38 @@ public struct Backoff: Sendable {
     public mutating func reset() { current = nil }
 }
 
-/// The phone's socket to its rig's DeviceHub: `wss://…/ws/phone?rig=…` with a Bearer token.
-/// Sends `hello` on connect, a `"ping"` every 20 s, answers each message through `handler` one at a time,
-/// and reconnects with backoff.
+/// Close codes the server's hub uses (contracts/src/setup.ts HUB_CLOSE).
+public enum HubClose {
+    public static let replaced = 4000, tokenRotated = 4001, noReply = 4002, idle = 4003
+    /// This phone was deleted: its token is dead. Stop; the app asks for a new code.
+    public static let removed = 4004
+    /// This phone moved to another hub (attached, detached, its Clicker changed): reconnect at once, same token.
+    public static let moved = 4005
+
+    public enum Action: Equatable, Sendable { case reconnectNow, backoff, stop }
+
+    /// What to do after the socket closed with `code` (nil when it failed without a close frame).
+    public static func action(forClose code: Int?) -> Action {
+        switch code {
+        case moved: .reconnectNow
+        case removed: .stop
+        default: .backoff
+        }
+    }
+
+    /// At most this many immediate reconnects in a row (a hub that keeps answering 4005 falls back to backoff).
+    public static let maxImmediate = 3
+}
+
+/// The phone's socket to the server: `wss://…/ws/phone` with only a Bearer token; the server routes it to the hub the
+/// phone belongs to now. Sends `hello` on connect, a `"ping"` every 20 s, answers each message through `handler` one at
+/// a time, reconnects with backoff, at once after 4005 (moved), and stops for good after 4004 (removed).
 public final class HubClient: @unchecked Sendable {
-    public enum State: Equatable, Sendable { case connecting, connected, waiting(retryIn: Double, reason: String), stopped }
+    public enum State: Equatable, Sendable {
+        case connecting, connected, waiting(retryIn: Double, reason: String), stopped
+        /// Closed with 4004: this phone was removed from the account.
+        case removed
+    }
 
     public typealias Handler = @Sendable (Incoming) async -> Outgoing?
 
@@ -53,6 +80,7 @@ public final class HubClient: @unchecked Sendable {
 
     private func run() async {
         var backoff = Backoff()
+        var immediate = 0
         while !Task.isCancelled {
             onState?(.connecting)
             var req = URLRequest(url: url)
@@ -60,17 +88,28 @@ public final class HubClient: @unchecked Sendable {
             let task = session.webSocketTask(with: req)
             task.maximumMessageSize = 4 * 1024 * 1024
             task.resume()
-            let reason = await serve(task) { backoff.reset() }
+            let (reason, code) = await serve(task) { backoff.reset() }
             task.cancel(with: .goingAway, reason: nil)
             if Task.isCancelled { break }
-            let delay = backoff.next()
-            onState?(.waiting(retryIn: Double(delay.components.seconds), reason: reason))
-            try? await Task.sleep(for: delay)
+            switch HubClose.action(forClose: code) {
+            case .stop:
+                onState?(.removed)
+                return
+            case .reconnectNow where immediate < HubClose.maxImmediate:
+                immediate += 1
+                backoff.reset()
+                continue
+            case .reconnectNow, .backoff:
+                immediate = 0
+                let delay = backoff.next()
+                onState?(.waiting(retryIn: Double(delay.components.seconds), reason: reason))
+                try? await Task.sleep(for: delay)
+            }
         }
     }
 
-    /// Runs one connection until it fails; returns why.
-    private func serve(_ task: URLSessionWebSocketTask, onAlive: () -> Void) async -> String {
+    /// Runs one connection until it fails; returns why, and the close code when the server sent one.
+    private func serve(_ task: URLSessionWebSocketTask, onAlive: () -> Void) async -> (String, Int?) {
         do {
             try await task.send(.string(String(decoding: JSONEncoder().encode(hello), as: UTF8.self)))
             onState?(.connected)
@@ -90,9 +129,10 @@ public final class HubClient: @unchecked Sendable {
                     try await task.send(.string(try out.text()))
                 }
             }
-            return "cancelled"
+            return ("cancelled", nil)
         } catch {
-            return task.closeCode != .invalid ? "closed \(task.closeCode.rawValue)" : error.localizedDescription
+            let code = task.closeCode.rawValue
+            return code != URLSessionWebSocketTask.CloseCode.invalid.rawValue ? ("closed \(code)", code) : (error.localizedDescription, nil)
         }
     }
 }
