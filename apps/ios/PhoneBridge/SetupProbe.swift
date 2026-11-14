@@ -26,11 +26,20 @@ final class SetupProbe {
 
     var boardReady: Bool { boardName != nil || boardConfirmed }
 
+    /// Set by the user: iOS doesn't always report AssistiveTouch to apps (isAssistiveTouchRunning can stay false).
+    var assistiveConfirmed: Bool {
+        get { access(keyPath: \.assistiveConfirmed); return defaults.bool(forKey: Self.assistiveKey) }
+        set { withMutation(keyPath: \.assistiveConfirmed) { defaults.set(newValue, forKey: Self.assistiveKey) } }
+    }
+
+    var assistiveReady: Bool { assistiveTouch || assistiveConfirmed }
+
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var ble: BoardScanner?
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var observer: NSObjectProtocol?
     static let boardKey = "setup.boardConfirmed"
+    static let assistiveKey = "setup.assistiveConfirmed"
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
@@ -77,6 +86,7 @@ final class SetupProbe {
 
     func resetBoard() {
         boardConfirmed = false
+        assistiveConfirmed = false
     }
 
     static func sharing(from s: BroadcastStats?, now: Date = Date()) -> Sharing {

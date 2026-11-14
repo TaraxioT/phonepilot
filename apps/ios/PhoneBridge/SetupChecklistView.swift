@@ -81,7 +81,7 @@ struct SetupChecklistView: View {
     }
 
     private func boardDetail(_ probe: SetupProbe) -> String {
-        let how = "Settings → Bluetooth → tap PhoneBridge-XXXX-R (or -T)."
+        let how = "Settings → Bluetooth → tap the board (its name ends in -A)."
         return switch probe.bluetooth {
         case .unauthorized: "\(how) PhoneBridge can tick this itself if you allow Bluetooth."
         case .poweredOff: "Turn Bluetooth on, then \(how)"
@@ -91,10 +91,14 @@ struct SetupChecklistView: View {
     }
 
     private func assistiveTouchStep(_ probe: SetupProbe) -> some View {
-        ChecklistStep(phase: phase(.assistiveTouch, waiting: true), title: "AssistiveTouch on",
-                      detail: "Settings → Accessibility → Touch → AssistiveTouch. The board's pointer only moves with it on.",
-                      value: "On") {
-            Button("Open Settings") { openAppSettings() }.buttonStyle(.inlineFix)
+        ChecklistStep(phase: phase(.assistiveTouch, waiting: !probe.assistiveConfirmed), title: "AssistiveTouch on",
+                      detail: "Settings → Accessibility → Touch → AssistiveTouch. The board's pointer only moves with it on. "
+                          + "iOS doesn't always tell apps it's on: if it is, tap It's on.",
+                      value: probe.assistiveTouch ? "On" : "Confirmed by you") {
+            HStack(spacing: Space.xs) {
+                Button("It's on") { probe.assistiveConfirmed = true }.buttonStyle(.inlineFix)
+                Button("Open Settings") { openAppSettings() }.buttonStyle(.inlineSecondary)
+            }
         }
     }
 
@@ -121,7 +125,7 @@ struct SetupChecklistView: View {
         return switch s {
         case .paired: model.pairing != nil
         case .board: probe.boardReady
-        case .assistiveTouch: probe.assistiveTouch
+        case .assistiveTouch: probe.assistiveReady
         case .sharing: probe.sharing == .live
         }
     }

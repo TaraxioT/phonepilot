@@ -20,8 +20,8 @@ struct StatusView: View {
                         StatusRow(state: probe.boardReady ? .ok : .off, label: "Board",
                                   value: probe.boardName ?? (probe.boardConfirmed ? "Paired" : "Not seen over Bluetooth"))
                         InkRule()
-                        StatusRow(state: probe.assistiveTouch ? .ok : .warn, label: "AssistiveTouch",
-                                  value: probe.assistiveTouch ? "On" : "Off: the pointer won't move")
+                        StatusRow(state: probe.assistiveReady ? .ok : .warn, label: "AssistiveTouch",
+                                  value: probe.assistiveTouch ? "On" : probe.assistiveConfirmed ? "On (confirmed by you)" : "Off: the pointer won't move")
                     }
                 }
                 if let p = model.pairing {
@@ -51,7 +51,7 @@ struct StatusView: View {
     }
 
     @ViewBuilder private func hero(_ probe: SetupProbe) -> some View {
-        let ready = probe.sharing == .live && probe.boardReady && probe.assistiveTouch
+        let ready = probe.sharing == .live && probe.boardReady && probe.assistiveReady
         // Straight on the board: the lamp, one loud word, one line, and the fix when sharing is off.
         VStack(alignment: .leading, spacing: Space.s) {
             Lamp(state: ready ? .ok : (probe.sharing == .starting ? .working : .warn), label: "PhoneBridge",
