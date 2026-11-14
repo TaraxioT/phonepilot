@@ -1,0 +1,7 @@
+<!-- Neo · Clicker glyph, state "on another phone": attached to this phone but serving another one now ("Clicker on iQOO · Use it here"). Dark (outline) centre + arrow out. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 7H8A2 2 0 0 0 6 9V17A2 2 0 0 0 8 19H16A2 2 0 0 0 18 17V11.5"/>
+  <path d="M2 10.5H6M2 15.5H6M9 19V22.5M12 19V22.5M15 19V22.5"/>
+  <rect x="9.5" y="10.5" width="5" height="5" rx="1"/>
+  <path d="M17 7L22 2M17.5 2H22V6.5"/>
+</svg>
