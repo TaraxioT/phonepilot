@@ -408,7 +408,7 @@ class CaptureService : Service(), PhoneProtocol.Port {
             .setSmallIcon(R.drawable.ic_stat_phonebridge)
             .setColor(getColor(R.color.brand_accent))
             .setContentTitle("Screen sharing stopped")
-            .setContentText("Tap to resume, so the website can see the screen again")
+            .setContentText("Tap to resume, so the AI can see the screen again")
             .setContentIntent(resume)
             .setAutoCancel(true)
             .build()

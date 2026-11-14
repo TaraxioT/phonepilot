@@ -87,10 +87,10 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     const { clickerId } = await servedPhone(env, { phoneId: phone.id });
     const hub = hubFor(env, clickerId);
     // Setup must not interfere with a task: refuse while a run holds the Clicker (paused is refused by the hub).
-    if ((await hub.status()).activeRunId) throw new HubError("busy", "a task is running with this Clicker");
+    if ((await hub.status()).activeRunId) throw new HubError("busy", "A task is using this Clicker. Stop it or wait for it to finish.");
     return json(await hub.sendCommand({ cmd: { op: "tap", x, y } }));
   }
-  throw new HubError("not_found", r);
+  throw new HubError("not_found", "That isn't available.");
 }
 
 export const handleApp: Handler = async (req, env, ctx) => {

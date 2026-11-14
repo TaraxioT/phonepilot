@@ -613,13 +613,13 @@ export class DeviceHub extends DurableObject<Env> {
     if (!this.isClickerHub()) throw new HubError("needs_clicker", "Attach a Clicker so the AI can work on this phone.");
     const s = await this.ensureRoster(true);
     const phone = s.roster?.find((p) => p.id === phoneId);
-    if (!phone) throw new HubError("not_found", `phone ${phoneId}`);
-    if (await this.runHolds()) throw new HubError("busy", "a task is running with this Clicker");
+    if (!phone) throw new HubError("not_found", "That phone isn't in your account any more.");
+    if (await this.runHolds()) throw new HubError("busy", "A task is using this Clicker. Stop it or wait for it to finish.");
     const current = s.roster?.find((p) => p.id === s.activePhoneId) ?? null;
     if (!opts.attach && current?.id !== phone.id) {
       if (!s.phones[phone.id]) {
         throw new HubError("bad_request", `${phone.name} hasn't connected yet. Open PhoneBridge on it (on an iPhone, start `
-          + "screen sharing) so it can say what kind of phone it is, then try again.");
+          + "sharing the screen), then try again.");
       }
       if (current && current.platform === phone.platform && !clickerFeatures(this.fw(s)).selectPhone) {
         return { ok: false, conflict: SAME_KIND_TEXT };
@@ -672,11 +672,11 @@ export class DeviceHub extends DurableObject<Env> {
   async removePhone(phoneId: string): Promise<{ ok: true } | { ok: false; conflict: string }> {
     const s = await this.ensureRoster(true);
     const phone = s.roster?.find((p) => p.id === phoneId);
-    if (!phone) throw new HubError("not_found", `phone ${phoneId}`);
+    if (!phone) throw new HubError("not_found", "That phone isn't in your account any more.");
     if (phone.id === this.activeId(s)) {
-      return { ok: false, conflict: `${phone.name} has the Clicker. Use the Clicker on another phone first, then remove it.` };
+      return { ok: false, conflict: `${phone.name} has the Clicker. Tap Use it here on another phone first, then remove this one.` };
     }
-    if ((s.roster?.length ?? 0) <= 1) return { ok: false, conflict: `${phone.name} is this Clicker's only phone.` };
+    if ((s.roster?.length ?? 0) <= 1) return { ok: false, conflict: `${phone.name} is the only phone on this Clicker.` };
     await this.env.DB.prepare("DELETE FROM phones WHERE id = ? AND clicker_id = ?").bind(phone.id, this.rigId()).run();
     await this.phoneLeft(phone.id, CLOSE_REMOVED);
     return { ok: true };
@@ -756,7 +756,7 @@ export class DeviceHub extends DurableObject<Env> {
 
   private socketGone(ws: WebSocket, role: "bridge" | "phone"): void {
     const code = role === "bridge" ? "bridge_offline" : "phone_offline";
-    this.pending.rejectSocket(ws, () => new HubError(code, `${role} disconnected`));
+    this.pending.rejectSocket(ws, () => new HubError(code, role === "phone" ? "The phone isn't connected. Open PhoneBridge on it." : "The Clicker is offline. Check that it is plugged in and on Wi-Fi."));
   }
 
   // ── the Clicker's screen (ui, fw ≥ 0.3.0) ─────────────────────────────────
@@ -796,7 +796,7 @@ export class DeviceHub extends DurableObject<Env> {
       ws.send(JSON.stringify(env));
       console.log(`clicker ${this.rigId()}: ui ${JSON.stringify(cmd)}`);
     } catch (e) {
-      this.pending.reject(env.id, new HubError("bridge_offline", "bridge gone"));
+      this.pending.reject(env.id, new HubError("bridge_offline", "The Clicker went offline. Check that it is plugged in and on Wi-Fi."));
       console.warn(`clicker ${this.rigId()}: ui not sent`, e);
     }
   }
@@ -824,7 +824,7 @@ export class DeviceHub extends DurableObject<Env> {
   private takeRateSlot(): void {
     const now = Date.now();
     this.recentSends = this.recentSends.filter((t) => now - t < 1000);
-    if (this.recentSends.length >= RATE_LIMIT) throw new HubError("busy", `more than ${RATE_LIMIT} commands per second`);
+    if (this.recentSends.length >= RATE_LIMIT) throw new HubError("busy", "Too many actions at once. Wait a moment, then try again.");
     this.recentSends.push(now);
   }
 
@@ -837,17 +837,17 @@ export class DeviceHub extends DurableObject<Env> {
     const parsed = CommandInput.safeParse(input);
     if (!parsed.success) throw new HubError("bad_request", parsed.error.issues.map((i) => i.message).join("; "));
     const { cmd, runId } = parsed.data;
-    if (this.state().paused) throw new HubError("paused", "rig is paused");
-    if (!this.isClickerHub()) throw new HubError("bridge_offline", "this phone has no Clicker");
+    if (this.state().paused) throw new HubError("paused", "The AI was stopped on this phone. Send the task again to carry on.");
+    if (!this.isClickerHub()) throw new HubError("bridge_offline", "Attach a Clicker so the AI can work on this phone.");
     const fwNeeded = cmd.op === "select_phone" || cmd.op === "ui" || cmd.op === "set_hw";
     if (fwNeeded && !clickerFeatures(this.fw()).selectPhone) {
-      throw new HubError("unsupported_on_platform", `${cmd.op} needs Clicker firmware 0.3.0 or newer`);
+      throw new HubError("unsupported_on_platform", "Update the Clicker to use this.");
     }
     this.takeRateSlot();
     return this.enqueue(async () => {
-      if (this.state().paused) throw new HubError("paused", "rig is paused");
+      if (this.state().paused) throw new HubError("paused", "The AI was stopped on this phone. Send the task again to carry on.");
       const ws = this.socket("bridge");
-      if (!ws) throw new HubError("bridge_offline", "no bridge connected");
+      if (!ws) throw new HubError("bridge_offline", "The Clicker is offline. Check that it is plugged in and on Wi-Fi, then try again.");
       const env = CmdEnvelope.parse({ t: "cmd", id: ulid(), cmd });
       const reply = this.pending.wait<DeviceAck>(env.id, ws, ackTimeoutMs(env.cmd, this.ackBaseMs), "timeout", `no ack for ${env.cmd.op}`,
         () => this.dropSocket(ws, "bridge", CLOSE_NO_REPLY, "ack timeout"));
@@ -939,14 +939,14 @@ export class DeviceHub extends DurableObject<Env> {
     const opts = parsed.data;
     return this.enqueue(async () => {
       const ws = (await this.activePhoneSocket(phoneId))?.ws;
-      if (!ws) throw new HubError("phone_offline", "no phone connected");
+      if (!ws) throw new HubError("phone_offline", "The phone isn't connected. Open PhoneBridge on it.");
       const req = FrameRequest.parse({ ...opts, t: "frame_req", id: ulid() });
       const reply = this.pending.wait<FrameResponse | FrameError>(req.id, ws, this.frameBaseMs + opts.settleMs, "phone_offline",
         `no frame within ${this.frameBaseMs + opts.settleMs} ms`, () => this.dropSocket(ws, "phone", CLOSE_NO_REPLY, "frame timeout"));
       ws.send(JSON.stringify(req));
       const msg = await reply;
       if (msg.t === "frame_err") {
-        throw msg.err === "not_broadcasting" ? new HubError("phone_offline", "phone is not broadcasting") : new HubError("internal", `frame_err ${msg.err}`);
+        throw msg.err === "not_broadcasting" ? new HubError("phone_offline", "The phone isn't sharing its screen. Open PhoneBridge and tap Show screen to the AI.") : new HubError("internal", `frame_err ${msg.err}`);
       }
       const frame = await storeFrame(this.env.FRAMES, this.rigId(), msg);
       if (runId) await this.appendRunEvent(runId, { type: "frame", frameKey: frame.frameKey, w: frame.w, h: frame.h });
@@ -957,16 +957,16 @@ export class DeviceHub extends DurableObject<Env> {
   /** Android only: sets the phone's clipboard (in command order). */
   async setClipboard(text: string): Promise<void> {
     const parsed = ClipboardRequest.safeParse({ text });
-    if (!parsed.success) throw new HubError("bad_request", "clipboard text must be a string of at most 4000 characters");
-    if ((await this.platform()) === "ios") throw new HubError("unsupported_on_platform", "clipboard_set is Android only");
+    if (!parsed.success) throw new HubError("bad_request", "That text is too long. Keep it under 4000 characters.");
+    if ((await this.platform()) === "ios") throw new HubError("unsupported_on_platform", "Only Android phones can do this.");
     return this.enqueue(async () => {
       const ws = (await this.activePhoneSocket())?.ws;
-      if (!ws) throw new HubError("phone_offline", "no phone connected");
+      if (!ws) throw new HubError("phone_offline", "The phone isn't connected. Open PhoneBridge on it.");
       const msg = ClipboardSet.parse({ t: "clipboard_set", id: ulid(), text: parsed.data.text });
       const reply = this.pending.wait<PhoneAck>(msg.id, ws, this.frameBaseMs, "timeout", "no clipboard ack");
       ws.send(JSON.stringify(msg));
       const ack = await reply;
-      if (!ack.ok) throw new HubError("internal", "phone refused clipboard_set");
+      if (!ack.ok) throw new HubError("internal", "The phone couldn't paste that. Try again.");
     });
   }
 
@@ -974,13 +974,13 @@ export class DeviceHub extends DurableObject<Env> {
   /** The active phone's open socket, or phone_offline; unsupported_on_platform when it lacks `cap` (iOS, older apps). */
   private async phoneWith(cap: keyof PhoneCaps, why: string): Promise<WebSocket> {
     const phone = await this.activePhoneSocket();
-    if (!phone) throw new HubError("phone_offline", "no phone connected");
+    if (!phone) throw new HubError("phone_offline", "The phone isn't connected. Open PhoneBridge on it.");
     if (!phone.info?.caps?.[cap]) throw new HubError("unsupported_on_platform", why);
     return phone.ws;
   }
 
   private static treeFailure(err: TreeError["err"]): HubError {
-    return err === "no_tree" ? new HubError("unsupported_on_platform", "the Android accessibility service (PhoneBridge layout) is off")
+    return err === "no_tree" ? new HubError("unsupported_on_platform", "PhoneBridge can't see this screen. Turn on Let the AI see the screen in PhoneBridge.")
       : new HubError("internal", `tree_err ${err}`);
   }
 
@@ -1048,7 +1048,7 @@ export class DeviceHub extends DurableObject<Env> {
       ws.send(JSON.stringify(req));
       const msg = await reply;
       if (!msg.ok) {
-        throw msg.err === "not_broadcasting" ? new HubError("phone_offline", "screen capture is off on the phone")
+        throw msg.err === "not_broadcasting" ? new HubError("phone_offline", "The phone isn't sharing its screen. Open PhoneBridge and tap Show screen to the AI.")
           : new HubError("internal", `save_image failed${msg.err ? `: ${msg.err}` : ""}`);
       }
       return { name: msg.name ?? "screenshot" };
@@ -1072,10 +1072,10 @@ export class DeviceHub extends DurableObject<Env> {
       ws.send(JSON.stringify(req));
       const msg = await reply;
       if (msg.ok) return { pkg: msg.pkg ?? name, label: msg.label ?? msg.pkg ?? name };
-      if (msg.err === "not_found") throw new HubError("not_found", `no app called ${name} on the phone`);
+      if (msg.err === "not_found") throw new HubError("not_found", `There is no app called ${name} on the phone.`);
       if (msg.err === "ambiguous") {
         const list = (msg.candidates ?? []).map((c) => `${c.label} (${c.pkg})`).join(", ");
-        throw new HubError("bad_request", `several apps match ${name}${list ? `: ${list}` : ""}`);
+        throw new HubError("bad_request", `Several apps match ${name}${list ? `: ${list}` : ""}. Use the full name.`);
       }
       throw new HubError("internal", `launch failed${msg.err ? `: ${msg.err}` : ""}`);
     });
@@ -1112,7 +1112,7 @@ export class DeviceHub extends DurableObject<Env> {
   async waitApproval(id: string, waitMs = DEFAULT_WAIT_MS): Promise<{ status: ApprovalState }> {
     await this.expireOverdue();
     const row = this.approvals.get(id);
-    if (!row) throw new HubError("not_found", `approval ${id}`);
+    if (!row) throw new HubError("not_found", "That approval isn't there any more.");
     if (row.status !== "pending" || waitMs <= 0) return { status: row.status };
     const decided = await this.approvals.wait(id, Math.min(waitMs, MAX_WAIT_MS));
     return { status: decided ?? this.approvals.get(id)?.status ?? "pending" };
@@ -1122,7 +1122,7 @@ export class DeviceHub extends DurableObject<Env> {
   async decideApproval(id: string, decision: "approved" | "denied"): Promise<{ ok: boolean; status: ApprovalState }> {
     await this.expireOverdue();
     const row = this.approvals.get(id);
-    if (!row) throw new HubError("not_found", `approval ${id}`);
+    if (!row) throw new HubError("not_found", "That approval isn't there any more.");
     if (!(await this.settle(row, decision))) return { ok: false, status: this.approvals.get(id)!.status };
     return { ok: true, status: decision };
   }

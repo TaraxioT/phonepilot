@@ -18,7 +18,7 @@ const RUN_PREFIX = "run:";
 export const CLOSE_REPLACED = 4000;
 /** Close code for a runner socket that sent nothing, not even "ping", for RUNNER_STALE_MS. */
 export const CLOSE_IDLE = 4003;
-export const OFFLINE_DETAIL = "no local agent runner is connected; start it on your Mac";
+export const OFFLINE_DETAIL = "The AI isn't running on your computer. Start the AI on your Mac, then try again.";
 
 /** What the runner last told us; kept in storage so it survives hibernation. */
 interface RunnerInfo { host?: string; version?: string; connectedAt?: number; lastSeenAt?: number; activeRunIds?: string[] }
@@ -139,16 +139,16 @@ export class AgentRunner extends DurableObject<Env> {
   }
 
   override async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
-    this.pending.rejectSocket(ws, () => new HubError("runner_offline", "the local agent runner disconnected before answering"));
+    this.pending.rejectSocket(ws, () => new HubError("runner_offline", "The AI stopped responding. Start it again on your Mac, then try again."));
     try { ws.close(code, reason); } catch { /* already closed */ }
   }
 
   override async webSocketError(ws: WebSocket): Promise<void> {
-    this.pending.rejectSocket(ws, () => new HubError("runner_offline", "the local agent runner connection failed before answering"));
+    this.pending.rejectSocket(ws, () => new HubError("runner_offline", "The AI stopped responding. Start it again on your Mac, then try again."));
   }
 
   private dropSocket(ws: WebSocket, code: number, reason: string): void {
-    this.pending.rejectSocket(ws, () => new HubError("runner_offline", `the local agent runner connection was ${reason}`));
+    this.pending.rejectSocket(ws, () => new HubError("runner_offline", "The AI stopped responding. Start it again on your Mac, then try again."));
     try { ws.close(code, reason); } catch { /* already closed */ }
   }
 
@@ -168,7 +168,7 @@ export class AgentRunner extends DurableObject<Env> {
       this.pending.reject(input.runId, new HubError("runner_offline", OFFLINE_DETAIL));
     }
     const res = await reply;
-    if (res.t === "rejected") throw new HubError(res.error, res.detail ?? "the local agent runner rejected the run");
+    if (res.t === "rejected") throw new HubError(res.error, res.detail ?? "The AI couldn't start this task. Try again.");
     // From here on the watchdog guarantees the run ends even if the runner goes away. The run is already going, so a
     // failure to arm it must not report a failed start.
     try {

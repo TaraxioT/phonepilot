@@ -411,10 +411,10 @@ final class FakeClock: AttachClock, @unchecked Sendable {
 
     func testBusyClickerRefusesUseItHere() async {
         let server = FakeServer([Status.hub(active: "ph_a", run: "run_1")])
-        server.useResult = .failure(AppApiError(code: "busy", status: 409, detail: "A task is running with this Clicker. Stop it or wait until it ends."))
+        server.useResult = .failure(AppApiError(code: "busy", status: 409, detail: "A task is using this Clicker. Stop it or wait for it to finish."))
         let f = flow(server, FakePicker([]))
         await f.run(.attach, phoneId: "ph_i", accessorySetupAvailable: true)
-        XCTAssertEqual(f.phase, .failed(AttachFailure(message: "A task is running with this Clicker. Stop it or wait until it ends.")))
+        XCTAssertEqual(f.phase, .failed(AttachFailure(message: "A task is using this Clicker. Stop it or wait for it to finish.")))
     }
 
     func testSameKindOnOldFirmwareShowsTheUpdateLine() async {

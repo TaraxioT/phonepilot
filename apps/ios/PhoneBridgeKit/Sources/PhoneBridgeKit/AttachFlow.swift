@@ -342,14 +342,14 @@ public struct SystemAttachClock: AttachClock {
     }
 
     private func pickMouseIdentity(phoneId: String?) async throws {
-        phase = .preparing("The Clicker restarts as this iPhone's mouse…")
+        phase = .preparing("The Clicker is restarting for this iPhone…")
         var s = try await waitServer(timeout: timing.mouseMode) { Self.servesHereAsMouse($0) || ($0.bridge.online && $0.servedElsewhere != nil) }
         if s.servedElsewhere != nil {
             s = try await serveThisPhone()
             s = try await waitServer(timeout: timing.mouseMode) { Self.servesHereAsMouse($0) }
         }
         guard Self.servesHereAsMouse(s) else {
-            try fail(.clickerConnected, "The Clicker didn't come back as this iPhone's mouse. Check that it is plugged in, then try again.")
+            try fail(.clickerConnected, "The Clicker didn't restart for this iPhone. Check that it is plugged in, then try again.")
         }
         phase = .pickMouse
         guard await prompts.confirmMousePick() else { throw Stop(phase: .cancelled) }

@@ -75,7 +75,7 @@ sealed interface ClickerCard {
 
         /** Words for a refused Use it here, by ApiError code (the server's own detail wins when it has one). */
         fun explainUseError(code: String, detail: String?): String = when (code) {
-            "busy" -> "A task is running with the Clicker. Try again when it ends."
+            "busy" -> "A task is using this Clicker. Try again when it ends."
             "needs_clicker" -> detail ?: "Attach a Clicker first."
             else -> detail ?: "The Clicker couldn't switch to this phone. Try again."
         }

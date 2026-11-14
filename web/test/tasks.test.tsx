@@ -104,7 +104,7 @@ describe("tasks", () => {
     await user.type(await composerBox("iQOO"), "Check the battery");
     await user.click(screen.getByRole("button", { name: "Send" }));
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Not sent. The AI isn't running on your computer. Start esp-auto's AI on your Mac, then try again.");
+    expect(alert).toHaveTextContent("Not sent. The AI isn't running on your computer. Start the AI on your Mac, then try again.");
     db.runner.online = true;
     await user.click(within(alert).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(posts("/api/runs")).toHaveLength(2));

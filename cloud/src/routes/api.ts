@@ -90,7 +90,7 @@ async function setActivePhone(req: Request, env: Env, rigId: string): Promise<Re
   try {
     res = await hubFor(env, rigId).useClicker(phoneId);
   } catch (e) {
-    if (hubErrorCode(e) === "busy") return Response.json({ error: "busy", detail: "a task is running with this Clicker" }, { status: 409 });
+    if (hubErrorCode(e) === "busy") return Response.json({ error: "busy", detail: "A task is using this Clicker. Stop it or wait for it to finish." }, { status: 409 });
     throw e;
   }
   return res.ok ? json(res.status) : conflict(res.conflict);
@@ -102,10 +102,10 @@ async function setActivePhone(req: Request, env: Env, rigId: string): Promise<Re
  */
 async function deleteRig(env: Env, rigId: string): Promise<Response> {
   const usage = await rigUsage(env.DB, rigId);
-  if (usage.runs > 0) return conflict("This phone has runs in its history, so it can't be removed.");
-  if (usage.schedules > 0) return conflict("A recipe is scheduled on this phone. Remove the schedule first.");
+  if (usage.runs > 0) return conflict("This phone has tasks in its history, so it can't be removed.");
+  if (usage.schedules > 0) return conflict("A routine is scheduled on this phone. Remove the schedule first.");
   if (!(await hubFor(env, rigId).forget())) {
-    return conflict("A board has connected to this phone, so it can't be removed here. Remove phones from the board instead.");
+    return conflict("A Clicker has connected to this phone, so it can't be removed here. Detach the Clicker first.");
   }
   await deleteRigRows(env.DB, rigId);
   return noContent();
@@ -126,7 +126,7 @@ async function getRigs(env: Env): Promise<Response> {
 
 async function rigOr404(env: Env, rigId: string) {
   const rig = await getRig(env.DB, rigId);
-  if (!rig) throw new HubError("not_found", `rig ${rigId}`);
+  if (!rig) throw new HubError("not_found", "That Clicker isn't in your account any more.");
   return rig;
 }
 
@@ -138,7 +138,7 @@ export async function startRunFor(env: Env, target: { phoneId?: string | undefin
   const { phone, clickerId: rigId } = await servedPhone(env, target);
   const hub = hubFor(env, rigId);
   const runId = newRunId();
-  if (!(await hub.claimRun(runId))) return conflict("A task is already running with this Clicker.");
+  if (!(await hub.claimRun(runId))) return conflict("A task is already using this Clicker. Stop it or wait for it to finish.");
   const run: Run = { id: runId, rigId, kind: "agent", status: "queued", prompt, recipeId: null, recipeVersion: null, summary: null,
     startedAt: Date.now(), endedAt: null, phoneId: phone.id, phoneName: phone.name };
   try {
@@ -183,9 +183,9 @@ export async function stopHub(env: Env, rigId: string): Promise<RigStatus> {
 }
 
 async function getFrame(env: Env, key: string): Promise<Response> {
-  if (!key.startsWith("frames/")) throw new HubError("not_found", "frame");
+  if (!key.startsWith("frames/")) throw new HubError("not_found", "That screenshot isn't there any more.");
   const obj = await env.FRAMES.get(key);
-  if (!obj) throw new HubError("not_found", "frame");
+  if (!obj) throw new HubError("not_found", "That screenshot isn't there any more.");
   return new Response(obj.body, { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=31536000, immutable",
     ETag: obj.httpEtag } });
 }
@@ -246,7 +246,7 @@ async function route(req: Request, env: Env): Promise<Response> {
   }
   if ((p = match("/api/runs/:runId", pathname)) && m === "GET") {
     const run = await getRun(env.DB, p.runId!);
-    if (!run) throw new HubError("not_found", `run ${p.runId}`);
+    if (!run) throw new HubError("not_found", "That task isn't there any more.");
     const res: RunDetail = { run, events: await listRunEvents(env.DB, run.id) };
     return json(res);
   }
@@ -256,23 +256,23 @@ async function route(req: Request, env: Env): Promise<Response> {
     return getFrame(env, key);
   }
   if ((p = match("/api/rigs/:rigId/ws", pathname)) && m === "GET") {
-    if (!(await getRig(env.DB, p.rigId!))) throw new HubError("not_found", "rig");
+    if (!(await getRig(env.DB, p.rigId!))) throw new HubError("not_found", "That Clicker isn't in your account any more.");
     return forwardSocket(req, env, p.rigId!, "ui");
   }
   if (pathname === "/api/approvals" && m === "GET") {
     const raw = new URL(req.url).searchParams.get("status");
     const status = raw === null ? undefined : ApprovalState.safeParse(raw);
-    if (status && !status.success) throw new HubError("bad_request", "unknown status");
+    if (status && !status.success) throw new HubError("bad_request", "Choose a valid status.");
     const res: ApprovalListResponse = { approvals: await listApprovals(env.DB, status?.data) };
     return json(res);
   }
   if ((p = match("/api/approvals/:id", pathname)) && m === "POST") {
     const { decision } = await body(req, ApprovalDecision);
     const approval = await getApproval(env.DB, p.id!);
-    if (!approval) throw new HubError("not_found", `approval ${p.id}`);
+    if (!approval) throw new HubError("not_found", "That approval isn't there any more.");
     const res = await hubFor(env, approval.rigId).decideApproval(approval.id, decision);
-    if (!res.ok) return conflict(`approval is already ${res.status}`);
+    if (!res.ok) return conflict(`You already ${res.status === "approved" ? "approved" : "declined"} this.`);
     return json(await getApproval(env.DB, approval.id));
   }
-  throw new HubError("not_found", `${m} ${pathname}`);
+  throw new HubError("not_found", "That isn't available.");
 }

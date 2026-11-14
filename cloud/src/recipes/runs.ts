@@ -42,20 +42,20 @@ export function paramsProblem(recipe: Recipe, params: Record<string, string>): s
 export async function startRecipeRun(env: Env, i: { phoneId?: string | undefined; rigId?: string | undefined; recipeId: string; version?: number;
   params: Record<string, string>; trigger: RunTrigger }): Promise<{ runId: string }> {
   const row = await getRecipeRow(env.DB, i.recipeId);
-  if (!row) throw new HubError("not_found", `recipe ${i.recipeId}`);
+  if (!row) throw new HubError("not_found", "That routine isn't there any more.");
   const version = i.version ?? row.active_version;
-  if (version === null) throw new RecipeConflict(`recipe ${i.recipeId} has no active version; promote one first`);
+  if (version === null) throw new RecipeConflict("This routine has no active version. Choose a version to use, then try again.");
   const recipe = await getRecipe(env.DB, i.recipeId, version);
-  if (!recipe) throw new HubError("not_found", `recipe ${i.recipeId} v${version}`);
+  if (!recipe) throw new HubError("not_found", "That routine isn't there any more.");
   const { phone, clickerId } = await servedPhone(env, { phoneId: i.phoneId, rigId: i.rigId });
-  if (recipe.platform !== phone.platform) throw new HubError("bad_request", `this routine is for ${recipe.platform === "ios" ? "an iPhone" : "an Android phone"}, ${phone.name} is ${phone.platform === "ios" ? "an iPhone" : "an Android phone"}`);
+  if (recipe.platform !== phone.platform) throw new HubError("bad_request", `This routine is for ${recipe.platform === "ios" ? "an iPhone" : "an Android phone"}, but ${phone.name} is ${phone.platform === "ios" ? "an iPhone" : "an Android phone"}.`);
   const problem = paramsProblem(recipe, i.params);
   if (problem) throw new HubError("bad_request", problem);
 
   const runId = newRunId();
   const hub = hubFor(env, clickerId);
   // The Clicker's DeviceHub owns "one run per Clicker" for agent and recipe runs alike (lane C ruling 7).
-  if (!(await hub.claimRun(runId))) throw new RecipeConflict("A task is already running with this Clicker.");
+  if (!(await hub.claimRun(runId))) throw new RecipeConflict("A task is already using this Clicker. Stop it or wait for it to finish.");
   try {
     await insertRun(env.DB, { id: runId, rigId: clickerId, kind: "recipe", status: "queued", prompt: null,
       recipeId: recipe.id, recipeVersion: version, summary: null, startedAt: Date.now(), endedAt: null, phoneId: phone.id, phoneName: phone.name });
@@ -115,7 +115,7 @@ export function workflowDeps(env: Env, p: RecipeRunParams): RecipeRunDeps {
     requireApprovals: approvalsRequired(env as Env & { REQUIRE_APPROVALS?: string }),
     loadRecipe: async (recipeId, version) => {
       const r = await getRecipe(env.DB, recipeId, version);
-      if (!r) throw new HubError("not_found", `recipe ${recipeId} v${version}`);
+      if (!r) throw new HubError("not_found", "That routine isn't there any more.");
       return r;
     },
     setRunStatus: async (status, summary) => {

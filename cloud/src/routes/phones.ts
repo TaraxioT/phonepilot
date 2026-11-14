@@ -89,7 +89,7 @@ export async function handlePhoneRoutes(req: Request, env: Env, pathname: string
         return json(await hubOf(env, { id: phoneId, clickerId }).sendCommand(input));
       }
       default:
-        throw new HubError("not_found", `${m} ${pathname}`);
+        throw new HubError("not_found", "That isn't available.");
     }
   }
   return null;

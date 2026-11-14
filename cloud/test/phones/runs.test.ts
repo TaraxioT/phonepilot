@@ -49,7 +49,7 @@ describe("POST /api/runs by phone", () => {
     await linkedPhone(c.clickerId, "ios");
     await expectNeedsClicker(await apiPost("/api/runs", { phoneId: a.phoneId, prompt: "x" }), /Use it here/);
     const lonely = await addClicker();
-    await expectNeedsClicker(await apiPost("/api/runs", { rigId: lonely.clickerId, prompt: "x" }), /isn't serving a phone/);
+    await expectNeedsClicker(await apiPost("/api/runs", { rigId: lonely.clickerId, prompt: "x" }), /No phone is using this Clicker/);
   });
 
   it("the served phone → 201; the run row and StartAgentRun carry the phone's id and name; GET /api/runs?phoneId=", async () => {

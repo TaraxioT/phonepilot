@@ -159,7 +159,7 @@ describe("runAgent", () => {
     const p = runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: ctl.signal, queryImpl: q });
     await new Promise((r) => setTimeout(r, 5));
     ctl.abort(new RunStop("clicker"));
-    expect(await p).toMatchObject({ outcome: "failed", summary: "The Clicker can't reach this phone any more, so the run was stopped." });
+    expect(await p).toMatchObject({ outcome: "failed", summary: "The Clicker can't reach this phone any more, so the task was stopped. Check the Clicker, then try again." });
   });
 
   it("an error result → done failed", async () => {
@@ -243,7 +243,7 @@ describe("runAgent", () => {
     ctl.abort(new RunStop("shutdown"));
     const out = await p;
     expect(out.outcome).toBe("failed");
-    expect(out.summary).toContain("local runner was stopped");
+    expect(out.summary).toContain("The AI was stopped");
     expect(events.at(-1)).toMatchObject({ type: "done", outcome: "failed" });
   });
 
@@ -435,8 +435,8 @@ describe("runAgent", () => {
     const { events, sink } = collect();
     const out = await runAgent(input, { hub: new FakeHub(), events: sink, signal: new AbortController().signal, queryImpl: q });
     expect(out.outcome).toBe("failed");
-    expect(out.summary).toContain("using an API key (ANTHROPIC_API_KEY), not your claude login");
-    expect(out.summary).toContain("Unset ANTHROPIC_API_KEY");
+    expect(out.summary).toContain("using an API key (ANTHROPIC_API_KEY) instead of your Claude login");
+    expect(out.summary).toContain("remove ANTHROPIC_API_KEY");
     expect(afterInit).toBe(false);
     expect(seen[0]!.options.abortController!.signal.aborted).toBe(true);
     expect(events.filter((e) => e.type === "agent_text")).toEqual([]);

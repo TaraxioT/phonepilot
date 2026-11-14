@@ -70,7 +70,7 @@ describe("getTree", () => {
     answer(phone, "tree_req", (r) => ({ t: "tree_err", id: r.id, err: "no_tree" }));
     const e = await rejection(hub.getTree({}));
     expect(hubErrorCode(e)).toBe("unsupported_on_platform");
-    expect((e as Error).message).toContain("accessibility service");
+    expect((e as Error).message).toContain("Let the AI see the screen");
   });
 
   it("tree_err internal → internal", async () => {
@@ -189,7 +189,7 @@ describe("saveScreenshot", () => {
     answer(phone, "save_image_req", (r) => ({ t: "save_image", id: r.id, ok: false, err: "not_broadcasting" }));
     const e = await rejection(hub.saveScreenshot({}));
     expect(hubErrorCode(e)).toBe("phone_offline");
-    expect((e as Error).message).toContain("screen capture is off");
+    expect((e as Error).message).toContain("isn't sharing its screen");
   });
 
   it("internal → internal", async () => {

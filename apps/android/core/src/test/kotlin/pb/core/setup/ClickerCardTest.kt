@@ -82,7 +82,7 @@ class ClickerCardTest {
     }
 
     @Test fun `use-it-here errors read plainly`() {
-        assertEquals("A task is running with the Clicker. Try again when it ends.", ClickerCard.explainUseError("busy", "a task is running"))
+        assertEquals("A task is using this Clicker. Try again when it ends.", ClickerCard.explainUseError("busy", "a task is running"))
         assertEquals("Update the Clicker to 0.3.0 to switch between two iPhones", ClickerCard.explainUseError("conflict", "Update the Clicker to 0.3.0 to switch between two iPhones"))
         assertEquals("The Clicker couldn't switch to this phone. Try again.", ClickerCard.explainUseError("http_500", null))
     }

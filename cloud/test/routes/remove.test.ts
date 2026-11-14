@@ -58,10 +58,10 @@ describe("DELETE /api/rigs/:rigId", () => {
     const rig = await createRig("ios");
     const bridge = await openBridge(rig.rigId, rig.bridgeToken);
     await waitFor(async () => (await hubFor(env, rig.rigId).status()).bridge.online);
-    await expectConflict(await api(`/api/rigs/${rig.rigId}`, { method: "DELETE" }), /board has connected/);
+    await expectConflict(await api(`/api/rigs/${rig.rigId}`, { method: "DELETE" }), /Clicker has connected/);
     bridge.ws.close(1000, "bye");
     await waitFor(async () => !(await hubFor(env, rig.rigId).status()).bridge.online);
-    await expectConflict(await api(`/api/rigs/${rig.rigId}`, { method: "DELETE" }), /board has connected/);
+    await expectConflict(await api(`/api/rigs/${rig.rigId}`, { method: "DELETE" }), /Clicker has connected/);
     expect(await count("SELECT COUNT(*) AS c FROM rigs WHERE id = ?", rig.rigId)).toBe(1);
     expect((await hubFor(env, rig.rigId).status()).bridge.lastSeen).not.toBeNull();
   });
@@ -70,7 +70,7 @@ describe("DELETE /api/rigs/:rigId", () => {
     const withRun = await createRig("android");
     await env.DB.prepare(`INSERT INTO runs (id, rig_id, kind, status, prompt, recipe_id, recipe_version, summary, started_at, ended_at)
       VALUES (?, ?, 'agent', 'succeeded', 'x', NULL, NULL, NULL, ?, ?)`).bind(`run_${withRun.rigId}`, withRun.rigId, Date.now(), Date.now()).run();
-    await expectConflict(await api(`/api/rigs/${withRun.rigId}`, { method: "DELETE" }), /runs/);
+    await expectConflict(await api(`/api/rigs/${withRun.rigId}`, { method: "DELETE" }), /tasks/);
 
     const scheduled = await createRig("android");
     await env.DB.prepare("INSERT INTO schedules (recipe_id, rig_id, cron, params_json, next_run_at) VALUES (?, ?, '0 9 * * *', '{}', ?)")

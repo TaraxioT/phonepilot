@@ -34,7 +34,7 @@ export function Settings() {
           {runner.data ? (
             <p className="fact-line">
               <StatusDot state={runner.data.online ? "ready" : "offline"} />
-              {runner.data.online ? `Ready on ${runner.data.host ?? "your Mac"}` : "Not running. Start esp-auto's AI on your Mac to give tasks."}
+              {runner.data.online ? `Ready on ${runner.data.host ?? "your Mac"}` : "Not running. Start the AI on your Mac to give tasks."}
             </p>
           ) : <p className="muted">Checking…</p>}
         </Card>

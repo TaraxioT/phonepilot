@@ -130,7 +130,7 @@ function ClickerCard({ phone, onAttach }: { phone: PhoneSummary; onAttach: () =>
   const update = c.updateTo
     ? c.state === "elsewhere"
       ? `Update the Clicker to ${c.updateTo} to switch between two ${kind}.`
-      : `Update the Clicker to ${c.updateTo} to attach it from inside PhoneBridge. Until then, pair it in the iPhone's Settings → Bluetooth.`
+      : `Update the Clicker to ${c.updateTo} to attach it from inside PhoneBridge. Until then, attach it in the iPhone's Settings → Bluetooth.`
     : null;
   const error = use.error ?? detach.error;
 

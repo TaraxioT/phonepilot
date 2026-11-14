@@ -44,11 +44,11 @@ export class RunStop extends Error {
 }
 
 function stopSummary(stop: RunStop, idleMs: number, limitMs: number): string {
-  if (stop.kind === "shutdown") return "The local runner was stopped (Mac shutting down, the runner restarting or updating) while the run was going; it did not finish.";
+  if (stop.kind === "shutdown") return "The AI was stopped (your Mac shut down or the AI restarted), so this task didn't finish. Send it again.";
   if (stop.kind === "api_key") return stop.detail ?? apiKeySummary("unknown");
-  if (stop.kind === "clicker") return stop.detail ?? "The Clicker can't reach this phone any more, so the run was stopped.";
-  if (stop.kind === "stalled") return `The run made no progress for ${Math.round(idleMs / 60_000)} min (the model or a tool stopped responding), so it was stopped.`;
-  return `The run hit its ${Math.round(limitMs / 60_000)} min limit and was stopped.`;
+  if (stop.kind === "clicker") return stop.detail ?? "The Clicker can't reach this phone any more, so the task was stopped. Check the Clicker, then try again.";
+  if (stop.kind === "stalled") return `The AI made no progress for ${Math.round(idleMs / 60_000)} min, so the task was stopped. Try again.`;
+  return `The task hit its ${Math.round(limitMs / 60_000)} min limit and was stopped. Try a smaller task.`;
 }
 
 export type Outcome = "succeeded" | "failed" | "cancelled";
@@ -127,8 +127,8 @@ const LOGIN_SOURCES: ReadonlySet<string> = new Set<ApiKeySource>(["none", "oauth
 export const usesClaudeLogin = (apiKeySource: string | undefined): boolean => apiKeySource !== undefined && LOGIN_SOURCES.has(apiKeySource);
 
 export function apiKeySummary(source: string): string {
-  return `The runner is using an API key (${source}), not your claude login, so the run was stopped. Unset ANTHROPIC_API_KEY ` +
-    "(and any apiKeyHelper or Console /login key) on the runner's Mac, run `claude auth login` with your Claude subscription, and restart the runner.";
+  return `The AI is using an API key (${source}) instead of your Claude login, so the task was stopped. On your Mac, remove ANTHROPIC_API_KEY ` +
+    "(and any apiKeyHelper or Console key), run `claude auth login` with your Claude subscription, then restart the AI.";
 }
 
 /** The Clicker's current mode, else the platform default (Android digitizer, iOS absolute mouse). */
@@ -173,13 +173,13 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
   }, deps.watchdog?.everyMs ?? 15_000);
 
   let outcome: Outcome = "failed";
-  let summary = "the agent ended without a result";
+  let summary = "The AI stopped without an answer. Try again.";
   let costUsd: number | undefined;
   /** A stopped run: the user's cancel, or a RunStop (runner shutdown, watchdog, API key guard, Clicker lost). */
   const stopped = (): [Outcome, string] | null => {
     if (!abortController.signal.aborted) return null;
     const r: unknown = abortController.signal.reason;
-    return r instanceof RunStop ? ["failed", stopSummary(r, idleMs, limitMs)] : ["cancelled", "cancelled by the user"];
+    return r instanceof RunStop ? ["failed", stopSummary(r, idleMs, limitMs)] : ["cancelled", "You stopped this task."];
   };
   const status = statusForPhone(input, deps.status);
   if (deps.status && !status) console.warn(`run ${input.runId}: the Clicker serves another phone, not ${phoneLabelOf(input)}; its status is ignored`);

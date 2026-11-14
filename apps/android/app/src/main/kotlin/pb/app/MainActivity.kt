@@ -106,11 +106,11 @@ class MainActivity : ComponentActivity(), Host {
             PairingTrust.Decision.ALREADY_LINKED -> toast("This phone is already linked")
             PairingTrust.Decision.LINK -> linkNow(p, current)
             PairingTrust.Decision.CONFIRM -> AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Link to this server?")
+                .setTitle("Link this phone to ${Uri.parse(p.origin).host ?: p.origin}?")
                 .setMessage(buildString {
-                    append("The AI on this server will see this phone's screen:\n\n${p.origin}")
-                    if (current != null) append("\n\nThis replaces the link to ${current.origin}.")
-                    append("\n\nOnly continue if it's your own server.")
+                    append("The AI there will see this phone's screen.")
+                    if (current != null) append("\n\nThis replaces the link to ${Uri.parse(current.origin).host ?: current.origin}.")
+                    append("\n\nOnly continue if it's your own esp-auto.")
                 })
                 .setPositiveButton("Link") { _, _ -> linkNow(p, current) }
                 .setNegativeButton("Cancel", null)

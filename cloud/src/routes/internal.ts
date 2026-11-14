@@ -32,7 +32,7 @@ import { startRunFor } from "./api.js";
 import { body, conflict, json, match, noContent, optionalBody, hubErrorResponse } from "./router.js";
 
 async function rigHub(env: Env, rigId: string) {
-  if (!(await getRig(env.DB, rigId))) throw new HubError("not_found", `rig ${rigId}`);
+  if (!(await getRig(env.DB, rigId))) throw new HubError("not_found", "That Clicker isn't in your account any more.");
   return hubFor(env, rigId);
 }
 

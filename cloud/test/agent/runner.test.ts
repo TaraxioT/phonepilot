@@ -91,7 +91,7 @@ describe("AgentRunner", () => {
     expect(await stub.status()).toEqual({ online: false, activeRunIds: [] });
     const err = await rejection(stub.startRun(input("run_x")));
     expect(hubErrorCode(err)).toBe("runner_offline");
-    expect(String((err as Error).message)).toContain("start it on your Mac");
+    expect(String((err as Error).message)).toContain("Start the AI on your Mac");
   });
 
   it("start → accepted: sends the run, tracks it and arms the watchdog", async () => {
@@ -173,7 +173,7 @@ describe("AgentRunner watchdog", () => {
     expect(await runDurableObjectAlarm(stub)).toBe(true);
     const run = await getRun(env.DB, runId);
     expect(run).toMatchObject({ status: "failed" });
-    expect(run!.summary).toContain("local runner restarted and no longer has this run");
+    expect(run!.summary).toContain("The AI restarted and lost this task");
     expect((await hub.status()).activeRunId).toBeNull();
     expect(await runner.next((m) => m.t === "cancel")).toEqual({ t: "cancel", runId });
     expect(await tracked(stub)).toEqual([]);

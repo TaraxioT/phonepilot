@@ -60,7 +60,7 @@ class AppApi(private val pairing: () -> PairingPayload?, private val onRemoved: 
 
     private fun explain(code: String, http: Int, detail: String?): String = when {
         code == "bridge_offline" -> "The Clicker is offline. Check that it's plugged in and on Wi-Fi."
-        code == "busy" -> "A task is running with the Clicker. Try again when it ends."
+        code == "busy" -> "A task is using this Clicker. Try again when it ends."
         code == "paused" -> "Tasks are paused on the computer. Resume them, then try again."
         code == "needs_clicker" -> detail ?: "Attach a Clicker first."
         code == "not_found" -> "esp-auto doesn't know that Clicker."

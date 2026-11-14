@@ -77,9 +77,23 @@ const meta = (f: Frame): FrameMeta => {
 const asFrame = (m: FrameMeta): Frame => ({ ...m, jpeg: new Uint8Array() });
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+const FAILURE_TEXT: Record<string, string> = {
+  text_not_found: "The AI couldn't find the text on the screen.",
+  expect_timeout: "The screen never showed what the routine expected.",
+  phone_offline: "The phone isn't connected. Open PhoneBridge on it.",
+  bridge_offline: "The Clicker is offline. Check that it is plugged in and on Wi-Fi.",
+  paused: "The AI was stopped on this phone.",
+  approval_denied: "You declined this step.",
+  approval_required: "This step needs your approval.",
+};
+
+function failureText(error: string, detail: string): string {
+  return FAILURE_TEXT[error] ?? (detail || "Something went wrong.");
+}
+
 /** Why a repair run did not start, for the recipe run summary. */
 function repairStartProblem(e: unknown): string {
-  if (hubErrorCode(e) === "runner_offline") return "the local agent runner is offline; start it on your Mac";
+  if (hubErrorCode(e) === "runner_offline") return "The AI isn't running on your computer. Start the AI on your Mac, then try again.";
   return errText(e).slice(0, 200);
 }
 
@@ -168,8 +182,8 @@ export async function runRecipe(p: RecipeRunParams, deps: RecipeRunDeps, step: S
 
     const outcome = failure ? "failed" : "succeeded";
     const summary = failure
-      ? `step ${failure.index + 1} (${rec.steps[failure.index]!.op}) failed: ${failure.error}${failure.detail ? ` (${failure.detail})` : ""}`
-      : `recipe "${rec.name}" v${rec.version} finished ${rec.steps.length} steps`;
+      ? `Routine stopped at step ${failure.index + 1}: ${failureText(failure.error, failure.detail)}`
+      : `Routine "${rec.name}" finished (${rec.steps.length} steps)`;
     await step.do("finish", NO_RETRY, () => close(deps, outcome, summary));
 
     if (failure && REPAIRABLE.includes(failure.error)) {
@@ -184,12 +198,12 @@ export async function runRecipe(p: RecipeRunParams, deps: RecipeRunDeps, step: S
       });
       const repairRunId = repair?.runId ?? null;
       return repairRunId
-        ? { outcome, summary: `${summary}; repair run ${repairRunId} started`, repairRunId }
-        : { outcome, summary: `${summary}; repair run could not start${repair?.why ? ` (${repair.why})` : ""}` };
+        ? { outcome, summary: `${summary}. The AI is fixing the routine.`, repairRunId }
+        : { outcome, summary: `${summary}. The AI couldn't start fixing it${repair?.why ? `: ${repair.why}` : ""}.` };
     }
     return { outcome, summary };
   } catch (e) {
-    const summary = `recipe run failed: ${errText(e)}`;
+    const summary = `Routine failed: ${errText(e)}`;
     await step.do("fail", NO_RETRY, () => close(deps, "failed", summary));
     return { outcome: "failed", summary };
   }

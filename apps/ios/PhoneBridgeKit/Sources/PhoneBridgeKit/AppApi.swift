@@ -178,9 +178,9 @@ public struct AppApiError: Error, Equatable, Sendable {
         if isRemoved { return Self.removedMessage }
         switch code {
         case "network": return "Can't reach esp-auto. Check this iPhone's internet connection."
-        case "busy": return "A task is running with this Clicker. Stop it or wait until it ends."
+        case "busy": return "A task is using this Clicker. Stop it or wait for it to finish."
         case "bridge_offline": return "The Clicker is offline. Check that it is plugged in and on Wi-Fi."
-        case "paused": return "esp-auto is paused on the computer. Resume it there, then try again."
+        case "paused": return "Tasks are paused on the computer. Resume them there, then try again."
         case "timeout": return "The Clicker didn't answer in time. Try again."
         case "bad_response": return "esp-auto sent something this app can't read. Update PhoneBridge."
         // Both carry a sentence written for people ("Attach a Clicker…", "Update the Clicker to 0.3.0…").
@@ -191,7 +191,7 @@ public struct AppApiError: Error, Equatable, Sendable {
             if let d = detail, d.hasPrefix("GET /") || d.hasPrefix("POST /") { return "esp-auto needs an update to do this." }
             return "That Clicker isn't in your account."
         default:
-            return Self.plain(detail) ?? "Something went wrong on esp-auto. Try again."
+            return Self.plain(detail) ?? "Something went wrong. Try again."
         }
     }
 

@@ -119,8 +119,8 @@ final class AppApiTests: XCTestCase {
     func testErrorsSayWhatHappenedAndWhatToDo() {
         func message(_ status: Int, _ body: String) -> String { AppApiClient.error(Data(body.utf8), status: status).message }
         XCTAssertEqual(message(401, #"{"error":"unauthorized","detail":"phone token required"}"#), AppApiError.removedMessage)
-        XCTAssertEqual(message(409, #"{"error":"busy","detail":"A task is running with this Clicker. Stop it or wait until it ends."}"#),
-                       "A task is running with this Clicker. Stop it or wait until it ends.")
+        XCTAssertEqual(message(409, #"{"error":"busy","detail":"A task is using this Clicker. Stop it or wait for it to finish."}"#),
+                       "A task is using this Clicker. Stop it or wait for it to finish.")
         XCTAssertEqual(message(409, #"{"error":"conflict","detail":"Update the Clicker to 0.3.0 to switch between two iPhones (or two Android phones)."}"#),
                        "Update the Clicker to 0.3.0 to switch between two iPhones (or two Android phones).")
         XCTAssertEqual(message(409, #"{"error":"needs_clicker"}"#), "Attach a Clicker so the AI can work on this phone.")
@@ -128,7 +128,7 @@ final class AppApiTests: XCTestCase {
         XCTAssertEqual(message(404, #"{"error":"not_found","detail":"POST /app/test-tap"}"#), "esp-auto needs an update to do this.")
         XCTAssertEqual(message(503, #"{"error":"bridge_offline","detail":"bridge offline"}"#),
                        "The Clicker is offline. Check that it is plugged in and on Wi-Fi.")
-        XCTAssertEqual(message(502, "<html>"), "Something went wrong on esp-auto. Try again.")
+        XCTAssertEqual(message(502, "<html>"), "Something went wrong. Try again.")
         XCTAssertTrue(AppApiClient.error(Data(), status: 401).isRemoved)
         for word in ["rig", "board", "bridge", "hub", "token", "device"] {
             for e in ["unauthorized", "busy", "bridge_offline", "paused", "timeout", "network", "bad_response", "needs_clicker", "not_found"] {

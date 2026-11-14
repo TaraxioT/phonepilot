@@ -466,7 +466,7 @@ class AttachFlowTest {
         assertEquals(5, later.calls)
         val never = UseHere.run(FakeUse(connectAfter = 1_000), timeoutMs = 10_000)
         assertEquals(UseHere.NOT_YET, (never as UseHere.Result.Waiting).text)
-        assertEquals(UseHere.Result.Refused("A task is running with the Clicker. Try again when it ends."),
+        assertEquals(UseHere.Result.Refused("A task is using this Clicker. Try again when it ends."),
             UseHere.run(FakeUse(refuse = AppApiException("busy", "x"))))
         assertEquals(UseHere.Result.Refused("Update the Clicker to 0.3.0 to switch between two Android phones"),
             UseHere.run(FakeUse(refuse = AppApiException("conflict", "Update the Clicker to 0.3.0 to switch between two Android phones"))))

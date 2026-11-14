@@ -27,7 +27,7 @@ object StepWords {
     const val CANT_REACH = "The Clicker can't reach esp-auto. Check the Wi-Fi."
     const val TAP_MISSED = "The test tap didn't land. Try again."
     const val NOT_HERE = "The Clicker didn't connect to this phone. Keep it close and try again."
-    const val BUSY = "A task is running with this Clicker. Try again when it ends."
+    const val BUSY = "A task is using this Clicker. Try again when it ends."
     const val STOPPED = "Stopped on the phone. Start again from PhoneBridge."
 }
 

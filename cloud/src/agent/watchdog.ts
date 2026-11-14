@@ -29,7 +29,7 @@ export function runVerdict(run: Run | null, view: RunnerView, lastEventAt: numbe
     return { kind: "fail", summary: `The local agent runner went offline${silent} while the run was going, so the run did not finish.` };
   }
   if (view.runIds && !view.runIds.includes(run.id)) {
-    return { kind: "fail", summary: "The local runner restarted and no longer has this run, so the run did not finish." };
+    return { kind: "fail", summary: "The AI restarted and lost this task, so it didn't finish. Send it again." };
   }
   const idle = now - (lastEventAt ?? run.startedAt);
   const limit = run.status === "waiting_approval" ? APPROVAL_STALL_MS : STALL_MS;

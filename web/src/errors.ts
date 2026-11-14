@@ -5,7 +5,7 @@ const TEXT: Record<string, string> = {
   needs_clicker: "Attach a Clicker so the AI can work on this phone.",
   phone_offline: "The phone isn't connected. Open PhoneBridge on it.",
   bridge_offline: "The Clicker is offline. Check that it is plugged in and on Wi-Fi, then try again.",
-  runner_offline: "The AI isn't running on your computer. Start esp-auto's AI on your Mac, then try again.",
+  runner_offline: "The AI isn't running on your computer. Start the AI on your Mac, then try again.",
   paused: "The AI was stopped on this phone. Send the task again to carry on.",
   busy: "The AI is busy with another task on this Clicker. Wait for it to finish, or stop it.",
   timeout: "The Clicker didn't answer in time. Try again.",
@@ -14,7 +14,7 @@ const TEXT: Record<string, string> = {
   not_implemented: "This isn't available yet.",
   unsupported_on_platform: "This phone can't do that.",
   bad_request: "That didn't look right. Check it and try again.",
-  bad_response: "esp-auto sent a reply this page doesn't understand. Reload the page.",
+  bad_response: "esp-auto sent something this page can't read. Reload the page.",
   network_error: "Couldn't reach esp-auto. Check your connection.",
   internal: "esp-auto hit a problem. Try again.",
 };

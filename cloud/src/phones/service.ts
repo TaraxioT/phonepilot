@@ -35,7 +35,7 @@ export class Refused extends Error {
   }
 }
 
-const BUSY_TEXT = "A task is running with this Clicker. Stop it or wait until it ends.";
+const BUSY_TEXT = "A task is using this Clicker. Stop it or wait for it to finish.";
 const busy = (): Refused => new Refused("busy", BUSY_TEXT);
 
 /** Hub busy (a run holds the Clicker) arrives over RPC as "busy: …": turn it into the 409 the routes return. */
@@ -57,7 +57,7 @@ async function useOn(env: Env, clickerId: string, phoneId: string, attach: boole
 
 export async function phoneOr404(env: Env, phoneId: string): Promise<PhoneRow> {
   const phone = await getPhone(env.DB, phoneId);
-  if (!phone) throw new HubError("not_found", `phone ${phoneId}`);
+  if (!phone) throw new HubError("not_found", "That phone isn't in your account any more.");
   return phone;
 }
 
@@ -139,7 +139,7 @@ async function runOnPhone(env: Env, clickerId: string, phoneId: string): Promise
  */
 export async function attachPhone(env: Env, phoneId: string, clickerId: string): Promise<RigStatus> {
   const phone = await phoneOr404(env, phoneId);
-  if (clickerId.startsWith(PHONE_HUB_PREFIX) || !(await getClicker(env.DB, clickerId))) throw new HubError("not_found", "Clicker");
+  if (clickerId.startsWith(PHONE_HUB_PREFIX) || !(await getClicker(env.DB, clickerId))) throw new HubError("not_found", "That Clicker isn't in your account any more.");
   const target = hubFor(env, clickerId);
   if (await target.busy()) throw busy();
   if (phone.clickerId !== clickerId) {
@@ -221,7 +221,7 @@ export async function rotateBridgeToken(env: Env, phone: PhoneRow): Promise<stri
   if (!phone.clickerId) throw new HubError("needs_clicker", NEEDS_CLICKER);
   // New hash first, so a Clicker reconnecting with the old token in between is refused; then drop the open socket.
   const bridgeToken = newToken();
-  if (!(await setBridgeTokenHash(env.DB, phone.clickerId, await sha256Hex(bridgeToken)))) throw new HubError("not_found", "Clicker");
+  if (!(await setBridgeTokenHash(env.DB, phone.clickerId, await sha256Hex(bridgeToken)))) throw new HubError("not_found", "That Clicker isn't in your account any more.");
   await hubFor(env, phone.clickerId).dropBridge();
   return bridgeToken;
 }
@@ -237,15 +237,15 @@ export async function servedPhone(env: Env, target: { phoneId?: string | undefin
     phone = await phoneOr404(env, target.phoneId);
   } else if (target.rigId) {
     const clicker = await getClicker(env.DB, target.rigId);
-    if (!clicker) throw new HubError("not_found", `rig ${target.rigId}`);
+    if (!clicker) throw new HubError("not_found", "That Clicker isn't in your account any more.");
     phone = clicker.activePhoneId ? await getPhone(env.DB, clicker.activePhoneId) : null;
-    if (!phone || phone.clickerId !== clicker.id) throw new HubError("needs_clicker", "This Clicker isn't serving a phone. Tap Use it here on a phone first.");
+    if (!phone || phone.clickerId !== clicker.id) throw new HubError("needs_clicker", "No phone is using this Clicker. Tap Use it here on a phone first.");
   } else {
-    throw new HubError("bad_request", "phoneId is required");
+    throw new HubError("bad_request", "Choose a phone.");
   }
   if (!phone.clickerId) throw new HubError("needs_clicker", NEEDS_CLICKER);
   if ((await getActivePhoneId(env.DB, phone.clickerId)) !== phone.id) {
-    throw new HubError("needs_clicker", `The Clicker is on another phone. Tap Use it here on ${phone.name} first.`);
+    throw new HubError("needs_clicker", `The Clicker is on another phone. Tap Use it here on ${phone.name}, then try again.`);
   }
   return { phone, clickerId: phone.clickerId };
 }

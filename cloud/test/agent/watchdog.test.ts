@@ -36,7 +36,7 @@ describe("runVerdict", () => {
 
   it("fails the run when the runner no longer has it", () => {
     const v = runVerdict(run(), { lastSeenAt: now - 5_000, runIds: [] }, now - 5_000, now);
-    expect(v.kind === "fail" && v.summary).toContain("local runner restarted and no longer has this run");
+    expect(v.kind === "fail" && v.summary).toContain("The AI restarted and lost this task");
   });
 
   it("fails a run without events for too long, allowing longer while waiting for an approval", () => {

@@ -213,7 +213,7 @@ class BleClickerRadio(private val ctx: Context) : ClickerRadio {
             BluetoothGatt.GATT_SUCCESS -> p.complete(value)
             BluetoothGatt.GATT_INSUFFICIENT_AUTHENTICATION, BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION ->
                 p.completeExceptionally(RadioException(StepWords.PAIRING_FAILED, status))
-            else -> p.completeExceptionally(RadioException("The Clicker said no to that (Bluetooth error $status). Try again.", status))
+            else -> p.completeExceptionally(RadioException("The Clicker refused that. Try again.", status))
         }
     }
 
@@ -236,7 +236,7 @@ class BleClickerRadio(private val ctx: Context) : ClickerRadio {
             if (!started) throw RadioException("Bluetooth is busy. Try again.")
             withTimeout(OP_MS) { d.await() }
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-            throw RadioException("The Clicker didn't answer ($what). Keep it close and try again.")
+            throw RadioException("The Clicker didn't answer. Keep it close and try again.")
         } finally { pending = null }
     }
 

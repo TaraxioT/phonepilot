@@ -196,7 +196,7 @@ struct AttachSheet: View {
             Card { waitingLine }
         case .pickMouse:
             Card(label: "One more pick") {
-                Text("The Clicker restarted as this iPhone's mouse. Pick it once more so iOS connects that side.")
+                Text("The Clicker restarted for this iPhone. Pick it once more so iOS connects it.")
                     .neo(.body).foregroundStyle(Neo.ink).fixedSize(horizontal: false, vertical: true)
             }
         case .settings(let bt):

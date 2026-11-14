@@ -95,7 +95,7 @@ final class AppModel {
             pairError = switch e {
             case .wrongScheme, .notPairLink: "That isn't a PhoneBridge code. Scan the code on the computer's Add phone screen."
             case .missingField: "That link is incomplete. Make a new code on the computer: Add phone."
-            case .invalidOrigin: "That link has a broken server address. Make a new code on the computer."
+            case .invalidOrigin: "That link is broken. Make a new code on the computer: Add phone."
             case .insecureOrigin: "That link isn't secure (it must start with https). Make a new code on the computer."
             }
         } catch {
@@ -295,12 +295,12 @@ struct RootView: View {
         .animation(Motion.standard, value: model.linked)
         .animation(Motion.standard, value: model.setupSeen)
         .neoScreen()
-        .alert("Link this iPhone to another server?", isPresented: Binding(get: { model.pending != nil }, set: { if !$0 { model.pending = nil } }),
+        .alert("Link this iPhone to a different esp-auto?", isPresented: Binding(get: { model.pending != nil }, set: { if !$0 { model.pending = nil } }),
                presenting: model.pending) { _ in
             Button("Link") { model.confirmPending() }
             Button("Cancel", role: .cancel) { model.pending = nil }
         } message: { p in
-            Text("\(p.origin.host() ?? p.origin.absoluteString) will see this iPhone's screen when its AI works here. Only link to a server you trust."
+            Text("\(p.origin.host() ?? p.origin.absoluteString) will see this iPhone's screen when its AI works here. Only continue if it's your own esp-auto."
                  + (model.pairing == nil ? "" : " This replaces the current link."))
         }
     }

@@ -110,7 +110,7 @@ describe("runRecipe", () => {
     expect(h.events).toContainEqual({ type: "recipe_step", index: 0, ok: false, error: "approval_denied" });
     expect(h.events.at(-1)).toMatchObject({ type: "done", outcome: "failed" });
     expect(h.runStatus.at(-1)).toMatchObject({ status: "failed" });
-    expect(h.runStatus.at(-1)!.summary).toContain("approval_denied");
+    expect(h.runStatus.at(-1)!.summary).toContain("declined");
     expect(h.repairs).toEqual([]);
   });
 
@@ -145,7 +145,7 @@ describe("runRecipe", () => {
     expect(h.events.filter((e) => e.type === "recipe_step")).toHaveLength(4); // step 4 never ran
     expect(h.repairs).toHaveLength(1);
     expect(h.repairs[0]).toMatchObject({ failedIndex: 3, error: "expect_timeout", recipe: { id: "rcp1", version: 2 }, params: { text: "hi there" } });
-    expect(out.summary).toContain("run2");
+    expect(out.summary).toContain("fixing the routine");
     // The recipe run is closed before the repair run starts (one run per rig).
     const failedAt = h.steps.findIndex((s) => s.name === "finish");
     const repairAt = h.steps.findIndex((s) => s.name === "repair");
@@ -160,14 +160,14 @@ describe("runRecipe", () => {
     const out = await h.run();
     expect(out).toMatchObject({ outcome: "failed" });
     expect(out.repairRunId).toBeUndefined();
-    expect(out.summary).toContain("repair run could not start (the local agent runner is offline; start it on your Mac)");
+    expect(out.summary).toContain("The AI couldn't start fixing it: The AI isn't running on your computer. Start the AI on your Mac, then try again.");
   });
 
   it("a repair skipped because the rig is busy just says it could not start", async () => {
     const h = harness(recipe({ steps: [{ op: "expect", text: "Nope", timeoutMs: 0, absent: false }] }), { hub: new FakeHub([{ ocr: [box("Inbox")] }]) });
     h.deps.startRepair = async () => null;
     const out = await h.run();
-    expect(out.summary).toMatch(/repair run could not start$/);
+    expect(out.summary).toMatch(/The AI couldn't start fixing it\.$/);
   });
 
   it("phone_offline fails the run without a repair", async () => {
