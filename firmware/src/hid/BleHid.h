@@ -4,6 +4,7 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include "bond/Links.h"
 #include "bond/PhoneBonds.h"
 #include "hid/AdvPayload.h"
 #include "hid/IHid.h"
@@ -31,16 +32,17 @@ class BleHid : public IHid {
   const std::string& name() const { return name_; }
   /** Wi-Fi/BT base MAC as text, aa:bb:cc:dd:ee:ff. */
   const std::string& mac() const { return mac_; }
-  /** Peer address of the current connection ("" when none). */
+  /** Address the HID peer connected from ("" when none). A setup-only link is never the peer (F-47). */
   std::string peer() const;
-  /** Identity address of the current (encrypted) HID peer; empty mac when none. */
+  /** Identity address of the HID peer; empty mac when none. */
   bonds::Addr peerId() const;
 
   /**
    * Applies a link policy (fw 0.3.0, select_phone / attach mode). Loop context. Only → white list of the allowed
-   * identities + connect-white-list-only advertising (the controller resolves the phones' private addresses with the
-   * bonded IRKs); Any / NewFor → open advertising. Either way every connected peer the policy does not admit is
-   * dropped, and the same gate runs on every new link once it is encrypted (onAuthenticationComplete).
+   * identities + connect-white-list-only advertising while no link is open (the controller resolves the phones'
+   * private addresses with the bonded IRKs); Any / NewFor → open advertising. An HID peer the policy does not admit is
+   * dropped and an admitted setup-only link takes its place; every new link meets bonds::gate once it is encrypted
+   * (onAuthenticationComplete). F-36, F-47.
    */
   void setPolicy(const bonds::LinkPolicy& p);
   /** True when NimBLE still holds a bond for this identity. */
@@ -56,23 +58,33 @@ class BleHid : public IHid {
   NimBLEServer* server() const { return server_; }
 
   // Called from NimBLE callbacks (host task).
-  void setLink(bool up, const std::string& peer, const bonds::Addr& id = {});
-  /** The gate: may this identity stay connected under the current policy? */
-  bool admits(const bonds::Addr& id) const;
-  /** An admitted link came up; notes whether the white list filter let it in. */
-  void admitted() { if (advFiltered_.load()) filterWorked_.store(true); }
-  void countRejected() { rejected_++; }
+  /** A connection came up. False when both slots are taken (the caller disconnects it). */
+  bool linkUp(uint16_t handle, const std::string& peer);
+  /** A connection went down. */
+  void linkDown(uint16_t handle);
+  /** A link encrypted: the gate (bonds::gate) decides HID peer, setup-only or drop; Drop is disconnected here. */
+  bonds::Verdict linkEncrypted(uint16_t handle, const std::string& peer, const bonds::Addr& id);
 
  private:
   PointerMode mode_ = PointerMode::RelMouse;
-  std::string name_, mac_, peer_;
-  bonds::Addr peerId_;
+  std::string name_, mac_;
   bonds::LinkPolicy policy_;
-  mutable std::mutex mu_;  // peer_, peerId_, policy_ (NimBLE host task vs loop)
+  bonds::LinkTable links_;
+  mutable std::mutex mu_;  // links_, policy_ (NimBLE host task vs loop)
   bonds::FilterCycle cycle_;            // loop context
   std::atomic<bool> advFiltered_{false};  // what advertising uses now
   std::atomic<bool> filterWorked_{false}; // an allowed phone came in through the filter (host task → loop)
-  void setAdvFilter(bool on);
+  std::atomic<uint16_t> hidHandle_{bonds::kNoHandle};  // the HID peer's connection: the only one that gets reports
+  std::atomic<uint32_t> gen_{0};        // links_.generation(), for loop() without the lock
+  uint32_t reportedGen_ = 0;
+  uint32_t advRetryAt_ = 0;             // loop context: a failed advertising start is retried from then on
+  bool advFailLogged_ = false;
+  bool advLoggedOn_ = false;            // last "BLE adv on/off" logged (the live-test trail)
+  /** Copies the HID peer out of links_ into the atomics (mu_ held). */
+  void syncLocked();
+  void disconnect(const std::vector<uint16_t>& handles, const char* why);
+  /** Loop context: makes advertising match bonds::planAdvertising (on/off, filtered/open). */
+  void updateAdvertising(bool force);
   advert::State advState() const;
   bool applyAdvData();
   std::atomic<uint32_t> rejected_{0};
@@ -82,6 +94,5 @@ class BleHid : public IHid {
   NimBLECharacteristic* ptr_ = nullptr;
   uint16_t lastX_ = 0, lastY_ = 0;
   std::atomic<bool> ready_{false};
-  std::atomic<bool> changed_{false};
   bool reported_ = false;
 };

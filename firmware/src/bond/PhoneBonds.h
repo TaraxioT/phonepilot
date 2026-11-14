@@ -44,6 +44,9 @@ struct LinkPolicy {
   std::string target;
   std::vector<Addr> allow;  // Only
   std::vector<Addr> deny;   // NewFor: identities owned by any phone in this mode
+  /** Every kind: identities owned by any phone in this mode. A link the policy does not admit is dropped when its
+   *  identity is in here (a known phone that is not selected) and kept as a setup-only link otherwise (F-47). */
+  std::vector<Addr> owned;
 };
 
 /**

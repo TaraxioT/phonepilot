@@ -13,6 +13,10 @@ fw 0.3.0 adds: phone ↔ bond mapping (setup `claim`, hub `select_phone`), the O
 `ui` and `set_hw` hub commands) and the B button (short: status card; 3 s: attach mode; 10 s: forget Wi-Fi and
 server). The rendered screens are listed in [`docs/clicker-screens/index.md`](../docs/clicker-screens/index.md).
 
+fw 0.3.1: the Clicker keeps advertising while one phone is connected (open, no white list) and stops only when both
+link slots are used, so a second phone can attach; a brand-new phone that the current selection does not admit gets a
+setup-only link (setup service, no HID reports, 120 s to be selected). HID reports go to the HID peer only. LEDGER F-47.
+
 **Python note:** the pioarduino platform (Arduino core 3.3.x) refuses Python 3.15, which Homebrew's `pio` uses.
 Run PlatformIO from a Python 3.14 venv instead:
 

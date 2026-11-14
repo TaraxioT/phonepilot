@@ -304,3 +304,11 @@ Large layouts (tablet / foldable unfolded): two columns, status left, AI activit
   the Clicker's scan list, strongest first. Home opens "Finish attaching" once per Clicker when the computer left the
   attach pending. Known API gaps: no `/app` route to list the account's Clickers; no setup command to change the
   Clicker's mode.
+- **D-17 Findable while connected (fw 0.3.1, during the owner's test).** At most two links: the phone the Clicker serves
+  plus one setup-only link. Advertising runs unfiltered while one phone is connected and stops at two. A link from a
+  phone no known phone owns becomes setup-only (setup service and `claim`, no taps) for 120 s; `select_phone` for it
+  promotes it and drops the old phone. A link from a known but unselected phone is still dropped. Server gating stays at
+  0.3.0 (0.3.1 only changes Clicker-side behaviour). LEDGER F-47.
+- **D-18 Filter sync after phones leave (Worker `79925815`, during the owner's test).** The server sends
+  `select_phone(null)` when no phone is served and `keep` whenever the Clicker remembers phones that are gone, after
+  every roster reload. Found live: after the reset the Clicker kept "only the deleted iPhone" and dropped the iQOO.

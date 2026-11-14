@@ -21,28 +21,23 @@ class ServerCallbacks : public NimBLEServerCallbacks {
  public:
   explicit ServerCallbacks(BleHid& h) : hid_(h) {}
   void onConnect(NimBLEServer* s, NimBLEConnInfo& info) override {
-    log_i("BLE connect %s", info.getAddress().toString().c_str());
+    log_i("BLE connect %s handle=%u", info.getAddress().toString().c_str(), info.getConnHandle());
+    if (!hid_.linkUp(info.getConnHandle(), info.getAddress().toString())) {
+      log_i("BLE connect: both slots taken, dropping handle=%u", info.getConnHandle());
+      s->disconnect(info.getConnHandle());
+      return;
+    }
     // HID hosts usually pick 15–30 ms; ask for 7.5–15 ms so 15 ms report spacing is not throttled.
     s->updateConnParams(info.getConnHandle(), 6, 12, 0, 400);
   }
   void onDisconnect(NimBLEServer*, NimBLEConnInfo& info, int reason) override {
-    log_i("BLE disconnect %s reason 0x%x", info.getAddress().toString().c_str(), reason);
-    hid_.setLink(false, "");
-    NimBLEDevice::startAdvertising();
+    log_i("BLE disconnect %s handle=%u reason 0x%x", info.getAddress().toString().c_str(), info.getConnHandle(), reason);
+    hid_.linkDown(info.getConnHandle());  // loop() restarts advertising (bonds::planAdvertising)
   }
   void onAuthenticationComplete(NimBLEConnInfo& info) override {
     log_i("BLE auth encrypted=%d bonded=%d id=%s", info.isEncrypted(), info.isBonded(), info.getIdAddress().toString().c_str());
     if (!info.isEncrypted()) return;
-    const bonds::Addr id = toAddr(info.getIdAddress());
-    if (!hid_.admits(id)) {
-      // select_phone picked another phone (or attach mode wants a new one): this bond may not stay.
-      log_i("BLE gate: dropping %s/%u", id.mac.c_str(), id.type);
-      hid_.countRejected();
-      if (NimBLEServer* s = hid_.server()) s->disconnect(info.getConnHandle());
-      return;
-    }
-    hid_.admitted();
-    hid_.setLink(true, info.getAddress().toString(), id);
+    hid_.linkEncrypted(info.getConnHandle(), info.getAddress().toString(), toAddr(info.getIdAddress()));
   }
  private:
   BleHid& hid_;
@@ -97,8 +92,8 @@ bool BleHid::begin(PointerMode m) {
 
   auto* adv = NimBLEDevice::getAdvertising();
   adv->enableScanResponse(!scanResponseUuid.empty());
-  applyAdvData();
-  const bool ok = adv->start();
+  updateAdvertising(true);
+  const bool ok = adv->isAdvertising();
   log_i("BLE HID %s mode=%s adv=%d", name_.c_str(), modeName(m), ok);
   return ok;
 }
@@ -127,44 +122,98 @@ bool BleHid::applyAdvData() {
   return ok;
 }
 
-void BleHid::setLink(bool up, const std::string& peer, const bonds::Addr& id) {
+void BleHid::syncLocked() {
+  const bonds::Link* l = links_.hid();
+  hidHandle_.store(l ? l->handle : bonds::kNoHandle);
+  ready_.store(l != nullptr);
+  gen_.store(links_.generation());
+}
+
+void BleHid::disconnect(const std::vector<uint16_t>& handles, const char* why) {
+  if (!server_) return;
+  for (uint16_t h : handles) {
+    log_i("BLE dropping handle=%u (%s)", h, why);
+    server_->disconnect(h);
+  }
+}
+
+bool BleHid::linkUp(uint16_t handle, const std::string& peer) {
+  std::lock_guard<std::mutex> l(mu_);
+  return links_.connected(handle, peer, advFiltered_.load());
+}
+
+void BleHid::linkDown(uint16_t handle) {
+  bonds::Reconciled r;
   {
     std::lock_guard<std::mutex> l(mu_);
-    peer_ = peer;
-    peerId_ = up ? id : bonds::Addr{};
+    links_.disconnected(handle);
+    r = links_.reconcile(policy_);  // the HID slot may be free now: an admitted setup link takes it
+    for (uint16_t h : r.promoted)
+      if (const bonds::Link* k = links_.find(h)) log_i("BLE setup-only %s promoted to HID peer", k->id.mac.c_str());
+    syncLocked();
   }
-  ready_.store(up);
-  changed_.store(true);
+  disconnect(r.drop, "policy");
+}
+
+bonds::Verdict BleHid::linkEncrypted(uint16_t handle, const std::string& peer, const bonds::Addr& id) {
+  bonds::Verdict v;
+  bool viaFilter;
+  {
+    std::lock_guard<std::mutex> l(mu_);
+    const bonds::Link* k = links_.find(handle);
+    viaFilter = k && k->viaFilter;
+    v = links_.encrypted(handle, peer, id, policy_, millis());
+    syncLocked();
+  }
+  switch (v) {
+    case bonds::Verdict::Hid:
+      log_i("BLE gate: HID peer %s/%u", id.mac.c_str(), id.type);
+      if (viaFilter) filterWorked_.store(true);  // an allowed phone came in through the white list (F-36)
+      break;
+    case bonds::Verdict::Setup:
+      log_i("BLE gate: setup-only %s/%u (%u s to be selected)", id.mac.c_str(), id.type, (unsigned)(bonds::kSetupLinkMs / 1000));
+      break;
+    case bonds::Verdict::Drop:
+      // A known phone that is not selected (or attach mode wants a new one): this bond may not stay.
+      log_i("BLE gate: dropping %s/%u", id.mac.c_str(), id.type);
+      rejected_++;
+      if (server_) server_->disconnect(handle);
+      break;
+  }
+  return v;
 }
 
 std::string BleHid::peer() const {
   std::lock_guard<std::mutex> l(mu_);
-  return peer_;
+  const bonds::Link* k = links_.hid();
+  return k ? k->peer : "";
 }
 
 bonds::Addr BleHid::peerId() const {
   std::lock_guard<std::mutex> l(mu_);
-  return peerId_;
-}
-
-bool BleHid::admits(const bonds::Addr& id) const {
-  std::lock_guard<std::mutex> l(mu_);
-  return bonds::admit(policy_, id);
+  const bonds::Link* k = links_.hid();
+  return k ? k->id : bonds::Addr{};
 }
 
 bool BleHid::isBonded(const bonds::Addr& a) const { return NimBLEDevice::isBonded(NimBLEAddress(a.mac, a.type)); }
 
 void BleHid::setPolicy(const bonds::LinkPolicy& p) {
+  bonds::Reconciled r;
   {
     std::lock_guard<std::mutex> l(mu_);
     policy_ = p;
+    // An HID peer the new policy does not admit is dropped; an admitted setup-only link takes the free HID slot
+    // (select_phone for the phone that just claimed over a setup link). Setup links otherwise wait for their timeout.
+    r = links_.reconcile(p);
+    for (uint16_t h : r.promoted)
+      if (const bonds::Link* k = links_.find(h)) log_i("BLE setup-only %s promoted to HID peer", k->id.mac.c_str());
+    syncLocked();
   }
   if (!server_) return;
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
-  const bool wasAdvertising = adv->isAdvertising();
-  if (wasAdvertising) adv->stop();  // the white list cannot change while advertising
+  if (adv->isAdvertising()) adv->stop();  // the white list cannot change while advertising
   bool filtered = false;
-  if (p.kind == bonds::Filter::Only && !p.allow.empty()) {
+  if (bonds::wantsFilter(p)) {
     filtered = true;
     // Add the allowed identities first, then remove the rest, so the list is never empty on the way.
     for (const bonds::Addr& a : p.allow)
@@ -176,76 +225,113 @@ void BleHid::setPolicy(const bonds::LinkPolicy& p) {
     if (!filtered) log_w("BLE white list update failed; the gate alone filters links");
   }
   cycle_.start(millis(), filtered);
-  adv->setScanFilter(false, filtered);  // scan requests stay open: the setup service UUID is in the scan response
-  advFiltered_.store(filtered);
-  if (!adv->isAdvertising()) applyAdvData();
-  // Drop every encrypted link the new policy does not admit (unencrypted ones meet the gate when they encrypt).
-  for (uint16_t h : server_->getPeerDevices()) {
-    const NimBLEConnInfo info = server_->getPeerInfoByHandle(h);
-    if (info.isEncrypted() && !bonds::admit(p, toAddr(info.getIdAddress()))) {
-      log_i("BLE policy: dropping %s", info.getIdAddress().toString().c_str());
-      server_->disconnect(h);
-    }
-  }
-  // Advertise again unless a link is up (onDisconnect restarts it for the ones just dropped).
-  if (wasAdvertising || server_->getConnectedCount() == 0) NimBLEDevice::startAdvertising();
-  log_i("BLE policy kind=%d allow=%u deny=%u filtered=%d", (int)p.kind, (unsigned)p.allow.size(), (unsigned)p.deny.size(), filtered);
+  disconnect(r.drop, "policy");
+  // Advertising follows bonds::planAdvertising: filtered only while no link is open (F-36, F-47).
+  updateAdvertising(true);
+  log_i("BLE policy kind=%d allow=%u deny=%u owned=%u filter=%d", (int)p.kind, (unsigned)p.allow.size(),
+        (unsigned)p.deny.size(), (unsigned)p.owned.size(), filtered);
 }
 
-void BleHid::setAdvFilter(bool on) {
+void BleHid::updateAdvertising(bool force) {
+  if (!server_) return;
+  const uint32_t now = millis();
+  size_t n;
+  {
+    std::lock_guard<std::mutex> l(mu_);
+    n = links_.count();
+  }
+  const bonds::AdvPlan want = bonds::planAdvertising(n, cycle_, now);
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
-  const bool was = adv->isAdvertising();
-  if (was) adv->stop();
-  adv->setScanFilter(false, on);  // scan requests stay open: the setup service UUID is in the scan response
-  advFiltered_.store(on);
-  if (!adv->isAdvertising()) applyAdvData();
-  if (was || (server_ && server_->getConnectedCount() == 0)) NimBLEDevice::startAdvertising();
+  const bool on = adv->isAdvertising();
+  if (!force && on == want.advertise && (!on || want.filtered == advFiltered_.load())) {
+    if (!on && advLoggedOn_) log_i("BLE adv off links=%u", (unsigned)n);  // a connection stopped it (both slots used)
+    advLoggedOn_ = on;
+    return;
+  }
+  // A start that failed (e.g. right as a connection lands) is retried once a second, not every loop.
+  if (!force && want.advertise && !on && advRetryAt_ && (int32_t)(now - advRetryAt_) < 0) return;
+  if (on) adv->stop();
+  if (!want.advertise) {
+    advRetryAt_ = 0;
+    if (advLoggedOn_ || force) log_i("BLE adv off links=%u", (unsigned)n);
+    advLoggedOn_ = false;
+    return;
+  }
+  adv->setScanFilter(false, want.filtered);  // scan requests stay open: the setup service UUID is in the scan response
+  advFiltered_.store(want.filtered);
+  applyAdvData();
+  if (NimBLEDevice::startAdvertising()) {
+    advRetryAt_ = 0;
+    advFailLogged_ = false;
+    advLoggedOn_ = true;
+    log_i("BLE adv on links=%u filtered=%d", (unsigned)n, want.filtered);
+  } else {
+    advRetryAt_ = (now + 1000) | 1;
+    advLoggedOn_ = false;
+    if (!advFailLogged_) log_w("BLE adv start failed links=%u filtered=%d; retrying", (unsigned)n, want.filtered);
+    advFailLogged_ = true;
+  }
 }
 
 void BleHid::loop() {
   if (filterWorked_.exchange(false)) cycle_.verified();
-  // Open/filtered advertising windows until the white list is seen to work (F-36); only while nobody is connected.
-  if (server_ && server_->getConnectedCount() == 0) {
-    const bool want = cycle_.filtered(millis());
-    if (want != advFiltered_.load()) setAdvFilter(want);
+  std::vector<uint16_t> expired;
+  {
+    std::lock_guard<std::mutex> l(mu_);
+    expired = links_.expire(millis());
+    for (uint16_t h : expired)
+      if (const bonds::Link* k = links_.find(h))
+        log_i("BLE setup-only %s timed out after %u s", k->id.mac.c_str(), (unsigned)(bonds::kSetupLinkMs / 1000));
+    if (!expired.empty()) syncLocked();
   }
-  if (!changed_.exchange(false)) return;
+  disconnect(expired, "setup-only timeout");
+  // On/off by link count, and the F-36 open/filtered windows while no link is open.
+  updateAdvertising(false);
+  // Report HID peer changes in loop context; a swap (select_phone promoting a setup link) reports down, then up.
+  const uint32_t g = gen_.load();
+  if (g == reportedGen_) return;
+  reportedGen_ = g;
   const bool up = ready_.load();
-  if (up == reported_) return;
-  reported_ = up;
-  if (onConnChange) onConnChange(up);
+  if (reported_) {
+    reported_ = false;
+    if (onConnChange) onConnChange(false);
+  }
+  if (up) {
+    reported_ = true;
+    if (onConnChange) onConnChange(true);
+  }
 }
 
 void BleHid::key(uint8_t usage, uint8_t mods) {
   uint8_t r[hid::kKeyboardReportLen];
   hid::buildKeyboard(mods, usage, r);
-  if (kbd_ && connected()) kbd_->notify(r, sizeof r);
+  if (const uint16_t h = hidHandle_.load(); kbd_ && h != bonds::kNoHandle) kbd_->notify(r, sizeof r, h);
 }
 
 void BleHid::consumer(uint16_t usage) {
   uint8_t r[hid::kConsumerReportLen];
   hid::buildConsumer(usage, r);
-  if (cons_ && connected()) cons_->notify(r, sizeof r);
+  if (const uint16_t h = hidHandle_.load(); cons_ && h != bonds::kNoHandle) cons_->notify(r, sizeof r, h);
 }
 
 void BleHid::touch(bool down, uint16_t x, uint16_t y) {
   lastX_ = x; lastY_ = y;
   uint8_t r[hid::kTouchReportLen];
   hid::buildTouch(down, x, y, r);
-  if (ptr_ && connected()) ptr_->notify(r, sizeof r);
+  if (const uint16_t h = hidHandle_.load(); ptr_ && h != bonds::kNoHandle) ptr_->notify(r, sizeof r, h);
 }
 
 void BleHid::absMouse(uint8_t buttons, uint16_t x, uint16_t y) {
   lastX_ = x; lastY_ = y;
   uint8_t r[hid::kAbsMouseReportLen];
   hid::buildAbsMouse(buttons, x, y, r);
-  if (ptr_ && connected()) ptr_->notify(r, sizeof r);
+  if (const uint16_t h = hidHandle_.load(); ptr_ && h != bonds::kNoHandle) ptr_->notify(r, sizeof r, h);
 }
 
 void BleHid::relMouse(uint8_t buttons, int8_t dx, int8_t dy) {
   uint8_t r[hid::kRelMouseReportLen];
   hid::buildRelMouse(buttons, dx, dy, r);
-  if (ptr_ && connected()) ptr_->notify(r, sizeof r);
+  if (const uint16_t h = hidHandle_.load(); ptr_ && h != bonds::kNoHandle) ptr_->notify(r, sizeof r, h);
 }
 
 void BleHid::releaseAll() {

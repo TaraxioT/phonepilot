@@ -161,9 +161,10 @@ LinkPolicy PhoneBonds::policy(char mode, bool attach) const {
       if (e.mode == mode) v.push_back(e.addr);
     return v;
   };
+  p.owned = ownedHere();
   if (attach) {
     p.kind = Filter::NewFor;
-    p.deny = ownedHere();
+    p.deny = p.owned;
     return p;
   }
   if (!active_) return p;  // Any
@@ -175,7 +176,7 @@ LinkPolicy PhoneBonds::policy(char mode, bool attach) const {
   }
   p.kind = Filter::NewFor;
   p.target = *active_;
-  p.deny = ownedHere();
+  p.deny = p.owned;
   return p;
 }
 
