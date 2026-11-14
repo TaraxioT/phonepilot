@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { SecondaryButton } from "./SecondaryButton";
+import { Button } from "./ui";
 
 type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
 
@@ -21,12 +21,12 @@ export function InstallButton() {
   }, []);
   if (!offer) return null;
   return (
-    <SecondaryButton compact className="install" onClick={async () => {
+    <Button kind="secondary" size="sm" className="install" onClick={async () => {
       await offer.prompt();
       await offer.userChoice;
       setOffer(null);
     }}>
-      Install app
-    </SecondaryButton>
+      Install esp-auto as an app
+    </Button>
   );
 }

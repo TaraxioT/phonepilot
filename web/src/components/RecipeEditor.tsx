@@ -1,9 +1,8 @@
 import { type Action, RecipeDraft } from "@esp-auto/contracts";
 import { useMemo, useState } from "react";
 import { describeAction } from "../timeline";
-import { ErrorNote } from "./ErrorNote";
-import { PrimaryButton } from "./PrimaryButton";
-import { SecondaryButton } from "./SecondaryButton";
+import { errorText } from "../errors";
+import { Button } from "./ui";
 
 export type Problem = { path: string; message: string };
 
@@ -46,14 +45,14 @@ export function RecipeEditor(props: { initial: string; saveLabel: string; pendin
     <form className="editor" onSubmit={(e) => { e.preventDefault(); if (result.draft) props.onSave(result.draft); }}>
       <div className="editor-grid">
         <label className="field editor-field">
-          <span className="legend">Routine JSON</span>
+          <span className="label">Routine</span>
           <textarea className="code" value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} rows={18}
             aria-invalid={result.problems.length > 0} aria-describedby="recipe-problems" />
         </label>
         <div className="editor-side" id="recipe-problems">
           {result.problems.length ? (
             <>
-              <p className="legend">Problems</p>
+              <p className="label">Problems</p>
               <ul className="problems" aria-label="Problems">
                 {result.problems.map((p, i) => (
                   <li key={i}><code className="error-code">{p.path}</code> {p.message}</li>
@@ -63,16 +62,16 @@ export function RecipeEditor(props: { initial: string; saveLabel: string; pendin
           ) : result.draft ? (
             <>
               <ParamToggles draft={result.draft} onChange={(d) => setText(draftText(d))} />
-              <p className="legend">Steps</p>
+              <p className="label">Steps</p>
               <StepList steps={result.draft.steps} />
             </>
           ) : null}
         </div>
       </div>
-      <ErrorNote error={props.error} action="Saving" />
-      <div className="actions">
-        <PrimaryButton type="submit" disabled={!result.draft || props.pending}>{props.saveLabel}</PrimaryButton>
-        {props.onCancel ? <SecondaryButton onClick={props.onCancel}>Cancel</SecondaryButton> : null}
+      {props.error ? <p className="inline-error" role="alert">{errorText(props.error)}</p> : null}
+      <div className="card-actions">
+        <Button kind="primary" type="submit" disabled={!result.draft} busy={props.pending}>{props.saveLabel}</Button>
+        {props.onCancel ? <Button kind="secondary" onClick={props.onCancel}>Cancel</Button> : null}
       </div>
     </form>
   );
@@ -84,7 +83,7 @@ export function StepList({ steps }: { steps: Action[] }) {
     <ol className="steps">
       {steps.map((s, i) => (
         <li key={i} data-op={s.op}>
-          <span className="op-tag">{s.op}</span> {describeAction(s)}
+          {describeAction(s)}
         </li>
       ))}
     </ol>
@@ -97,7 +96,7 @@ function ParamToggles({ draft, onChange }: { draft: RecipeDraft; onChange: (d: R
   if (!entries.length) return null;
   return (
     <>
-      <p className="legend">Parameters</p>
+      <p className="label">Parameters</p>
       <ul className="param-toggles" aria-label="Parameters">
         {entries.map(([name, p]) => (
           <li key={name}>

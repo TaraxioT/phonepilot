@@ -1,107 +1,200 @@
-// In-memory backend for MSW: seeded from contracts/fixtures, every record parsed with its contract schema.
+// In-memory backend for MSW (dev server and tests), phones first: phones with their own identity, Clickers attached to
+// phones, hubs (a Clicker with its phones, or one phone alone), runs by phone. Seeded from contracts/fixtures; every
+// record leaves through its contract schema (handlers.ts), so a shape drift fails loudly.
 import {
+  clickerFeatures,
+  type ClickerHw,
+  type PhoneSummary,
   type Platform,
   RecipeDetail,
   RecipeSummary,
   RecipeVersion,
-  Rig,
-  RigStatus,
+  type RigStatus,
+  RigStatus as RigStatusSchema,
   Run,
+  type RunEvent,
   type RunnerStatus,
-  RunEvent,
+  type SetupProgress,
+  RunEvent as RunEventSchema,
   StoredRunEvent,
 } from "@esp-auto/contracts";
 import recipeDetail from "@esp-auto/contracts/fixtures/RecipeDetail.default.json";
 import recipeSms from "@esp-auto/contracts/fixtures/Recipe.sms.json";
-import recipeSummary from "@esp-auto/contracts/fixtures/RecipeSummary.default.json";
-import rigList from "@esp-auto/contracts/fixtures/RigListResponse.default.json";
-import rigOffline from "@esp-auto/contracts/fixtures/RigStatus.offline.json";
-import runAgent from "@esp-auto/contracts/fixtures/Run.agent.json";
-import runRecipe from "@esp-auto/contracts/fixtures/Run.recipe.json";
-import evAction from "@esp-auto/contracts/fixtures/RunEvent.action.json";
-import evAgentText from "@esp-auto/contracts/fixtures/RunEvent.agent_text.json";
-import evCommand from "@esp-auto/contracts/fixtures/RunEvent.command.json";
-import evFrame from "@esp-auto/contracts/fixtures/RunEvent.frame.json";
-import evRecipeStep from "@esp-auto/contracts/fixtures/RunEvent.recipe_step.json";
-import evStatus from "@esp-auto/contracts/fixtures/RunEvent.status.json";
+import recipeNeedsPhone from "@esp-auto/contracts/fixtures/RecipeSummary.needs_phone.json";
+import { summarize } from "../phones";
+import { type Scene, sceneKey, SCREEN } from "./screens";
 
-export type MockRig = Rig & { status: RigStatus };
+export type MockPhone = {
+  id: string; name: string; platform: Platform; createdAt: number; clickerId: string | null;
+  attachState: "pending" | "attached" | null; setup: SetupProgress; lastSeen: number | null; online: boolean;
+  /** Whether it shares its screen (setup "screen" done): snapshots fail with phone_offline until it does. */
+  sharing: boolean;
+  scene: Scene; appVer: string;
+};
+export type MockClicker = {
+  id: string; name: string; fw: string; online: boolean; activePhoneId: string | null; lastSeen: number | null; hw?: ClickerHw;
+};
+export type MockHub = { paused: boolean; activeRunId: string | null };
 export type MockDb = {
-  rigs: MockRig[];
+  phones: MockPhone[];
+  clickers: MockClicker[];
+  hubs: Map<string, MockHub>;
   runs: Run[];
   events: Map<string, StoredRunEvent[]>;
   recipes: RecipeDetail[];
   runner: RunnerStatus;
   seq: number;
+  frameN: number;
   now: () => number;
 };
 
-export const FIXTURE_FRAME_KEY = evFrame.frameKey;
+export type Scenario = "first-run" | "two-phones" | "working";
 
 export function nextId(db: MockDb, prefix: string): string {
   db.seq += 1;
   return `${prefix}_${String(db.seq).padStart(4, "0")}`;
 }
 
+export const hubIdOf = (p: Pick<MockPhone, "id" | "clickerId">) => p.clickerId ?? `phone:${p.id}`;
+
+export function hub(db: MockDb, hubId: string): MockHub {
+  let h = db.hubs.get(hubId);
+  if (!h) db.hubs.set(hubId, (h = { paused: false, activeRunId: null }));
+  return h;
+}
+
 export function appendEvent(db: MockDb, runId: string, event: RunEvent, ts = db.now()): StoredRunEvent {
   const list = db.events.get(runId) ?? [];
-  const stored = StoredRunEvent.parse({ runId, seq: (list.at(-1)?.seq ?? 0) + 1, ts, event: RunEvent.parse(event) });
+  const stored = StoredRunEvent.parse({ runId, seq: (list.at(-1)?.seq ?? 0) + 1, ts, event: RunEventSchema.parse(event) });
   list.push(stored);
   db.events.set(runId, list);
   return stored;
 }
 
-export function newRigStatus(rigId: string, platform: Platform, online: boolean): RigStatus {
-  return RigStatus.parse({
-    rigId, paused: false, activeRunId: null,
-    bridge: { online, bleConnected: online, lastSeen: online ? Date.now() : null, ...(online ? { fw: "0.1.0", mode: platform === "ios" ? "abs_mouse" : "touch" } : {}) },
-    phone: { online, lastSeen: online ? Date.now() : null, ...(online ? { platform, appVer: "0.1.0", screen: platform === "ios" ? { w: 1206, h: 2622 } : { w: 1440, h: 3200 } } : {}) },
+/** A fresh frame key for the phone's current screen (each call a new key, so screens refresh). */
+export function frameOf(db: MockDb, p: MockPhone, scene: Scene = p.scene) {
+  db.frameN += 1;
+  return { frameKey: sceneKey(p.platform, scene, db.frameN), ...SCREEN[p.platform] };
+}
+
+/** The hub's status, as DeviceHub.currentStatus builds it. */
+export function hubStatus(db: MockDb, hubId: string): RigStatus {
+  const h = hub(db, hubId);
+  const clicker = db.clickers.find((c) => c.id === hubId) ?? null;
+  const phones = clicker ? db.phones.filter((p) => p.clickerId === clicker.id) : db.phones.filter((p) => `phone:${p.id}` === hubId);
+  const activeId = clicker ? clicker.activePhoneId : (phones[0]?.id ?? null);
+  const active = phones.find((p) => p.id === activeId) ?? null;
+  const connected = (p: MockPhone) => !!clicker && clicker.online && p.id === activeId && p.online && p.attachState === "attached";
+  return RigStatusSchema.parse({
+    rigId: hubId, paused: h.paused, activeRunId: h.activeRunId,
+    bridge: clicker
+      ? { online: clicker.online, fw: clicker.fw, mode: active?.platform === "ios" ? "abs_mouse" : "touch", bleConnected: !!active && connected(active),
+        lastSeen: clicker.lastSeen }
+      : { online: false, bleConnected: false, lastSeen: null },
+    phone: active
+      ? { online: active.online, platform: active.platform, lastSeen: active.lastSeen, appVer: active.appVer,
+        ...(active.online ? { screen: active.platform === "ios" ? { w: 1206, h: 2622 } : { w: 1260, h: 2800 } } : {}) }
+      : { online: false, lastSeen: null },
+    phones: phones.map((p) => ({ id: p.id, name: p.name, platform: p.platform, online: p.online, active: p.id === activeId, lastSeen: p.lastSeen,
+      setup: p.setup, attach: clicker ? p.attachState : null, clickerConnected: connected(p) })),
+    clicker: clicker ? { id: clicker.id, name: clicker.name, fw: clicker.fw, features: clickerFeatures(clicker.fw), ...(clicker.hw ? { hw: clicker.hw } : {}) } : null,
   });
 }
 
-export function createMockDb(now: () => number = () => Date.now()): MockDb {
-  const t = now();
-  const db: MockDb = { rigs: [], runs: [], events: new Map(), recipes: [], runner: { online: true, host: "Mac", version: "esp-auto-runner/0.2.0", connectedAt: t - 600_000, lastSeenAt: t - 5_000, activeRunIds: [] }, seq: 0, now };
+export function phoneSummary(db: MockDb, p: MockPhone): PhoneSummary {
+  const last = db.runs.filter((r) => r.phoneId === p.id).sort((a, b) => b.startedAt - a.startedAt)[0];
+  const recipeName = (id: string | null) => db.recipes.find((r) => r.recipe.id === id)?.recipe.name ?? null;
+  return summarize(
+    { id: p.id, name: p.name, platform: p.platform, createdAt: p.createdAt, lastSeen: p.lastSeen, clickerId: p.clickerId,
+      attachState: p.attachState, setup: p.setup },
+    hubStatus(db, hubIdOf(p)),
+    last ? { runId: last.id, text: last.prompt ?? recipeName(last.recipeId) ?? last.summary ?? "Task", status: last.status, at: last.startedAt } : null,
+  );
+}
 
-  const [android] = rigList.rigs.map((r) => ({ ...Rig.parse(r), status: RigStatus.parse(r.status) }));
-  // Fixture timestamps are fixed; make "last seen" read as live.
-  android!.status.bridge.lastSeen = t - 4_000;
-  android!.status.phone.lastSeen = t - 2_000;
-  // One board, two phones: the iQOO is active; the iPhone is paired too, waiting to be switched to.
-  android!.status.phones = [
-    { id: "ph_01", name: "iQOO 11", platform: "android", online: true, active: true, lastSeen: t - 2_000 },
-    { id: "ph_02", name: "iPhone 16 Pro", platform: "ios", online: false, active: false, lastSeen: t - 3_600_000 },
-  ];
-  db.rigs.push(android!);
-  db.rigs.push({ ...Rig.parse({ id: "rig_02", name: "iPhone 16 Pro", platform: "ios", createdAt: t - 86_400_000 }),
-    status: RigStatus.parse({ ...rigOffline, phones: [{ id: "ph_03", name: "iPhone 16 Pro", platform: "ios", online: false, active: true, lastSeen: null }] }) });
+const done = (at: number) => ({ state: "done" as const, at });
 
-  // A running agent run (the phone is busy), and a failed recipe run.
-  const agent = Run.parse({ ...runAgent, startedAt: t - 90_000 });
-  db.runs.push(agent, Run.parse({ ...runRecipe, startedAt: t - 3_600_000, endedAt: t - 3_591_000 }));
-  const agentEvents: RunEvent[] = [
-    RunEvent.parse(evStatus),
-    RunEvent.parse({ ...evAgentText, text: "Opening Clock to set the alarm." }),
-    RunEvent.parse({ ...evFrame }),
-    RunEvent.parse({ type: "action", action: { op: "open_app", name: "Clock" }, ok: true }),
-    RunEvent.parse(evCommand),
-    RunEvent.parse({ ...evFrame }),
-    RunEvent.parse({ ...evAgentText, text: "Clock is open. Tapping the Alarm tab." }),
-    RunEvent.parse({ type: "action", action: { op: "tap", x: 0.42, y: 0.31 }, ok: true }),
-    RunEvent.parse({ ...evFrame }),
-    RunEvent.parse(evAction),
-  ];
-  agentEvents.forEach((e, i) => appendEvent(db, agent.id, e, t - 90_000 + i * 6_000));
-  [
-    RunEvent.parse(evStatus),
-    RunEvent.parse({ type: "recipe_step", index: 0, ok: true }),
-    RunEvent.parse({ type: "recipe_step", index: 1, ok: true }),
-    RunEvent.parse(evRecipeStep),
-    RunEvent.parse({ type: "done", outcome: "failed", summary: runRecipe.summary }),
-  ].forEach((e, i) => appendEvent(db, "run_02", e, t - 3_600_000 + i * 2_000));
-
+function seedRecipes(db: MockDb, t: number, scheduledOn: string | null) {
   const detail = RecipeDetail.parse(recipeDetail);
   const active = RecipeVersion.parse({ recipeId: detail.recipe.id, version: 1, status: "active", createdBy: "user", createdAt: t - 7 * 86_400_000, recipe: recipeSms });
-  db.recipes.push({ recipe: RecipeSummary.parse(recipeSummary), versions: [...detail.versions.map((v) => ({ ...v, createdAt: t - 3_600_000 })), active] });
+  const summary = RecipeSummary.parse({ ...recipeNeedsPhone, name: detail.recipe.name, latestVersion: 2, phoneId: scheduledOn,
+    schedule: { ...recipeNeedsPhone.schedule, params: { text: "Good morning" }, phoneId: scheduledOn, needsPhone: scheduledOn === null } });
+  db.recipes.push({ recipe: summary, versions: [...detail.versions.map((v) => ({ ...v, createdAt: t - 3_600_000 })), active] });
+}
+
+/**
+ * first-run: no phones yet; one Clicker online, not attached (after "clear phones"). two-phones: iQOO with the Clicker
+ * and some history, the iPhone attached to the same Clicker ("Clicker on iQOO"). working: two-phones with a task
+ * running on the iQOO.
+ */
+export function createMockDb(scenario: Scenario = "two-phones", now: () => number = () => Date.now()): MockDb {
+  const t = now();
+  const db: MockDb = {
+    phones: [], clickers: [], hubs: new Map(), runs: [], events: new Map(), recipes: [], seq: 100, frameN: 0, now,
+    runner: { online: true, host: "Mac", version: "esp-auto-runner/0.2.0", connectedAt: t - 600_000, lastSeenAt: t - 5_000, activeRunIds: [] },
+  };
+  db.clickers.push({ id: "clk_f429", name: "Clicker F429", fw: "0.3.0", online: true, activePhoneId: null, lastSeen: t - 3_000,
+    hw: { screen: { sda: 41, scl: 40, addr: 60, w: 72, h: 40 }, led: "ws2812", ledPin: 39 } });
+  if (scenario === "first-run") {
+    seedRecipes(db, t, null);
+    return db;
+  }
+
+  const setupDone = (from: number, platform: Platform): SetupProgress => ({
+    linked: done(from), screen: done(from + 20_000), permissions: done(from + 40_000), clicker_found: done(from + 60_000),
+    clicker_connected: done(from + 70_000), ...(platform === "android" ? { clicker_online: done(from + 80_000) } : {}),
+    test_tap: done(from + 90_000), ready: done(from + 100_000),
+  });
+  const iqoo: MockPhone = { id: "ph_iqoo", name: "iQOO", platform: "android", createdAt: t - 3 * 86_400_000, clickerId: "clk_f429",
+    attachState: "attached", setup: setupDone(t - 3 * 86_400_000, "android"), lastSeen: t - 2_000, online: true, sharing: true, scene: "home", appVer: "0.3.0" };
+  const iphone: MockPhone = { id: "ph_iphone", name: "iPhone", platform: "ios", createdAt: t - 2 * 86_400_000, clickerId: "clk_f429",
+    attachState: "attached", setup: setupDone(t - 2 * 86_400_000, "ios"), lastSeen: t - 60_000, online: true, sharing: true, scene: "lock", appVer: "0.3.0" };
+  db.phones.push(iqoo, iphone);
+  db.clickers[0]!.activePhoneId = iqoo.id;
+  seedRecipes(db, t, iqoo.id);
+
+  const history: Array<[string, string, number, RunEvent[]]> = [
+    ["Check the battery", "The battery is at 82% and charging. It will be full by 11:20.", t - 26 * 3_600_000, [
+      { type: "status", status: "running" },
+      { type: "agent_text", text: "Opening Settings." },
+      { type: "action", action: { op: "open_app", name: "Settings" }, ok: true },
+      { type: "frame", ...frameOf(db, iqoo, "settings") },
+      { type: "action", action: { op: "tap", x: 0.5, y: 0.41 }, ok: true },
+      { type: "frame", ...frameOf(db, iqoo, "battery") },
+    ]],
+    ["Send Mum a WhatsApp saying I'll be there at 1", "Sent Mum “I'll be there at 1” on WhatsApp.", t - 50 * 60_000, [
+      { type: "status", status: "running" },
+      { type: "action", action: { op: "open_app", name: "WhatsApp" }, ok: true },
+      { type: "frame", ...frameOf(db, iqoo, "whatsapp") },
+      { type: "action", action: { op: "tap", x: 0.42, y: 0.25 }, ok: true },
+      { type: "frame", ...frameOf(db, iqoo, "chat") },
+      { type: "action", action: { op: "type", text: "I'll be there at 1" }, ok: true },
+      { type: "action", action: { op: "tap_text", text: "Send", occurrence: 1, approve: false }, ok: true },
+      { type: "frame", ...frameOf(db, iqoo, "chat") },
+    ]],
+  ];
+  for (const [prompt, summary, at, events] of history) {
+    const id = nextId(db, "run");
+    db.runs.push(Run.parse({ id, rigId: "clk_f429", kind: "agent", status: "succeeded", prompt, recipeId: null, recipeVersion: null, summary,
+      startedAt: at, endedAt: at + events.length * 7_000 + 4_000, phoneId: iqoo.id, phoneName: iqoo.name }));
+    [...events, { type: "done", outcome: "succeeded", summary } as RunEvent].forEach((e, i) => appendEvent(db, id, e, at + (i + 1) * 7_000));
+  }
+
+  if (scenario === "working") {
+    const id = nextId(db, "run");
+    db.runs.push(Run.parse({ id, rigId: "clk_f429", kind: "agent", status: "running", prompt: "Turn on Do Not Disturb", recipeId: null, recipeVersion: null,
+      summary: null, startedAt: t - 20_000, endedAt: null, phoneId: iqoo.id, phoneName: iqoo.name }));
+    hub(db, "clk_f429").activeRunId = id;
+    const events: RunEvent[] = [
+      { type: "status", status: "running" },
+      { type: "agent_text", text: "Opening Settings." },
+      { type: "action", action: { op: "open_app", name: "Settings" }, ok: true },
+      { type: "frame", ...frameOf(db, iqoo, "settings") },
+      { type: "action", action: { op: "tap", x: 0.5, y: 0.6 }, ok: true },
+      { type: "frame", ...frameOf(db, iqoo, "dnd") },
+      { type: "agent_text", text: "Turning on Do Not Disturb" },
+    ];
+    events.forEach((e, i) => appendEvent(db, id, e, t - 20_000 + i * 2_500));
+  }
   return db;
 }

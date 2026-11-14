@@ -1,20 +1,15 @@
-// UI WebSocket: /api/rigs/:rigId/ws pushes UiMessage JSON ({t:"status",status} | {t:"event",event}); "pong" is plain text.
-// One shared connection per rig, ref-counted across components, reconnecting with backoff.
-import { type RigStatus, type StoredRunEvent, UiMessage } from "@esp-auto/contracts";
-import { useEffect, useSyncExternalStore } from "react";
+// UI sockets: WS /api/phones/:phoneId/ws is the phone's hub's UI socket. It pushes UiMessage JSON
+// ({t:"status",status} | {t:"event",event}); "pong" is plain text. One shared connection per phone, ref-counted.
+// Reconnects with backoff when it drops, at once when the hub closes it with HUB_CLOSE.moved (4005: the phone changed
+// hub, the same URL now lands on the new one), and never after HUB_CLOSE.removed (4004: the phone was removed).
+import { HUB_CLOSE, type RigStatus, type StoredRunEvent, UiMessage } from "@esp-auto/contracts";
 
-export type RigSocketState = { status: RigStatus | null; events: StoredRunEvent[]; connected: boolean };
-type Listener = () => void;
-type EventListener = (e: StoredRunEvent) => void;
-type StatusListener = (s: RigStatus) => void;
-
-const EMPTY: RigSocketState = { status: null, events: [], connected: false };
-const MAX_EVENTS = 2000;
 const PING_MS = 20_000;
+const MAX_BACKOFF_MS = 15_000;
 
-export function rigSocketUrl(rigId: string, loc: Location = window.location): string {
+export function phoneSocketUrl(phoneId: string, loc: Location = window.location): string {
   const proto = loc.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${loc.host}/api/rigs/${encodeURIComponent(rigId)}/ws`;
+  return `${proto}//${loc.host}/api/phones/${encodeURIComponent(phoneId)}/ws`;
 }
 
 /** Parses one socket message; anything that isn't a UiMessage (e.g. "pong") is ignored. */
@@ -30,24 +25,26 @@ export function parseSocketMessage(data: unknown): UiMessage | null {
   return msg.success ? msg.data : null;
 }
 
-/** Inserts by (runId, seq), dropping duplicates, keeping seq order within each run. */
-export function mergeEvents(list: StoredRunEvent[], e: StoredRunEvent): StoredRunEvent[] {
-  if (list.some((x) => x.runId === e.runId && x.seq === e.seq)) return list;
-  const next = [...list, e].sort((a, b) => (a.runId === b.runId ? a.seq - b.seq : a.ts - b.ts || a.seq - b.seq));
-  return next.length > MAX_EVENTS ? next.slice(next.length - MAX_EVENTS) : next;
-}
+export type SocketHandlers = {
+  status: (phoneId: string, status: RigStatus) => void;
+  event: (phoneId: string, event: StoredRunEvent) => void;
+  /** Every close, with its code; `reconnecting` says whether the channel will open again. */
+  closed: (phoneId: string, code: number, reconnecting: boolean) => void;
+  connected: (phoneId: string, connected: boolean) => void;
+};
 
-class RigChannel {
-  state: RigSocketState = EMPTY;
+/** Backoff for the n-th retry in a row (n from 0): 500 ms doubling to 15 s. 4005 skips it. */
+export const reconnectDelay = (code: number, retry: number) =>
+  code === HUB_CLOSE.moved ? 0 : Math.min(MAX_BACKOFF_MS, 500 * 2 ** retry);
+
+class PhoneChannel {
   private refs = 0;
   private socket: WebSocket | null = null;
-  private listeners = new Set<Listener>();
-  private eventListeners = new Set<EventListener>();
-  private statusListeners = new Set<StatusListener>();
   private retry = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
-  constructor(readonly rigId: string) {}
+  connected = false;
+  constructor(readonly phoneId: string, private readonly on: () => SocketHandlers | null) {}
 
   retain() {
     if (this.refs++ === 0) this.open();
@@ -55,55 +52,43 @@ class RigChannel {
   release() {
     if (--this.refs === 0) this.close();
   }
-  subscribe = (l: Listener) => {
-    this.listeners.add(l);
-    return () => void this.listeners.delete(l);
-  };
-  onEvent(l: EventListener) {
-    this.eventListeners.add(l);
-    return () => void this.eventListeners.delete(l);
-  }
-  onStatus(l: StatusListener) {
-    this.statusListeners.add(l);
-    return () => void this.statusListeners.delete(l);
-  }
 
-  private set(patch: Partial<RigSocketState>) {
-    this.state = { ...this.state, ...patch };
-    for (const l of this.listeners) l();
+  private setConnected(v: boolean) {
+    this.connected = v;
+    this.on()?.connected(this.phoneId, v);
   }
 
   private open() {
     if (typeof WebSocket === "undefined") return;
-    const ws = new WebSocket(rigSocketUrl(this.rigId));
+    const ws = new WebSocket(phoneSocketUrl(this.phoneId));
     this.socket = ws;
     ws.addEventListener("open", () => {
       if (this.socket !== ws) return;
       this.retry = 0;
-      this.set({ connected: true });
+      this.setConnected(true);
       this.pingTimer = setInterval(() => ws.readyState === WebSocket.OPEN && ws.send("ping"), PING_MS);
     });
     ws.addEventListener("message", (m) => {
       if (this.socket !== ws) return;
       const msg = parseSocketMessage(m.data);
       if (!msg) return;
-      if (msg.t === "status") {
-        this.set({ status: msg.status });
-        for (const l of this.statusListeners) l(msg.status);
-      } else {
-        this.set({ events: mergeEvents(this.state.events, msg.event) });
-        for (const l of this.eventListeners) l(msg.event);
-      }
+      if (msg.t === "status") this.on()?.status(this.phoneId, msg.status);
+      else this.on()?.event(this.phoneId, msg.event);
     });
-    ws.addEventListener("close", () => {
+    ws.addEventListener("close", (e) => {
       if (this.socket !== ws) return;
       this.clearPing();
       this.socket = null;
-      this.set({ connected: false });
-      if (this.refs > 0) {
-        const delay = Math.min(15_000, 500 * 2 ** this.retry++);
-        this.retryTimer = setTimeout(() => this.refs > 0 && this.open(), delay);
-      }
+      this.setConnected(false);
+      const reconnecting = this.refs > 0 && e.code !== HUB_CLOSE.removed;
+      this.on()?.closed(this.phoneId, e.code, reconnecting);
+      if (!reconnecting) return;
+      const delay = reconnectDelay(e.code, this.retry);
+      this.retry = e.code === HUB_CLOSE.moved ? 0 : this.retry + 1;
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = null;
+        if (this.refs > 0) this.open();
+      }, delay);
     });
   }
 
@@ -119,50 +104,26 @@ class RigChannel {
     const ws = this.socket;
     this.socket = null;
     ws?.close();
-    this.state = { ...this.state, connected: false };
+    this.connected = false;
   }
 }
 
-const channels = new Map<string, RigChannel>();
-export function rigChannel(rigId: string): RigChannel {
-  let c = channels.get(rigId);
-  if (!c) channels.set(rigId, (c = new RigChannel(rigId)));
+let handlers: SocketHandlers | null = null;
+const channels = new Map<string, PhoneChannel>();
+
+/** The live layer (live.ts) installs the one set of handlers every channel reports to. */
+export function setSocketHandlers(h: SocketHandlers | null) {
+  handlers = h;
+}
+
+export function phoneChannel(phoneId: string): PhoneChannel {
+  let c = channels.get(phoneId);
+  if (!c) channels.set(phoneId, (c = new PhoneChannel(phoneId, () => handlers)));
   return c;
 }
 
 /** Test helper: forget every channel (sockets must already be released). */
-export function resetRigChannels() {
+export function resetPhoneChannels() {
   channels.clear();
+  handlers = null;
 }
-
-/** Live status and run events for one rig. `rigId` null keeps the hook inert. */
-export function useRigSocket(rigId: string | null): RigSocketState {
-  const channel = rigId ? rigChannel(rigId) : null;
-  useEffect(() => {
-    if (!channel) return;
-    channel.retain();
-    return () => channel.release();
-  }, [channel]);
-  return useSyncExternalStore(
-    channel ? channel.subscribe : noopSubscribe,
-    () => (channel ? channel.state : EMPTY),
-    () => EMPTY,
-  );
-}
-
-/** Side effects on pushed messages (cache updates, invalidations). Holds the socket open while mounted. */
-export function useRigSocketEffects(rigId: string | null, on: { event?: EventListener; status?: StatusListener }) {
-  const { event, status } = on;
-  useEffect(() => {
-    if (!rigId) return;
-    const c = rigChannel(rigId);
-    c.retain();
-    const offs = [event && c.onEvent(event), status && c.onStatus(status)];
-    return () => {
-      for (const off of offs) off?.();
-      c.release();
-    };
-  }, [rigId, event, status]);
-}
-
-const noopSubscribe = () => () => {};

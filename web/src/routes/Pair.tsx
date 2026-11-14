@@ -1,78 +1,81 @@
+// /pair: where the pairing link lands when PhoneBridge didn't open it. Public (outside Access): it makes no API calls
+// and sends the link's code nowhere (it sits in the fragment, which never reaches a server).
+// - iPhone: this build can't open universal links, so the camera opens Safari here → Open in PhoneBridge
+//   (phonebridge://pair?u=&p=&t=).
+// - Android: the App Link opens PhoneBridge directly; landing here means the app isn't installed.
+// - A computer: show the same link as a code for the phone's camera.
 import { useMemo, useState } from "react";
 import { useLocation } from "react-router";
-import { Card } from "../components/Card";
-import { PrimaryButton } from "../components/PrimaryButton";
-import { QrPanel } from "../components/QrPanel";
+import { QrCode } from "../components/QrCode";
+import { Button, Card, PhoneGlyph } from "../components/ui";
 
-export type Pairing = { rigId: string; token: string };
+/** `#p=<phoneId>&t=<token>`, or the older `#r=<rigId>&t=<token>` (still accepted: the server resolves by token). */
+export type Pairing = { phoneId?: string; rigId?: string; token: string };
 
-/** `#r=<rigId>&t=<phoneToken>` from the pairing link. The fragment never reaches a server. */
 export function parsePairingHash(hash: string): Pairing | null {
   const q = new URLSearchParams(hash.replace(/^#/, ""));
-  const rigId = q.get("r")?.trim();
   const token = q.get("t")?.trim();
-  return rigId && token ? { rigId, token } : null;
+  const phoneId = q.get("p")?.trim();
+  const rigId = q.get("r")?.trim();
+  if (!token || (!phoneId && !rigId)) return null;
+  return phoneId ? { phoneId, token } : { rigId: rigId!, token };
 }
 
-/** The custom-scheme fallback (contracts/src/api.ts): phonebridge://pair?u=<origin>&r=<rigId>&t=<phoneToken>. */
+/** phonebridge://pair?u=<origin>&p=<phoneId>&t=<token> (r= for an old link). */
 export function appPairingUri(origin: string, p: Pairing): string {
-  return `phonebridge://pair?u=${encodeURIComponent(origin)}&r=${encodeURIComponent(p.rigId)}&t=${encodeURIComponent(p.token)}`;
+  const id = p.phoneId ? `p=${encodeURIComponent(p.phoneId)}` : `r=${encodeURIComponent(p.rigId!)}`;
+  return `phonebridge://pair?u=${encodeURIComponent(origin)}&${id}&t=${encodeURIComponent(p.token)}`;
 }
 
-export function isPhoneBrowser(nav: Pick<Navigator, "userAgent" | "maxTouchPoints"> = navigator): boolean {
-  if (/Android|iPhone|iPad|iPod|Mobile/i.test(nav.userAgent)) return true;
+export type Device = "iphone" | "android" | "computer";
+
+export function deviceKind(nav: Pick<Navigator, "userAgent" | "maxTouchPoints"> = navigator): Device {
+  if (/iPhone|iPad|iPod/i.test(nav.userAgent)) return "iphone";
   // iPadOS reports a Mac user agent; touch points give it away.
-  return /Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1;
+  if (/Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1) return "iphone";
+  if (/Android/i.test(nav.userAgent)) return "android";
+  return "computer";
 }
 
-/**
- * /pair: where the pairing link lands when PhoneBridge didn't open it (the app isn't installed, or the link was opened
- * on a computer). Public, outside Access: it makes no API calls and sends the code nowhere.
- */
 export function Pair() {
   const { hash } = useLocation();
   const pairing = useMemo(() => parsePairingHash(hash), [hash]);
-  const [phone] = useState(() => (typeof navigator === "undefined" ? true : isPhoneBrowser(navigator)));
+  const [device] = useState<Device>(() => (typeof navigator === "undefined" ? "computer" : deviceKind(navigator)));
   const origin = typeof location === "undefined" ? "" : location.origin;
 
   return (
     <div className="pair">
-      <header className="topbar pair-bar">
-        <div className="topbar-inner">
-          <p className="pair-brand"><img src="/favicon.svg" alt="" width={32} height={32} /><span>PhoneBridge</span></p>
-        </div>
-      </header>
-      <div className="ruler" aria-hidden />
-
       <main className="pair-body">
-        <div className="pair-hero on-mat">
-          <h1 className="display">{phone ? "Pair this phone with esp-auto" : "Open this link on the phone"}</h1>
-          <p className="lede">
-            esp-auto lets someone give {phone ? "this phone" : "a phone"} tasks from a website. The PhoneBridge app on the phone
-            does the tapping.
-          </p>
-        </div>
+        <p className="wordmark pair-mark">esp-auto</p>
         {!pairing ? (
-          <Card title="This pairing link is incomplete">
-            <p>Make a new one: on the esp-auto website, open Phones and press Add phone.</p>
+          <Card className="pair-card">
+            <h1 className="title">This link is incomplete</h1>
+            <p>Make a new one: on the computer, open esp-auto and press Add phone.</p>
           </Card>
-        ) : phone ? (
-          <>
-            <Card legend="PhoneBridge didn't open?" title="Open it from here">
-              <p className="muted">If the app is installed, this button hands it the pairing code.</p>
-              <PrimaryButton href={appPairingUri(origin, pairing)}>Open in PhoneBridge</PrimaryButton>
-            </Card>
-            <Card legend="Don't have the app?" title="Get PhoneBridge">
-              <p>Ask the person who set up esp-auto for the PhoneBridge app. Then scan the code on their screen again.</p>
-            </Card>
-          </>
+        ) : device === "iphone" ? (
+          <Card className="pair-card">
+            <span className="pair-glyph"><PhoneGlyph platform="ios" size={48} /></span>
+            <h1 className="title">Link this iPhone to esp-auto</h1>
+            <p>PhoneBridge links the iPhone, then shows you how to let the AI see the screen.</p>
+            <Button kind="primary" size="lg" href={appPairingUri(origin, pairing)}>Open in PhoneBridge</Button>
+            <p className="muted">Nothing happens? PhoneBridge isn't on this iPhone yet. Ask whoever set up esp-auto to install it, then scan the code again.</p>
+          </Card>
+        ) : device === "android" ? (
+          <Card className="pair-card">
+            <span className="pair-glyph"><PhoneGlyph platform="android" size={48} /></span>
+            <h1 className="title">Get PhoneBridge first</h1>
+            <p>With PhoneBridge installed, this link opens it and links the phone by itself. Install it, then scan the code on the computer again.</p>
+            <p className="muted">Ask whoever set up esp-auto for the PhoneBridge app.</p>
+            <Button kind="secondary" href={appPairingUri(origin, pairing)}>Open in PhoneBridge</Button>
+          </Card>
         ) : (
-          <Card legend="On a computer" title="Scan this with the phone's camera">
-            <QrPanel value={`${origin}/pair${hash}`} label="Pairing link QR code" linkLabel="Pairing link"
-              instruction="Or send the link to the phone and open it there. PhoneBridge opens and pairs by itself." />
+          <Card className="pair-card">
+            <h1 className="title">Open this link on the phone</h1>
+            <p>Scan this with the phone's camera. PhoneBridge opens and links the phone.</p>
+            <div className="pair-qr"><QrCode value={`${origin}/pair${hash}`} label="Code for the phone's camera" /></div>
           </Card>
         )}
-        <p className="pair-foot on-mat">The pairing code stays in this link. This page doesn't send it anywhere.</p>
+        <p className="pair-foot">This page doesn't send the link's code anywhere.</p>
       </main>
     </div>
   );

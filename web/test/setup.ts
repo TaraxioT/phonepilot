@@ -1,8 +1,11 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll } from "vitest";
-import { resetRigChannels } from "../src/ws";
+import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vitest";
+import { resetLive } from "../src/live";
+import { resetNotified } from "../src/notify";
+import { resetPrefs } from "../src/prefs";
+import { resetPhoneChannels } from "../src/ws";
 
 // Node 22+ has its own `localStorage` global (undefined without --localstorage-file), which hides jsdom's.
 if (typeof globalThis.localStorage === "undefined") {
@@ -18,13 +21,58 @@ if (typeof globalThis.localStorage === "undefined") {
   Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true });
 }
 
+/** matchMedia against window.innerWidth (tests set the width with setWidth in test/util.tsx). */
+function matches(query: string): boolean {
+  const w = window.innerWidth;
+  return query.split(" and ").every((part) => {
+    const min = /min-width:\s*(\d+)px/.exec(part);
+    const max = /max-width:\s*(\d+)px/.exec(part);
+    if (min) return w >= Number(min[1]);
+    if (max) return w <= Number(max[1]);
+    return false;
+  });
+}
+Object.defineProperty(window, "matchMedia", {
+  configurable: true,
+  value: (query: string) => ({
+    media: query, get matches() { return matches(query); }, onchange: null,
+    addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined,
+    dispatchEvent: () => false,
+  }),
+});
+
+/** Desktop notifications, recorded. */
+export class FakeNotification {
+  static permission: NotificationPermission = "default";
+  static requestPermission = vi.fn(async () => {
+    FakeNotification.permission = "granted";
+    return "granted" as NotificationPermission;
+  });
+  static shown: Array<{ title: string; body?: string }> = [];
+  onclick: (() => void) | null = null;
+  constructor(readonly title: string, opts?: NotificationOptions) {
+    FakeNotification.shown.push({ title, body: opts?.body });
+  }
+  close() {}
+}
+Object.defineProperty(window, "Notification", { configurable: true, value: FakeNotification });
+
 /** One MSW server for the run; each test installs its own handlers (with a fresh db) via `mock()` in test/util.tsx. */
 export const server = setupServer();
 
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
+beforeEach(() => {
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
+  FakeNotification.permission = "default";
+  FakeNotification.shown = [];
+  FakeNotification.requestPermission.mockClear();
+});
 afterEach(() => {
   cleanup();
   server.resetHandlers();
-  resetRigChannels();
+  resetPhoneChannels();
+  resetLive();
+  resetPrefs();
+  resetNotified();
 });
 afterAll(() => server.close());

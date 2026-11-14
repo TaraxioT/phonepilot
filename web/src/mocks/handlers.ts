@@ -1,28 +1,33 @@
-// MSW handlers for every /api route the UI uses. Request bodies are parsed with contract schemas; responses are
-// built from contracts/fixtures (via db.ts) and parsed before they leave, so a shape drift fails loudly here.
+// MSW handlers for every /api route the computer uses, phones first (contracts/src/api.ts route table), plus the
+// per-phone UI socket WS /api/phones/:phoneId/ws. Request bodies are parsed with contract schemas and responses with
+// theirs. Behaviour follows cloud/src/routes/phones.ts and cloud/src/phones/service.ts (needs_clicker, busy, 4005 on a
+// move, 4004 on removal). The Simulator (sim.ts) plays what the phones and the AI would do.
 import {
-  AddPhoneRequest,
-  AddPhoneResponse,
   type ApiError,
-  CreateRigRequest,
-  CreateRigResponse,
-  type HubErrorCode,
-  type Platform,
+  AttachClickerRequest,
+  ClickerListResponse,
+  type ClickerSummary,
+  clickerFeatures,
+  CreatePhoneRequest,
+  CreatePhoneResponse,
+  HUB_CLOSE,
   HUB_ERROR_STATUS,
+  type HubErrorCode,
+  PhoneListResponse,
+  PhoneSummary,
   RecipeDraft,
   RecipeListResponse,
   RecipeSummary,
   RecipeVersion,
-  RigListResponse,
+  RenamePhoneRequest,
   RigStatus,
-  type RunEvent,
+  Run,
   RunDetail,
   RunListResponse,
   RunnerStatus,
   RunRecipeRequest,
   SaveRecipeResponse,
   ScheduleRequest,
-  SetActivePhoneRequest,
   SnapshotResponse,
   StartRunRequest,
   StartRunResponse,
@@ -30,197 +35,251 @@ import {
   UiMessage,
   WebhookTokenResponse,
 } from "@esp-auto/contracts";
-import snapshotFixture from "@esp-auto/contracts/fixtures/SnapshotResponse.default.json";
 import { http, HttpResponse } from "msw/http";
 import { ws } from "msw/ws";
 import type { z } from "zod";
-import { type MockDb, appendEvent, createMockDb, FIXTURE_FRAME_KEY, newRigStatus, nextId } from "./db";
+import { appendEvent, createMockDb, frameOf, hub, hubIdOf, hubStatus, type MockDb, type MockPhone, nextId, phoneSummary } from "./db";
+import { parseSceneKey, sceneSvg } from "./screens";
+import { Simulator } from "./sim";
 
-export const rigSocket = ws.link(/\/api\/rigs\/[^/]+\/ws$/);
+export const phoneSocket = ws.link(/\/api\/phones\/[^/]+\/ws$/);
+
+const NEEDS_CLICKER = "Attach a Clicker so the AI can work on this phone.";
+const BUSY = "A task is running with this Clicker. Stop it or wait until it ends.";
 
 const json = <S extends z.ZodType>(schema: S, body: z.input<S>, status = 200) => HttpResponse.json(schema.parse(body) as object, { status });
-const fail = (error: HubErrorCode | "not_found", detail?: string) =>
+const fail = (error: HubErrorCode, detail?: string) =>
   HttpResponse.json({ error, ...(detail ? { detail } : {}) } satisfies ApiError, { status: HUB_ERROR_STATUS[error] });
-
-/** 409 conflict (not a HubErrorCode: the hub's own refusals, e.g. removing the active phone). */
-const conflict = (detail: string) => HttpResponse.json({ error: "conflict", detail } satisfies ApiError, { status: 409 });
+const refuse = (error: "busy" | "conflict", detail: string) => HttpResponse.json({ error, detail } satisfies ApiError, { status: 409 });
 
 async function body<S extends z.ZodType>(req: Request, schema: S): Promise<z.infer<S> | Response> {
-  let raw: unknown;
-  try {
-    raw = await req.json();
-  } catch {
-    return fail("bad_request", "body is not JSON");
+  let raw: unknown = {};
+  const text = await req.text();
+  if (text) {
+    try {
+      raw = JSON.parse(text);
+    } catch {
+      return fail("bad_request", "body is not JSON");
+    }
   }
   const parsed = schema.safeParse(raw);
   if (!parsed.success) return fail("bad_request", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
   return parsed.data;
 }
 
-/** Sends a UiMessage to every UI socket open for one rig. */
-export function pushToRig(rigId: string, msg: UiMessage) {
-  const text = JSON.stringify(UiMessage.parse(msg));
-  for (const client of rigSocket.clients) {
-    if (decodeURIComponent(client.url.pathname.split("/")[3] ?? "") === rigId) client.send(text);
-  }
-}
-const statusMsg = (status: RigStatus): UiMessage => ({ t: "status", status });
-const eventMsg = (event: StoredRunEvent): UiMessage => ({ t: "event", event });
+const socketPhone = (url: URL) => decodeURIComponent(url.pathname.split("/")[3] ?? "");
 
-export type HandlerOptions = {
-  /** Frame image served for every frameKey (a URL the browser can load). Tests leave it unset. */
-  frameImageUrl?: string;
-  /** Plays a short scripted run after POST /api/runs (dev only). */
-  live?: boolean;
+/** What the hub side of the mock does: push statuses and events to UI sockets, close them on a move. */
+export type MockHubs = {
+  pushStatus: (hubId: string) => void;
+  pushEvent: (hubId: string, e: StoredRunEvent) => void;
+  closePhone: (phoneId: string, code: number) => void;
 };
 
-export function createHandlers(db: MockDb = createMockDb(), opts: HandlerOptions = {}) {
-  const rig = (id: string) => db.rigs.find((r) => r.id === id);
-  const broadcastStatus = (id: string) => {
-    const r = rig(id);
-    if (r) pushToRig(id, statusMsg(r.status));
+export function mockHubs(db: MockDb): MockHubs {
+  const clientsOf = (hubId: string) => [...phoneSocket.clients].filter((c) => {
+    const p = db.phones.find((x) => x.id === socketPhone(c.url));
+    return p && hubIdOf(p) === hubId;
+  });
+  return {
+    pushStatus: (hubId) => {
+      const text = JSON.stringify(UiMessage.parse({ t: "status", status: hubStatus(db, hubId) }));
+      for (const c of clientsOf(hubId)) c.send(text);
+    },
+    pushEvent: (hubId, e) => {
+      const text = JSON.stringify(UiMessage.parse({ t: "event", event: e }));
+      for (const c of clientsOf(hubId)) c.send(text);
+    },
+    closePhone: (phoneId, code) => {
+      for (const c of [...phoneSocket.clients]) if (socketPhone(c.url) === phoneId) c.close(code, code === HUB_CLOSE.moved ? "moved" : "removed");
+    },
   };
-  const emit = (rigId: string, runId: string, event: RunEvent) => {
-    const run = db.runs.find((x) => x.id === runId);
-    if (run && event.type === "status") run.status = event.status;
-    pushToRig(rigId, eventMsg(appendEvent(db, runId, event)));
-  };
-  /** Ends a run the way the hub does: row first, rig freed, then the done event and the new status. */
-  const finish = (runId: string, outcome: "succeeded" | "failed", text: string) => {
-    const run = db.runs.find((x) => x.id === runId);
-    if (!run || run.endedAt) return;
-    Object.assign(run, { status: outcome, summary: text, endedAt: db.now() });
-    const r = rig(run.rigId);
-    if (r && r.status.activeRunId === runId) r.status = { ...r.status, activeRunId: null };
-    emit(run.rigId, runId, { type: "done", outcome, summary: text });
-    broadcastStatus(run.rigId);
-  };
-  const summary = (id: string) => db.recipes.find((r) => r.recipe.id === id);
+}
 
-  return [
-    rigSocket.addEventListener("connection", ({ client }) => {
-      const id = decodeURIComponent(client.url.pathname.split("/")[3] ?? "");
-      const r = rig(id);
-      if (r) client.send(JSON.stringify(UiMessage.parse(statusMsg(r.status))));
+export type HandlerOptions = {
+  /** The simulator plays phones and the AI on its own (dev server). Tests drive it by hand. */
+  autoplay?: boolean;
+};
+
+export function createMock(db: MockDb = createMockDb(), opts: HandlerOptions = {}) {
+  const hubs = mockHubs(db);
+  const sim = new Simulator(db, hubs, { autoplay: opts.autoplay ?? false });
+  const phone = (id: string) => db.phones.find((p) => p.id === id);
+  const summary = (p: MockPhone) => json(PhoneSummary, phoneSummary(db, p));
+  const recipe = (id: string) => db.recipes.find((r) => r.recipe.id === id);
+  const busyRun = (clickerId: string) => hub(db, clickerId).activeRunId;
+
+  /** Moves a phone to another hub: both hubs hear it, and the phone's UI sockets are closed with 4005. */
+  const moved = (p: MockPhone, fromHub: string) => {
+    const to = hubIdOf(p);
+    if (to !== fromHub) hubs.closePhone(p.id, HUB_CLOSE.moved);
+    hubs.pushStatus(fromHub);
+    hubs.pushStatus(to);
+    sim.changed();
+  };
+
+  /** The phone a task is for and its Clicker, or the needs_clicker refusal (cloud servedPhone). */
+  const served = (p: MockPhone): { clickerId: string } | Response => {
+    if (!p.clickerId) return fail("needs_clicker", NEEDS_CLICKER);
+    const c = db.clickers.find((x) => x.id === p.clickerId);
+    if (c?.activePhoneId !== p.id) return fail("needs_clicker", `The Clicker is on another phone. Tap Use it here on ${p.name} first.`);
+    return { clickerId: p.clickerId };
+  };
+
+  const startRun = (p: MockPhone, clickerId: string, fields: Pick<Run, "kind" | "prompt" | "recipeId" | "recipeVersion">) => {
+    const runId = nextId(db, "run");
+    db.runs.push(Run.parse({ id: runId, rigId: clickerId, status: "queued", summary: null, startedAt: db.now(), endedAt: null,
+      phoneId: p.id, phoneName: p.name, ...fields }));
+    hub(db, clickerId).activeRunId = runId;
+    appendEvent(db, runId, { type: "status", status: "queued" });
+    hubs.pushStatus(clickerId);
+    sim.runStarted(runId);
+    return runId;
+  };
+
+  const handlers = [
+    phoneSocket.addEventListener("connection", ({ client }) => {
+      const p = phone(socketPhone(client.url));
+      if (!p) return client.close(HUB_CLOSE.removed, "removed");
+      client.send(JSON.stringify(UiMessage.parse({ t: "status", status: hubStatus(db, hubIdOf(p)) })));
     }),
 
-    // ── Rigs ──
-    http.get("/api/rigs", () => json(RigListResponse, { rigs: db.rigs })),
-    http.post("/api/rigs", async ({ request }) => {
-      const b = await body(request, CreateRigRequest);
+    // ── Phones ──
+    http.get("/api/phones", () => json(PhoneListResponse, { phones: db.phones.map((p) => phoneSummary(db, p)) })),
+    http.post("/api/phones", async ({ request }) => {
+      const b = await body(request, CreatePhoneRequest);
       if (b instanceof Response) return b;
-      const rigId = nextId(db, "rig");
-      // One-click Add phone sends {}: the hub names it "Phone N" and assumes Android until the phone says hello.
-      const platform = b.platform ?? "android";
-      const name = b.name ?? `Phone ${db.rigs.length + 1}`;
-      const status = { ...newRigStatus(rigId, platform, false), phones: [{ id: nextId(db, "ph"), name, platform, online: false, active: true, lastSeen: null }] };
-      db.rigs.push({ id: rigId, name, platform, createdAt: db.now(), status });
-      const phoneToken = `pt_${crypto.randomUUID().replaceAll("-", "")}`;
-      // Dev only: the "phone" scans the code a few seconds later, then its board joins.
-      if (opts.live) {
-        setTimeout(() => connectMockPhone(db, rigId), 9_000);
-        setTimeout(() => connectMockBoard(db, rigId), 14_000);
-      }
-      return json(CreateRigResponse, {
-        rigId, bridgeToken: `bt_${crypto.randomUUID().replaceAll("-", "")}`, phoneToken,
-        phonePairingUri: `phonebridge://pair?u=${encodeURIComponent(location.origin)}&r=${rigId}&t=${phoneToken}`,
-        pairingLink: `${location.origin}/pair#r=${encodeURIComponent(rigId)}&t=${phoneToken}`,
-      });
-    }),
-    http.post("/api/rigs/:rigId/phones", async ({ request, params }) => {
-      const r = rig(String(params.rigId));
-      if (!r) return fail("not_found", "rig");
-      const b = await body(request, AddPhoneRequest);
-      if (b instanceof Response) return b;
-      const phones = r.status.phones ?? [];
+      const taken = new Set(db.phones.map((p) => p.name));
+      let n = db.phones.length + 1;
+      while (taken.has(`Phone ${n}`)) n++;
       const phoneId = nextId(db, "ph");
-      // The hub doesn't know the platform until the phone says hello; Android until then.
-      r.status = { ...r.status, phones: [...phones, { id: phoneId, name: b.name ?? `Phone ${phones.length + 1}`, platform: "android",
-        online: false, active: false, lastSeen: null }] };
-      broadcastStatus(r.id);
-      const phoneToken = `pt_${crypto.randomUUID().replaceAll("-", "")}`;
-      return json(AddPhoneResponse, {
-        rigId: r.id, phoneId, phoneToken,
-        phonePairingUri: `phonebridge://pair?u=${encodeURIComponent(location.origin)}&r=${r.id}&t=${phoneToken}`,
-        pairingLink: `${location.origin}/pair#r=${encodeURIComponent(r.id)}&t=${phoneToken}`,
-      });
+      const token = `pt${crypto.randomUUID().replaceAll("-", "")}`;
+      db.phones.push({ id: phoneId, name: b.name ?? `Phone ${n}`, platform: "android", createdAt: db.now(), clickerId: null, attachState: null,
+        setup: {}, lastSeen: null, online: false, sharing: false, scene: "home", appVer: "0.3.0" });
+      sim.phoneCreated(phoneId);
+      const origin = location.origin;
+      return json(CreatePhoneResponse, {
+        phoneId, phoneToken: token,
+        phonePairingUri: `phonebridge://pair?u=${encodeURIComponent(origin)}&p=${phoneId}&t=${token}`,
+        pairingLink: `${origin}/pair#p=${encodeURIComponent(phoneId)}&t=${token}`,
+      }, 201);
     }),
-    // Same rules as the hub (cloud/src/routes/api.ts): a rig goes only while its board never connected and it has no runs.
-    http.delete("/api/rigs/:rigId", ({ params }) => {
-      const r = rig(String(params.rigId));
-      if (!r) return fail("not_found", "rig");
-      if (db.runs.some((x) => x.rigId === r.id)) return conflict("This phone has runs in its history, so it can't be removed.");
-      if (r.status.bridge.online || r.status.bridge.lastSeen !== null) {
-        return conflict("A board has connected to this phone, so it can't be removed here. Remove phones from the board instead.");
-      }
-      db.rigs = db.rigs.filter((x) => x.id !== r.id);
-      return new HttpResponse(null, { status: 204 });
+    http.get("/api/phones/:phoneId", ({ params }) => {
+      const p = phone(String(params.phoneId));
+      return p ? summary(p) : fail("not_found", "phone");
     }),
-    http.delete("/api/rigs/:rigId/phones/:phoneId", ({ params }) => {
-      const r = rig(String(params.rigId));
-      if (!r) return fail("not_found", "rig");
-      const phones = r.status.phones ?? [];
-      const phone = phones.find((p) => p.id === String(params.phoneId));
-      if (!phone) return fail("not_found", "phone");
-      if (phone.active) return conflict(`${phone.name} has the board. Switch the board to another phone first, then remove it.`);
-      if (phones.length <= 1) return conflict(`${phone.name} is this board's only phone.`);
-      r.status = { ...r.status, phones: phones.filter((p) => p.id !== phone.id) };
-      broadcastStatus(r.id);
-      return new HttpResponse(null, { status: 204 });
-    }),
-    http.post("/api/rigs/:rigId/active-phone", async ({ request, params }) => {
-      const r = rig(String(params.rigId));
-      if (!r) return fail("not_found", "rig");
-      const b = await body(request, SetActivePhoneRequest);
+    http.patch("/api/phones/:phoneId", async ({ request, params }) => {
+      const p = phone(String(params.phoneId));
+      if (!p) return fail("not_found", "phone");
+      const b = await body(request, RenamePhoneRequest);
       if (b instanceof Response) return b;
-      const target = r.status.phones?.find((p) => p.id === b.phoneId);
-      if (!target) return fail("not_found", "phone");
-      if (r.status.activeRunId) return fail("busy", `run ${r.status.activeRunId} is active`);
-      // The board restarts in the target's mode under that mode's Bluetooth name; the rig now speaks for that phone.
-      const on = newRigStatus(r.id, target.platform, target.online);
-      r.status = RigStatus.parse({
-        ...r.status,
-        bridge: { ...r.status.bridge, mode: target.platform === "ios" ? "abs_mouse" : "touch" },
-        phone: { ...on.phone, platform: target.platform, lastSeen: target.lastSeen },
-        phones: r.status.phones!.map((p) => ({ ...p, active: p.id === target.id })),
-      });
-      broadcastStatus(r.id);
-      return json(RigStatus, r.status);
+      p.name = b.name;
+      hubs.pushStatus(hubIdOf(p));
+      sim.changed();
+      return summary(p);
     }),
-    http.post("/api/rigs/:rigId/snapshot", ({ params }) => {
-      const r = rig(String(params.rigId));
-      if (!r) return fail("not_found", "rig");
-      if (!r.status.phone.online) return fail("phone_offline", "no phone socket");
-      return json(SnapshotResponse, snapshotFixture);
+    http.delete("/api/phones/:phoneId", ({ params }) => {
+      const p = phone(String(params.phoneId));
+      if (!p) return fail("not_found", "phone");
+      const h = hubIdOf(p);
+      if (p.clickerId && busyRun(p.clickerId) && db.clickers.find((c) => c.id === p.clickerId)?.activePhoneId === p.id) return refuse("busy", BUSY);
+      db.phones = db.phones.filter((x) => x.id !== p.id);
+      for (const c of db.clickers) if (c.activePhoneId === p.id) c.activePhoneId = null;
+      hubs.closePhone(p.id, HUB_CLOSE.removed);
+      hubs.pushStatus(h);
+      sim.changed();
+      return new HttpResponse(null, { status: 204 });
     }),
-    http.post("/api/rigs/:rigId/stop", ({ params }) => {
-      const r = rig(String(params.rigId));
-      if (!r) return fail("not_found", "rig");
-      const runId = r.status.activeRunId;
-      r.status = { ...r.status, paused: true, activeRunId: null };
-      if (runId) {
-        const run = db.runs.find((x) => x.id === runId);
-        if (run && !run.endedAt) Object.assign(run, { status: "cancelled", endedAt: db.now(), summary: "Stopped from the kill switch." });
-        emit(r.id, runId, { type: "done", outcome: "cancelled", summary: "Stopped from the kill switch." });
+    http.post("/api/phones/:phoneId/attach", async ({ request, params }) => {
+      const p = phone(String(params.phoneId));
+      if (!p) return fail("not_found", "phone");
+      const b = await body(request, AttachClickerRequest);
+      if (b instanceof Response) return b;
+      const c = db.clickers.find((x) => x.id === b.clickerId);
+      if (!c) return fail("not_found", "Clicker");
+      if (busyRun(c.id)) return refuse("busy", BUSY);
+      const from = hubIdOf(p);
+      const again = p.clickerId === c.id && p.attachState === "attached";
+      p.clickerId = c.id;
+      p.attachState = again ? "attached" : "pending";
+      c.activePhoneId = p.id;
+      moved(p, from);
+      if (!again) sim.attachStarted(p.id);
+      return summary(p);
+    }),
+    http.post("/api/phones/:phoneId/use-clicker", ({ params }) => {
+      const p = phone(String(params.phoneId));
+      if (!p) return fail("not_found", "phone");
+      if (!p.clickerId) return fail("needs_clicker", NEEDS_CLICKER);
+      const c = db.clickers.find((x) => x.id === p.clickerId)!;
+      if (busyRun(c.id)) return refuse("busy", BUSY);
+      const servedNow = db.phones.find((x) => x.id === c.activePhoneId);
+      if (servedNow && servedNow.id !== p.id && servedNow.platform === p.platform && !clickerFeatures(c.fw).selectPhone) {
+        const kind = p.platform === "ios" ? "iPhones" : "Android phones";
+        return refuse("conflict", `Update the Clicker to 0.3.0 to switch between two ${kind}.`);
       }
-      broadcastStatus(r.id);
-      return json(RigStatus, r.status);
+      c.activePhoneId = p.id;
+      hubs.pushStatus(c.id);
+      sim.changed();
+      return summary(p);
     }),
-    http.post("/api/rigs/:rigId/resume", ({ params }) => {
-      const r = rig(String(params.rigId));
-      if (!r) return fail("not_found", "rig");
-      r.status = { ...r.status, paused: false };
-      broadcastStatus(r.id);
-      return json(RigStatus, r.status);
+    http.post("/api/phones/:phoneId/detach", ({ params }) => {
+      const p = phone(String(params.phoneId));
+      if (!p) return fail("not_found", "phone");
+      if (!p.clickerId) return summary(p);
+      const c = db.clickers.find((x) => x.id === p.clickerId)!;
+      if (busyRun(c.id) && c.activePhoneId === p.id) return refuse("busy", BUSY);
+      const from = hubIdOf(p);
+      p.clickerId = null;
+      p.attachState = null;
+      if (c.activePhoneId === p.id) c.activePhoneId = null;
+      moved(p, from);
+      return summary(p);
+    }),
+    http.post("/api/phones/:phoneId/snapshot", ({ params }) => {
+      const p = phone(String(params.phoneId));
+      if (!p) return fail("not_found", "phone");
+      if (!p.online || !p.sharing) return fail("phone_offline", "no phone socket");
+      return json(SnapshotResponse, { frame: { ts: db.now(), ocr: [], pointer: null, ...frameOf(db, p) } });
+    }),
+    http.post("/api/phones/:phoneId/stop", ({ params }) => {
+      const p = phone(String(params.phoneId));
+      if (!p) return fail("not_found", "phone");
+      const h = hubIdOf(p);
+      const state = hub(db, h);
+      state.paused = true;
+      const runId = state.activeRunId;
+      if (runId) sim.finish(runId, "cancelled", "Stopped by user");
+      hubs.pushStatus(h);
+      return json(RigStatus, hubStatus(db, h));
+    }),
+    http.post("/api/phones/:phoneId/resume", ({ params }) => {
+      const p = phone(String(params.phoneId));
+      if (!p) return fail("not_found", "phone");
+      const h = hubIdOf(p);
+      hub(db, h).paused = false;
+      hubs.pushStatus(h);
+      return json(RigStatus, hubStatus(db, h));
     }),
 
-    // ── Runner ──
+    // ── Clickers ──
+    http.get("/api/clickers", () => json(ClickerListResponse, {
+      clickers: db.clickers.map((c): ClickerSummary => {
+        const phoneIds = db.phones.filter((p) => p.clickerId === c.id).map((p) => p.id);
+        const st = hubStatus(db, c.id);
+        return { id: c.id, name: c.name, online: c.online, lastSeen: c.lastSeen, fw: c.fw, mode: st.bridge.mode, bleConnected: st.bridge.bleConnected,
+          activePhoneId: c.activePhoneId && phoneIds.includes(c.activePhoneId) ? c.activePhoneId : null, phoneIds, features: clickerFeatures(c.fw),
+          ...(c.hw ? { hw: c.hw } : {}) };
+      }),
+    })),
+
+    // ── The AI ──
     http.get("/api/runner", () => json(RunnerStatus, db.runner)),
 
     // ── Runs ──
     http.get("/api/runs", ({ request }) => {
-      const rigId = new URL(request.url).searchParams.get("rigId");
-      const runs = db.runs.filter((r) => !rigId || r.rigId === rigId).sort((a, b) => b.startedAt - a.startedAt);
+      const phoneId = new URL(request.url).searchParams.get("phoneId");
+      const runs = db.runs.filter((r) => !phoneId || r.phoneId === phoneId).sort((a, b) => b.startedAt - a.startedAt).slice(0, 50);
       return json(RunListResponse, { runs });
     }),
     http.get("/api/runs/:runId", ({ params }) => {
@@ -231,26 +290,26 @@ export function createHandlers(db: MockDb = createMockDb(), opts: HandlerOptions
     http.post("/api/runs", async ({ request }) => {
       const b = await body(request, StartRunRequest);
       if (b instanceof Response) return b;
-      const r = rig(b.rigId);
-      if (!r) return fail("not_found", "rig");
-      if (!db.runner.online) return fail("runner_offline", "no local agent runner is connected; start it on your Mac");
-      if (r.status.paused) return fail("paused", "rig is paused; resume it first");
-      if (r.status.activeRunId) return fail("busy", `run ${r.status.activeRunId} is active`);
-      const runId = nextId(db, "run");
-      db.runs.push({ id: runId, rigId: r.id, kind: "agent", status: "queued", prompt: b.prompt, recipeId: null, recipeVersion: null,
-        summary: null, startedAt: db.now(), endedAt: null });
-      r.status = { ...r.status, activeRunId: runId };
-      appendEvent(db, runId, { type: "status", status: "queued" });
-      broadcastStatus(r.id);
-      if (opts.live) playScript(r.id, runId, b.prompt, emit, finish);
+      const p = b.phoneId ? phone(b.phoneId) : undefined;
+      if (!p) return fail("not_found", "phone");
+      const s = served(p);
+      if (s instanceof Response) return s;
+      if (!db.runner.online) return fail("runner_offline", "no local agent runner is connected");
+      const h = hub(db, s.clickerId);
+      if (h.paused) return fail("paused", "rig is paused; resume it first");
+      if (h.activeRunId) return fail("busy", `run ${h.activeRunId} is active`);
+      const runId = startRun(p, s.clickerId, { kind: "agent", prompt: b.prompt, recipeId: null, recipeVersion: null });
       return json(StartRunResponse, { runId });
     }),
 
     // ── Frames ──
-    http.get("/api/frames/*", () => (opts.frameImageUrl ? fetch(opts.frameImageUrl) : new HttpResponse(null, { status: 404 }))),
+    http.get("/api/frames/*", ({ request }) => {
+      const scene = parseSceneKey(new URL(request.url).pathname);
+      if (!scene) return new HttpResponse(null, { status: 404 });
+      return new HttpResponse(sceneSvg(scene.scene, scene.platform), { headers: { "content-type": "image/svg+xml", "cache-control": "max-age=3600" } });
+    }),
 
-
-    // ── Recipes ──
+    // ── Routines ──
     http.get("/api/recipes", () => json(RecipeListResponse, { recipes: db.recipes.map((r) => r.recipe) })),
     http.post("/api/recipes", async ({ request }) => {
       const b = await body(request, RecipeDraft);
@@ -263,11 +322,11 @@ export function createHandlers(db: MockDb = createMockDb(), opts: HandlerOptions
       return json(SaveRecipeResponse, { recipeId: id, version: 1 });
     }),
     http.get("/api/recipes/:id", ({ params }) => {
-      const d = summary(String(params.id));
+      const d = recipe(String(params.id));
       return d ? HttpResponse.json(d) : fail("not_found", "recipe");
     }),
     http.put("/api/recipes/:id", async ({ request, params }) => {
-      const d = summary(String(params.id));
+      const d = recipe(String(params.id));
       if (!d) return fail("not_found", "recipe");
       const b = await body(request, RecipeDraft);
       if (b instanceof Response) return b;
@@ -278,7 +337,7 @@ export function createHandlers(db: MockDb = createMockDb(), opts: HandlerOptions
       return json(SaveRecipeResponse, { recipeId: d.recipe.id, version });
     }),
     http.post("/api/recipes/:id/versions/:v/promote", ({ params }) => {
-      const d = summary(String(params.id));
+      const d = recipe(String(params.id));
       const v = d?.versions.find((x) => x.version === Number(params.v));
       if (!d || !v) return fail("not_found", "recipe version");
       for (const x of d.versions) if (x.status === "active") x.status = "retired";
@@ -287,79 +346,34 @@ export function createHandlers(db: MockDb = createMockDb(), opts: HandlerOptions
       return json(RecipeSummary, d.recipe);
     }),
     http.post("/api/recipes/:id/run", async ({ request, params }) => {
-      const d = summary(String(params.id));
+      const d = recipe(String(params.id));
       if (!d) return fail("not_found", "recipe");
       if (d.recipe.activeVersion === null) return fail("bad_request", "recipe has no active version");
       const b = await body(request, RunRecipeRequest);
       if (b instanceof Response) return b;
-      const r = rig(b.rigId);
-      if (!r) return fail("not_found", "rig");
-      if (r.status.paused) return fail("paused", "rig is paused; resume it first");
-      const runId = nextId(db, "run");
-      db.runs.push({ id: runId, rigId: r.id, kind: "recipe", status: "queued", prompt: null, recipeId: d.recipe.id,
-        recipeVersion: d.recipe.activeVersion, summary: null, startedAt: db.now(), endedAt: null });
-      appendEvent(db, runId, { type: "status", status: "queued" });
+      const p = b.phoneId ? phone(b.phoneId) : undefined;
+      if (!p) return fail("not_found", "phone");
+      const s = served(p);
+      if (s instanceof Response) return s;
+      const h = hub(db, s.clickerId);
+      if (h.paused) return fail("paused", "rig is paused; resume it first");
+      if (h.activeRunId) return fail("busy", `run ${h.activeRunId} is active`);
+      const runId = startRun(p, s.clickerId, { kind: "recipe", prompt: null, recipeId: d.recipe.id, recipeVersion: d.recipe.activeVersion });
       return json(StartRunResponse, { runId });
     }),
     http.put("/api/recipes/:id/schedule", async ({ request, params }) => {
-      const d = summary(String(params.id));
+      const d = recipe(String(params.id));
       if (!d) return fail("not_found", "recipe");
       const b = await body(request, ScheduleRequest);
       if (b instanceof Response) return b;
-      d.recipe = { ...d.recipe, schedule: b.cron === null ? null : { cron: b.cron, rigId: b.rigId, params: b.params } };
+      const p = b.phoneId ? phone(b.phoneId) : undefined;
+      if (b.cron !== null && !p) return fail("not_found", "phone");
+      d.recipe = { ...d.recipe, schedule: b.cron === null ? null
+        : { cron: b.cron, rigId: p!.clickerId ?? `phone:${p!.id}`, params: b.params, phoneId: p!.id, needsPhone: false } };
       return json(RecipeSummary, d.recipe);
     }),
     http.post("/api/recipes/:id/webhook-token", ({ params }) =>
-      summary(String(params.id)) ? json(WebhookTokenResponse, { token: `wh_${crypto.randomUUID().replaceAll("-", "")}` }) : fail("not_found", "recipe")),
+      recipe(String(params.id)) ? json(WebhookTokenResponse, { token: `wh${crypto.randomUUID().replaceAll("-", "")}` }) : fail("not_found", "recipe")),
   ];
-}
-
-/** The phone app connects (hello): the rig's phone goes online and every open socket hears it. */
-export function connectMockPhone(db: MockDb, rigId: string) {
-  const r = db.rigs.find((x) => x.id === rigId);
-  if (!r) return;
-  const on = newRigStatus(rigId, r.platform, true);
-  r.status = RigStatus.parse({ ...r.status, phone: on.phone,
-    phones: r.status.phones?.map((p) => (p.active ? { ...p, online: true, lastSeen: Date.now() } : p)) });
-  pushToRig(rigId, statusMsg(r.status));
-}
-
-/** A phone added with "Add another phone" scans its code and says hello. It stays inactive until switched to. */
-export function connectMockRigPhone(db: MockDb, rigId: string, phoneId: string, platform?: Platform) {
-  const r = db.rigs.find((x) => x.id === rigId);
-  if (!r) return;
-  r.status = RigStatus.parse({ ...r.status,
-    phones: r.status.phones?.map((p) => (p.id === phoneId ? { ...p, online: true, lastSeen: Date.now(), ...(platform ? { platform } : {}) } : p)) });
-  pushToRig(rigId, statusMsg(r.status));
-}
-
-/** The board joins Wi-Fi and pairs over Bluetooth. */
-export function connectMockBoard(db: MockDb, rigId: string) {
-  const r = db.rigs.find((x) => x.id === rigId);
-  if (!r) return;
-  const on = newRigStatus(rigId, r.platform, true);
-  r.status = RigStatus.parse({ ...r.status, bridge: on.bridge });
-  pushToRig(rigId, statusMsg(r.status));
-}
-
-/** A short scripted agent run for local development, pushed over the rig socket. Alarm and Do Not Disturb tasks
- * change a setting and confirm it; anything else ends with an answer. */
-function playScript(rigId: string, runId: string, prompt: string, emit: (rigId: string, runId: string, e: RunEvent) => void,
-  finish: (runId: string, outcome: "succeeded" | "failed", text: string) => void) {
-  const changesSetting = /alarm|disturb/i.test(prompt);
-  const steps: Array<[number, () => void]> = [
-    [400, () => emit(rigId, runId, { type: "status", status: "running" })],
-    [900, () => emit(rigId, runId, { type: "agent_text", text: "Looking at the home screen." })],
-    [1500, () => emit(rigId, runId, { type: "frame", frameKey: FIXTURE_FRAME_KEY, w: 460, h: 1024 })],
-    [2400, () => emit(rigId, runId, { type: "action", action: { op: "open_app", name: "Settings" }, ok: true })],
-    [3000, () => emit(rigId, runId, { type: "frame", frameKey: FIXTURE_FRAME_KEY, w: 460, h: 1024 })],
-    [3600, () => emit(rigId, runId, { type: "action", action: { op: "tap", x: 0.5, y: 0.78 }, ok: true })],
-    [4200, () => emit(rigId, runId, { type: "frame", frameKey: FIXTURE_FRAME_KEY, w: 460, h: 1024 })],
-    [4800, () => {
-      if (!changesSetting) return finish(runId, "succeeded", "You're on Android 15 (Funtouch OS 15), security patch 1 October 2026.");
-      emit(rigId, runId, { type: "action", action: { op: "tap_text", text: "Confirm", occurrence: 1, approve: false }, ok: true });
-    }],
-    [5400, () => { if (changesSetting) finish(runId, "succeeded", "Done. The change is confirmed in Settings."); }],
-  ];
-  for (const [ms, fn] of steps) setTimeout(fn, ms);
+  return { db, sim, hubs, handlers };
 }

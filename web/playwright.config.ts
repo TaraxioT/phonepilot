@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// One smoke test against the Vite dev server with MSW mocks, at desktop and phone widths.
+// The onboarding story against the Vite dev server with the MSW simulator (autoplay), at desktop and phone widths.
 export default defineConfig({
   testDir: "e2e",
   timeout: 30_000,

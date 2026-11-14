@@ -1,0 +1,144 @@
+// The phone model the computer shows: PhoneSummary from GET /api/phones, kept live by the hub status (RigStatus) each
+// phone's UI socket pushes. `summarize` is the cloud's own mapping (cloud/src/phones/service.ts summarize), so a pushed
+// status and a fresh GET agree field for field.
+import { clickerFeatures, type PhoneSummary, type RigStatus, type SetupProgress, type SetupStep } from "@esp-auto/contracts";
+
+/** The firmware that adds same-kind switching and in-app iPhone attach (cloud UPDATE_TO). */
+export const UPDATE_TO = "0.3.0";
+
+/** What the cloud keeps per phone (its D1 row), as far as the computer needs it. */
+export type PhoneRow = {
+  id: string; name: string; platform: PhoneSummary["platform"]; createdAt: number; lastSeen: number | null;
+  clickerId: string | null; attachState: "pending" | "attached" | null; setup: SetupProgress;
+};
+
+/** "Clicker" + the last 4 hex digits of the MAC, or just "Clicker" (cloud clickerDisplayName without a name). */
+const FALLBACK_CLICKER_NAME = "Clicker";
+
+const maxOf = (a: number | null | undefined, b: number | null | undefined): number | null =>
+  a == null ? (b ?? null) : b == null ? a : Math.max(a, b);
+
+/** One phone from its row, its hub's live status and its newest task. */
+export function summarize(p: PhoneRow, st: RigStatus | null, lastActivity: PhoneSummary["lastActivity"]): PhoneSummary {
+  const entry = st?.phones?.find((x) => x.id === p.id);
+  const served = st?.phones?.find((x) => x.active) ?? null;
+  let clicker: PhoneSummary["clicker"];
+  if (!p.clickerId) {
+    clicker = { state: "none", online: false, connected: false };
+  } else {
+    const fw = st?.clicker?.fw;
+    const features = st?.clicker?.features ?? clickerFeatures(fw);
+    const state = p.attachState === "pending" ? "pending" : served?.id === p.id ? "here" : "elsewhere";
+    const sameKindElsewhere = !!served && served.id !== p.id && served.platform === p.platform;
+    const needsUpdate = !features.selectPhone && (sameKindElsewhere || (p.platform === "ios" && p.attachState === "pending"));
+    clicker = { state, id: p.clickerId, name: st?.clicker?.name ?? FALLBACK_CLICKER_NAME, online: st?.bridge.online ?? false,
+      connected: entry?.clickerConnected ?? false, features,
+      ...(state === "elsewhere" ? { onPhone: served ? { id: served.id, name: served.name } : null } : {}),
+      ...(fw !== undefined ? { fw } : {}), ...(needsUpdate ? { updateTo: UPDATE_TO } : {}) };
+  }
+  return {
+    id: p.id, name: p.name, platform: p.platform, createdAt: p.createdAt, online: entry?.online ?? false,
+    lastSeen: maxOf(entry?.lastSeen, p.lastSeen), hubId: st?.rigId ?? (p.clickerId ?? `phone:${p.id}`), setup: p.setup,
+    onboarding: p.setup.ready?.state !== "done" && !p.clickerId, clicker,
+    activeRunId: st && p.clickerId && served?.id === p.id ? st.activeRunId : null, paused: st?.paused ?? false,
+    lastActivity,
+  };
+}
+
+/**
+ * A pushed hub status applied to one phone. Returns the phone unchanged when the status doesn't list it (it left that
+ * hub: the socket closes with 4005 and the list is refetched).
+ */
+export function applyStatus(phone: PhoneSummary, st: RigStatus): PhoneSummary {
+  const entry = st.phones?.find((x) => x.id === phone.id);
+  if (!entry) return phone;
+  const clickerId = st.clicker?.id ?? null;
+  const row: PhoneRow = {
+    id: phone.id, name: entry.name, platform: entry.platform, createdAt: phone.createdAt, lastSeen: phone.lastSeen,
+    clickerId, attachState: clickerId ? (entry.attach ?? "attached") : null, setup: entry.setup ?? phone.setup,
+  };
+  return summarize(row, st, phone.lastActivity);
+}
+
+// ── What the sidebar, header and composer say ─────────────────────────────────────────────────────────────────────
+export type DotState = "offline" | "ready" | "working" | "attaching" | "connecting" | "switching" | "needsYou" | "error";
+
+export const DOT_LABEL: Record<DotState, string> = {
+  offline: "Offline", ready: "Ready", working: "AI is working…", attaching: "Attaching the Clicker", connecting: "Connecting",
+  switching: "Switching phone", needsYou: "Needs you", error: "Something went wrong",
+};
+
+/** The live status dot, which follows the Clicker's light (design/system.md § Status dot). */
+export function dotState(p: PhoneSummary): DotState {
+  if (p.activeRunId) return "working";
+  if (!p.online) return "offline";
+  if (p.clicker.state === "pending") return "attaching";
+  if (p.clicker.state === "here" && !p.clicker.online) return "error";
+  return "ready";
+}
+
+export const isWorking = (p: PhoneSummary) => !!p.activeRunId;
+
+export function clockTime(ts: number): string {
+  return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+/** "Clicker on iQOO", "No Clicker", "Clicker F429" … */
+export function clickerLine(p: PhoneSummary): string {
+  switch (p.clicker.state) {
+    case "none": return "No Clicker";
+    case "pending": return "Finish attaching on the phone";
+    case "elsewhere": return `Clicker on ${p.clicker.onPhone?.name ?? "another phone"}`;
+    case "here": return p.clicker.online ? (p.clicker.name ?? "Clicker") : "Clicker offline";
+  }
+}
+
+/** The sidebar row's line: working → error → the last task → the Clicker line (system.md § Phone row). */
+export function rowLine(p: PhoneSummary): { text: string; tone: "working" | "danger" | "muted" } {
+  if (p.activeRunId) return { text: "AI is working…", tone: "working" };
+  if (!p.online && p.lastSeen !== null && p.clicker.state !== "none") return { text: `Offline · seen ${clockTime(p.lastSeen)}`, tone: "muted" };
+  if (p.clicker.state === "here" && !p.clicker.online) return { text: "Clicker offline", tone: "danger" };
+  if (p.lastActivity && p.clicker.state === "here") return { text: p.lastActivity.text, tone: "muted" };
+  if (p.clicker.state === "none" && !p.setup.linked) return { text: "Waiting for the phone to scan the code", tone: "muted" };
+  return { text: clickerLine(p), tone: "muted" };
+}
+
+/** The header's status line: "Ready · Clicker F429". */
+export function headerLine(p: PhoneSummary): string {
+  const dot = dotState(p);
+  if (dot === "offline") return p.lastSeen ? `Offline · seen ${clockTime(p.lastSeen)}` : "Offline";
+  return `${DOT_LABEL[dot]} · ${clickerLine(p)}`;
+}
+
+export const platformName = (p: Pick<PhoneSummary, "platform">) => (p.platform === "ios" ? "iPhone" : "Android");
+
+// ── Setup steps (same words as the phone apps, system.md § Setup step list) ───────────────────────────────────────
+export const SETUP_STEPS: SetupStep[] = ["linked", "screen", "permissions", "clicker_found", "clicker_connected", "clicker_wifi",
+  "clicker_online", "test_tap", "ready"];
+
+export function stepTitle(step: SetupStep, platform: PhoneSummary["platform"]): string {
+  switch (step) {
+    case "linked": return "Linked to esp-auto";
+    case "screen": return "AI can see the screen";
+    case "permissions": return platform === "ios" ? "AssistiveTouch on" : "Notifications on";
+    case "clicker_found": return "Clicker found";
+    case "clicker_connected": return "Clicker connected";
+    case "clicker_wifi": return "Clicker on Wi-Fi";
+    case "clicker_online": return "Clicker online";
+    case "test_tap": return "Test tap";
+    case "ready": return "Ready";
+  }
+}
+
+/** What the phone shows next to a step that isn't done yet: the one thing to do on it. */
+export function stepHint(step: SetupStep, platform: PhoneSummary["platform"]): string {
+  switch (step) {
+    case "linked": return "Scan the code with the phone's camera.";
+    case "screen": return platform === "ios" ? "On the iPhone, tap Show screen to the AI." : "On the phone, tap Let the AI see the screen.";
+    case "permissions": return platform === "ios" ? "Turn on AssistiveTouch when PhoneBridge asks." : "Allow notifications when PhoneBridge asks.";
+    default: return "";
+  }
+}
+
+/** The Add phone steps: linking and letting the AI see the screen. The Clicker comes after. */
+export const ADD_PHONE_STEPS: SetupStep[] = ["linked", "screen", "permissions"];

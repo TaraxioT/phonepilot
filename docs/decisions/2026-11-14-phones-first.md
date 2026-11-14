@@ -282,3 +282,13 @@ Large layouts (tablet / foldable unfolded): two columns, status left, AI activit
   once, then waits up to 90 s before the test tap fails. 4004 or a 401/403 unlinks the phone ("This phone was removed.
   Scan a new code to link it again."). Portrait lock removed (large two-column layout); predictive back on. App 0.3.0
   (versionCode 2).
+- **D-14 Web (lane rulings).** Stop calls `/stop` (pauses the phone's Clicker); the next task resumes it first and says
+  "Your next task carries on". Cancelling Add phone before the scan deletes the half-added phone (its link can't be shown
+  again). Add phone has a name field. A ready phone's setup steps collapse into one "Setup done" message. Clicker system
+  messages come from diffing the phone list and are kept per browser window. Unread = tasks finished since you last
+  opened that phone (from the 50 newest). Sidebar mini screens snapshot at most every 15 s while visible; the live screen
+  every 3 s while the panel is open. Browsers own ⌘N, so New task is also in ⌘K. IDs appear only in URLs, never in page
+  text (tested). Known API gaps (later): per-phone filter on the UI socket (the web dedupes), a latest-frame route, a
+  server-side unread state, PhoneBridge version in PhoneSummary, a cancel-only Stop.
+- **D-15 Git history note.** The web lane's staged deletions of the old rig pages were swept into the Android commit
+  `b900294`. The tree is right; only the commit grouping is off. Not rewritten (no destructive git in this run).

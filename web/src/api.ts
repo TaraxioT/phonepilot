@@ -1,36 +1,34 @@
 // HTTP client for /api/*. Every body is parsed with a schema from @esp-auto/contracts; nothing here hand-rolls a shape.
+// The website speaks phones first: /api/phones*, /api/clickers, runs by phoneId (contracts/src/api.ts route table).
 import {
-  AddPhoneRequest,
-  AddPhoneResponse,
   ApiError,
-  CreateRigRequest,
-  CreateRigResponse,
-  DeviceAck,
-  CommandInput,
+  ClickerListResponse,
+  CreatePhoneRequest,
+  CreatePhoneResponse,
+  PhoneListResponse,
+  PhoneSummary,
   RecipeDetail,
   RecipeDraft,
   RecipeListResponse,
   RecipeSummary,
-  RigListResponse,
-  RunnerStatus,
+  RenamePhoneRequest,
   RigStatus,
-  Run,
+  type Run,
   RunDetail,
   RunListResponse,
+  RunnerStatus,
   RunRecipeRequest,
   SaveRecipeResponse,
   ScheduleRequest,
-  SetActivePhoneRequest,
   SnapshotResponse,
   StartRunRequest,
   StartRunResponse,
   WebhookTokenResponse,
 } from "@esp-auto/contracts";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
-/** A failed /api call. `code` is the ApiError `error` field (e.g. "paused", "bridge_offline"), shown to the user as is. */
+/** A failed /api call. `code` is the ApiError `error` field (e.g. "needs_clicker", "busy"); `detail` its plain text. */
 export class ApiRequestError extends Error {
   readonly code: string;
   readonly status: number;
@@ -44,15 +42,15 @@ export class ApiRequestError extends Error {
   }
 }
 
-/** The code to show for any error thrown by this module (or anything else). */
+/** The error code of anything this module throws (or anything else). */
 export function errorCode(e: unknown): string {
   if (e instanceof ApiRequestError) return e.code;
   if (e instanceof z.ZodError) return "bad_response";
   return "network_error";
 }
 
-type Method = "GET" | "POST" | "PUT" | "DELETE";
-/** A 204 (DELETE): no body. */
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+/** A 204: no body. */
 const NoContent = z.undefined();
 
 async function request<S extends z.ZodType>(schema: S, method: Method, path: string, body?: unknown): Promise<z.infer<S>> {
@@ -87,143 +85,157 @@ async function request<S extends z.ZodType>(schema: S, method: Method, path: str
 }
 
 const seg = encodeURIComponent;
-/** frameKeys contain slashes ("frames/rig/day/id.jpg"); keep them as path segments. */
+/** frameKeys contain slashes ("frames/<hub>/<day>/<id>.jpg"); keep them as path segments. */
 export const frameUrl = (frameKey: string) => `/api/frames/${frameKey.split("/").map(seg).join("/")}`;
+const phonePath = (phoneId: string, rest = "") => `/api/phones/${seg(phoneId)}${rest}`;
 
 export const api = {
-  rigs: () => request(RigListResponse, "GET", "/api/rigs"),
-  createRig: (body: CreateRigRequest) => request(CreateRigResponse, "POST", "/api/rigs", CreateRigRequest.parse(body)),
-  snapshot: (rigId: string) => request(SnapshotResponse, "POST", `/api/rigs/${seg(rigId)}/snapshot`),
-  stop: (rigId: string) => request(RigStatus, "POST", `/api/rigs/${seg(rigId)}/stop`),
-  resume: (rigId: string) => request(RigStatus, "POST", `/api/rigs/${seg(rigId)}/resume`),
-  addPhone: (rigId: string, body: AddPhoneRequest = {}) =>
-    request(AddPhoneResponse, "POST", `/api/rigs/${seg(rigId)}/phones`, AddPhoneRequest.parse(body)),
-  deleteRig: (rigId: string) => request(NoContent, "DELETE", `/api/rigs/${seg(rigId)}`),
-  removePhone: (rigId: string, phoneId: string) => request(NoContent, "DELETE", `/api/rigs/${seg(rigId)}/phones/${seg(phoneId)}`),
-  setActivePhone: (rigId: string, phoneId: string) =>
-    request(RigStatus, "POST", `/api/rigs/${seg(rigId)}/active-phone`, SetActivePhoneRequest.parse({ phoneId })),
-  command: (rigId: string, body: z.input<typeof CommandInput>) => request(DeviceAck, "POST", `/api/rigs/${seg(rigId)}/command`, CommandInput.parse(body)),
+  phones: () => request(PhoneListResponse, "GET", "/api/phones"),
+  phone: (phoneId: string) => request(PhoneSummary, "GET", phonePath(phoneId)),
+  createPhone: (body: CreatePhoneRequest = {}) => request(CreatePhoneResponse, "POST", "/api/phones", CreatePhoneRequest.parse(body)),
+  renamePhone: (phoneId: string, name: string) => request(PhoneSummary, "PATCH", phonePath(phoneId), RenamePhoneRequest.parse({ name })),
+  deletePhone: (phoneId: string) => request(NoContent, "DELETE", phonePath(phoneId)),
+  attach: (phoneId: string, clickerId: string) => request(PhoneSummary, "POST", phonePath(phoneId, "/attach"), { clickerId }),
+  useClicker: (phoneId: string) => request(PhoneSummary, "POST", phonePath(phoneId, "/use-clicker")),
+  detach: (phoneId: string) => request(PhoneSummary, "POST", phonePath(phoneId, "/detach")),
+  snapshot: (phoneId: string) => request(SnapshotResponse, "POST", phonePath(phoneId, "/snapshot")),
+  stop: (phoneId: string) => request(RigStatus, "POST", phonePath(phoneId, "/stop")),
+  resume: (phoneId: string) => request(RigStatus, "POST", phonePath(phoneId, "/resume")),
+  clickers: () => request(ClickerListResponse, "GET", "/api/clickers"),
   runner: () => request(RunnerStatus, "GET", "/api/runner"),
-  runs: (rigId?: string) => request(RunListResponse, "GET", rigId ? `/api/runs?rigId=${seg(rigId)}` : "/api/runs"),
+  runs: (phoneId?: string) => request(RunListResponse, "GET", phoneId ? `/api/runs?phoneId=${seg(phoneId)}` : "/api/runs"),
   run: (runId: string) => request(RunDetail, "GET", `/api/runs/${seg(runId)}`),
-  startRun: (body: StartRunRequest) => request(StartRunResponse, "POST", "/api/runs", StartRunRequest.parse(body)),
+  startRun: (body: { phoneId: string; prompt: string }) => request(StartRunResponse, "POST", "/api/runs", StartRunRequest.parse(body)),
   recipes: () => request(RecipeListResponse, "GET", "/api/recipes"),
   recipe: (id: string) => request(RecipeDetail, "GET", `/api/recipes/${seg(id)}`),
   createRecipe: (draft: RecipeDraft) => request(SaveRecipeResponse, "POST", "/api/recipes", RecipeDraft.parse(draft)),
   saveRecipe: (id: string, draft: RecipeDraft) => request(SaveRecipeResponse, "PUT", `/api/recipes/${seg(id)}`, RecipeDraft.parse(draft)),
   promote: (id: string, version: number) => request(RecipeSummary, "POST", `/api/recipes/${seg(id)}/versions/${version}/promote`),
-  runRecipe: (id: string, body: z.input<typeof RunRecipeRequest>) => request(StartRunResponse, "POST", `/api/recipes/${seg(id)}/run`, RunRecipeRequest.parse(body)),
-  schedule: (id: string, body: z.input<typeof ScheduleRequest>) => request(RecipeSummary, "PUT", `/api/recipes/${seg(id)}/schedule`, ScheduleRequest.parse(body)),
+  runRecipe: (id: string, body: { phoneId: string; params: Record<string, string> }) =>
+    request(StartRunResponse, "POST", `/api/recipes/${seg(id)}/run`, RunRecipeRequest.parse(body)),
+  schedule: (id: string, body: { cron: string | null; phoneId?: string; params: Record<string, string> }) =>
+    request(RecipeSummary, "PUT", `/api/recipes/${seg(id)}/schedule`, ScheduleRequest.parse(body)),
   webhookToken: (id: string) => request(WebhookTokenResponse, "POST", `/api/recipes/${seg(id)}/webhook-token`),
 };
 
 export const keys = {
-  rigs: ["rigs"] as const,
+  phones: ["phones"] as const,
+  clickers: ["clickers"] as const,
   runner: ["runner"] as const,
-  runs: (rigId?: string) => ["runs", rigId ?? "all"] as const,
+  runs: (phoneId?: string) => ["runs", phoneId ?? "all"] as const,
   run: (runId: string) => ["run", runId] as const,
   recipes: ["recipes"] as const,
   recipe: (id: string) => ["recipe", id] as const,
 };
 
 // ── Queries ───────────────────────────────────────────────────────────────────────────────────────────────────────
-/** `pollMs` refetches on an interval, e.g. while waiting for a new phone to connect. */
-export const useRigs = (opts: { pollMs?: number | false } = {}) =>
-  useQuery({ queryKey: keys.rigs, queryFn: api.rigs, refetchInterval: opts.pollMs ?? false });
-/** Whether the local agent runner is connected. Polled, since it comes and goes with the user's Mac. */
+export const usePhones = () => useQuery({ queryKey: keys.phones, queryFn: api.phones });
+export const useClickers = (enabled = true) => useQuery({ queryKey: keys.clickers, queryFn: api.clickers, enabled });
+/** Whether the AI (the local runner on the Mac) is connected. Polled: it comes and goes with the Mac. */
 export const useRunner = () => useQuery({ queryKey: keys.runner, queryFn: api.runner, refetchInterval: 15_000 });
-export const useRuns = (rigId?: string) => useQuery({ queryKey: keys.runs(rigId), queryFn: () => api.runs(rigId) });
-export const useRun = (runId: string) => useQuery({ queryKey: keys.run(runId), queryFn: () => api.run(runId) });
+export const useRuns = (phoneId?: string) => useQuery({ queryKey: keys.runs(phoneId), queryFn: () => api.runs(phoneId) });
+export const useRun = (runId: string | null) =>
+  useQuery({ queryKey: keys.run(runId ?? ""), queryFn: () => api.run(runId!), enabled: !!runId });
 export const useRecipes = () => useQuery({ queryKey: keys.recipes, queryFn: api.recipes });
 export const useRecipe = (id: string) => useQuery({ queryKey: keys.recipe(id), queryFn: () => api.recipe(id) });
 
+// ── Cache helpers (optimistic updates and live patches) ───────────────────────────────────────────────────────────
+/** Writes one phone into the phones list (adds it when missing). */
+export function putPhone(qc: QueryClient, phone: PhoneSummary) {
+  qc.setQueryData<PhoneListResponse>(keys.phones, (old) => {
+    if (!old) return { phones: [phone] };
+    return old.phones.some((p) => p.id === phone.id)
+      ? { phones: old.phones.map((p) => (p.id === phone.id ? phone : p)) }
+      : { phones: [...old.phones, phone] };
+  });
+}
+
+export function patchPhone(qc: QueryClient, phoneId: string, patch: (p: PhoneSummary) => PhoneSummary) {
+  qc.setQueryData<PhoneListResponse>(keys.phones, (old) => (old ? { phones: old.phones.map((p) => (p.id === phoneId ? patch(p) : p)) } : old));
+}
+
+/** Adds or updates a run in every runs list it belongs to (this phone's and "all"), newest first. */
+export function putRun(qc: QueryClient, run: Run) {
+  const upsert = (old: RunListResponse | undefined): RunListResponse | undefined => {
+    if (!old) return old;
+    const runs = old.runs.some((r) => r.id === run.id) ? old.runs.map((r) => (r.id === run.id ? { ...r, ...run } : r)) : [run, ...old.runs];
+    return { runs: runs.sort((a, b) => b.startedAt - a.startedAt) };
+  };
+  qc.setQueryData<RunListResponse>(keys.runs(), upsert);
+  if (run.phoneId) qc.setQueryData<RunListResponse>(keys.runs(run.phoneId), upsert);
+  qc.setQueryData<RunDetail>(keys.run(run.id), (old) => (old ? { ...old, run: { ...old.run, ...run } } : old));
+}
+
+/** Every run this page knows of, from any cached runs list or run detail. */
+export function knownRun(qc: QueryClient, runId: string): Run | undefined {
+  const detail = qc.getQueryData<RunDetail>(keys.run(runId));
+  if (detail) return detail.run;
+  for (const [, data] of qc.getQueriesData<RunListResponse>({ queryKey: ["runs"] })) {
+    const hit = data?.runs.find((r) => r.id === runId);
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
 // ── Mutations ─────────────────────────────────────────────────────────────────────────────────────────────────────
-/** Writes a fresh RigStatus into the rigs list so every view agrees without a refetch. */
-export function usePutRigStatus() {
+export function useCreatePhone() {
   const qc = useQueryClient();
-  return useCallback((status: RigStatus) => {
-    qc.setQueryData<RigListResponse>(keys.rigs, (old) =>
-      old ? { rigs: old.rigs.map((r) => (r.id === status.rigId ? { ...r, status } : r)) } : old);
-  }, [qc]);
+  return useMutation({ mutationFn: (body?: CreatePhoneRequest) => api.createPhone(body), onSuccess: () => qc.invalidateQueries({ queryKey: keys.phones }) });
 }
 
-export function useCreateRig() {
-  const qc = useQueryClient();
-  return useMutation({ mutationFn: api.createRig, onSuccess: () => qc.invalidateQueries({ queryKey: keys.rigs }) });
-}
-
-export function useStop(rigId: string) {
-  const put = usePutRigStatus();
-  return useMutation({ mutationFn: () => api.stop(rigId), onSuccess: put });
-}
-
-export function useResume(rigId: string) {
-  const put = usePutRigStatus();
-  return useMutation({ mutationFn: () => api.resume(rigId), onSuccess: put });
-}
-
-/** Pairs one more phone to this rig's board; the result carries the pairing link (shown once, never cached). */
-export function useAddPhone(rigId: string) {
+export function useRenamePhone(phoneId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body?: AddPhoneRequest) => api.addPhone(rigId, body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.rigs }),
+    mutationFn: (name: string) => api.renamePhone(phoneId, name),
+    onMutate: (name) => patchPhone(qc, phoneId, (p) => ({ ...p, name })),
+    onSuccess: (phone) => putPhone(qc, phone),
+    onError: () => qc.invalidateQueries({ queryKey: keys.phones }),
   });
 }
 
-/** Pairs one more phone to a board picked at call time (Phones page "Add phone" with boards already set up). */
-export function useAddPhoneToBoard() {
+export function useDeletePhone() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ rigId, body }: { rigId: string; body?: AddPhoneRequest }) => api.addPhone(rigId, body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.rigs }),
-  });
-}
-
-/** Removes a stray rig (its board never connected, no runs); the hub answers 409 conflict otherwise. */
-export function useDeleteRig() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (rigId: string) => api.deleteRig(rigId),
-    onSuccess: (_r, rigId) => {
-      qc.setQueryData<RigListResponse>(keys.rigs, (old) => (old ? { rigs: old.rigs.filter((r) => r.id !== rigId) } : old));
-      void qc.invalidateQueries({ queryKey: keys.rigs });
-    },
-  });
-}
-
-/** Removes an inactive phone from this rig's board (never the active or last one: 409 conflict). */
-export function useRemovePhone(rigId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (phoneId: string) => api.removePhone(rigId, phoneId),
+    mutationFn: (phoneId: string) => api.deletePhone(phoneId),
     onSuccess: (_r, phoneId) => {
-      qc.setQueryData<RigListResponse>(keys.rigs, (old) => old ? { rigs: old.rigs.map((r) => r.id !== rigId ? r
-        : { ...r, status: { ...r.status, phones: r.status.phones?.filter((p) => p.id !== phoneId) } }) } : old);
-      void qc.invalidateQueries({ queryKey: keys.rigs });
+      qc.setQueryData<PhoneListResponse>(keys.phones, (old) => (old ? { phones: old.phones.filter((p) => p.id !== phoneId) } : old));
+      void qc.invalidateQueries({ queryKey: keys.clickers });
     },
   });
 }
 
-/** Switches the board to another paired phone (the board restarts in that phone's mode). 409 busy during a run. */
-export function useSetActivePhone(rigId: string) {
+/** Attach, Use it here and Detach answer with the phone's new summary; every other phone on that Clicker changes too. */
+function useClickerAction<V>(fn: (v: V) => Promise<PhoneSummary>, optimistic?: (qc: QueryClient, v: V) => void) {
   const qc = useQueryClient();
-  const put = usePutRigStatus();
   return useMutation({
-    mutationFn: (phoneId: string) => api.setActivePhone(rigId, phoneId),
-    onSuccess: (status) => {
-      put(status);
-      void qc.invalidateQueries({ queryKey: keys.rigs });
+    mutationFn: fn,
+    onMutate: (v) => optimistic?.(qc, v),
+    onSuccess: (phone) => {
+      putPhone(qc, phone);
+      void qc.invalidateQueries({ queryKey: keys.phones });
+      void qc.invalidateQueries({ queryKey: keys.clickers });
     },
+    onError: () => qc.invalidateQueries({ queryKey: keys.phones }),
   });
 }
 
-export const useSnapshot = (rigId: string) => useMutation({ mutationFn: () => api.snapshot(rigId) });
+export const useAttach = (phoneId: string) =>
+  useClickerAction((clickerId: string) => api.attach(phoneId, clickerId), (qc, clickerId) => {
+    const name = qc.getQueryData<ClickerListResponse>(keys.clickers)?.clickers.find((c) => c.id === clickerId)?.name;
+    patchPhone(qc, phoneId, (p) => ({
+      ...p, clicker: { ...p.clicker, state: "pending", id: clickerId, connected: false, onPhone: null, ...(name ? { name } : {}) },
+    }));
+  });
 
-export function useStartRun() {
-  const qc = useQueryClient();
-  return useMutation({ mutationFn: api.startRun, onSuccess: (_r, v) => qc.invalidateQueries({ queryKey: keys.runs(v.rigId) }) });
-}
+export const useUseClicker = (phoneId: string) =>
+  useClickerAction(() => api.useClicker(phoneId), (qc) => patchPhone(qc, phoneId, (p) => ({
+    ...p, clicker: { ...p.clicker, state: "here", onPhone: null },
+  })));
+
+export const useDetach = (phoneId: string) =>
+  useClickerAction(() => api.detach(phoneId), (qc) => patchPhone(qc, phoneId, (p) => ({
+    ...p, activeRunId: null, clicker: { state: "none", online: false, connected: false },
+  })));
 
 export function useSaveRecipe(id: string | null) {
   const qc = useQueryClient();
@@ -247,13 +259,22 @@ export function usePromote(id: string) {
   });
 }
 
-export const useRunRecipe = (id: string) =>
-  useMutation({ mutationFn: (body: z.input<typeof RunRecipeRequest>) => api.runRecipe(id, body) });
+export function useRunRecipe(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { phoneId: string; params: Record<string, string> }) => api.runRecipe(id, body),
+    onSuccess: (_r, v) => {
+      void qc.invalidateQueries({ queryKey: keys.runs(v.phoneId) });
+      void qc.invalidateQueries({ queryKey: keys.runs() });
+      void qc.invalidateQueries({ queryKey: keys.phones });
+    },
+  });
+}
 
 export function useSchedule(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: z.input<typeof ScheduleRequest>) => api.schedule(id, body),
+    mutationFn: (body: { cron: string | null; phoneId?: string; params: Record<string, string> }) => api.schedule(id, body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.recipe(id) });
       void qc.invalidateQueries({ queryKey: keys.recipes });

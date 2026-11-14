@@ -1,6 +1,6 @@
 import type { Recipe } from "@esp-auto/contracts";
 import { useId, useState } from "react";
-import { SecondaryButton } from "./SecondaryButton";
+import { Button } from "./ui";
 
 /** One declared recipe parameter. Secret ones are typed into a password input and masked in the repair prompt. */
 export type Param = { name: string; secret: boolean; description?: string };
@@ -16,7 +16,7 @@ export function ParamField({ param, value, onChange, required }: { param: Param;
   return (
     <div className="field">
       <span className="param-head">
-        <label htmlFor={id} className="legend mono-legend">{param.name}</label>
+        <label htmlFor={id} className="label">{param.name}</label>
         {param.secret ? <span className="secret-tag">secret</span> : null}
       </span>
       <span className="param-input">
@@ -24,15 +24,15 @@ export function ParamField({ param, value, onChange, required }: { param: Param;
           type={param.secret && !shown ? "password" : "text"} autoComplete={param.secret ? "off" : undefined}
           spellCheck={param.secret ? false : undefined} aria-describedby={hint ? `${id}-hint` : undefined} />
         {param.secret ? (
-          <SecondaryButton compact aria-label={`${shown ? "Hide" : "Show"} ${param.name}`}
+          <Button kind="secondary" size="sm" aria-label={`${shown ? "Hide" : "Show"} ${param.name}`}
             onClick={() => setShown(!shown)}>
             {shown ? "Hide" : "Show"}
-          </SecondaryButton>
+          </Button>
         ) : null}
       </span>
       {hint ? (
         <span id={`${id}-hint`} className="small muted">
-          {[param.description, param.secret ? "Masked in the repair prompt." : null].filter(Boolean).join(" · ")}
+          {[param.description, param.secret ? "Hidden from the AI when it repairs the routine." : null].filter(Boolean).join(" · ")}
         </span>
       ) : null}
     </div>
