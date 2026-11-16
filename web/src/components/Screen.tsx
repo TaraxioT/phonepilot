@@ -1,7 +1,7 @@
 // Phone screens: the sidebar's mini screen, screenshots with tap markers (the Clicker's tap echo), and the viewer.
 import type { PhoneSummary } from "@esp-auto/contracts";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 import { frameUrl } from "../api";
 import { dotState } from "../phones";
 import type { Marker, Shot } from "../timeline";
@@ -63,12 +63,15 @@ export function Markers({ markers }: { markers: Marker[] }) {
   );
 }
 
+/** The inline style that gives a frame the screen's exact aspect; --screen-ar lets CSS size it from a height limit. */
+export const screenAspect = (w: number, h: number) => ({ aspectRatio: `${w} / ${h}`, "--screen-ar": w / h }) as CSSProperties;
+
 /** A screenshot in a frame of its own aspect, with its markers. */
 export function ScreenFrame({ frameKey, w, h, markers = [], alt, className, fresh }: {
   frameKey: string | null; w: number; h: number; markers?: Marker[]; alt: string; className?: string; fresh?: boolean;
 }) {
   return (
-    <span className={["screen", className].filter(Boolean).join(" ")} style={{ aspectRatio: `${w} / ${h}` }}>
+    <span className={["screen", className].filter(Boolean).join(" ")} style={screenAspect(w, h)}>
       {frameKey ? <Crossfade src={frameUrl(frameKey)} alt={alt} /> : null}
       <span className={fresh ? "markers-wrap fresh" : "markers-wrap"}><Markers markers={markers} /></span>
     </span>

@@ -2,8 +2,9 @@ import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { HubError, type RigStatus, type RunEvent, type StartAgentRun } from "@esp-auto/contracts";
 import { FakeHub } from "@esp-auto/core/testing";
 import { describe, expect, it } from "vitest";
-import { agentModel, approvalsEnabled, DEFAULT_WORKSPACE, placementNote, pointerModeFor, type QueryFn, RunStop, runAgent, sdkEnv,
-  statusForPhone, usesClaudeLogin, workspaceDir } from "../src/runner.js";
+import { promptText } from "../src/prompt.js";
+import { agentEffort, agentFallbackModel, agentModel, approvalsEnabled, DEFAULT_WORKSPACE, placementNote, pointerModeFor, type QueryFn, RunStop,
+  runAgent, sdkEnv, statusForPhone, usageLine, usesClaudeLogin, workspaceDir } from "../src/runner.js";
 import { RunState } from "../src/tools/state.js";
 
 const input: StartAgentRun = { runId: "run_01", rigId: "rig_01", kind: "agent", prompt: "Open Settings", platform: "ios" };
@@ -11,6 +12,9 @@ const input: StartAgentRun = { runId: "run_01", rigId: "rig_01", kind: "agent", 
 const assistant = (text: string) => ({ type: "assistant", message: { content: [{ type: "text", text }] }, parent_tool_use_id: null }) as unknown as SDKMessage;
 const result = (subtype: "success" | "error_max_turns", text = "done", total_cost_usd = 0.0123) =>
   ({ type: "result", subtype, result: text, is_error: subtype !== "success", num_turns: 1, errors: [], total_cost_usd }) as unknown as SDKMessage;
+
+/** The system prompt a query got, as the model reads it. */
+const sys = (o: Options) => promptText(o.systemPrompt as string[]);
 
 function fakeQuery(script: (opts: Options) => AsyncGenerator<SDKMessage>) {
   const seen: { prompt: string; options: Options }[] = [];
@@ -52,15 +56,22 @@ describe("runAgent", () => {
     expect(o.tools).toEqual([]);
     expect(Object.keys(o.mcpServers ?? {})).toEqual(["phone"]);
     expect(o.allowedTools).toEqual(["mcp__phone__*"]);
-    expect(o.skills).toBe("all");
+    expect(o.skills).toEqual(["recipes"]);
+    expect(o.strictMcpConfig).toBe(true);
+    expect(o.settings).toMatchObject({ disableClaudeAiConnectors: true, autoMemoryEnabled: false, disableBundledSkills: true });
+    expect(o.env).toMatchObject({ CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1" });
     expect(o.cwd).toBe(workspaceDir());
     expect(o.env).not.toHaveProperty("ANTHROPIC_API_KEY");
     expect(o.settingSources).toEqual(["project"]);
     expect(o.maxTurns).toBe(60);
     expect(o.abortController).toBeInstanceOf(AbortController);
     expect(seen[0]!.prompt).toContain("Open Settings");
-    expect(o.systemPrompt).toEqual(expect.stringContaining("iOS"));
+    expect(sys(o)).toContain("iOS");
     expect(o.env).toBeDefined();
+    expect(o.effort).toBe("medium");
+    expect(o.fallbackModel).toBe("claude-opus-5-5");
+    expect(o.verbatimPrompts).toBe(true);
+    expect(o.mcpServers!.phone).toMatchObject({ type: "sdk", name: "phone" });
   });
 
   it("the hub status's screen size fixes the run's view space before the model looks", async () => {
@@ -90,8 +101,8 @@ describe("runAgent", () => {
       });
       const state = new RunState();
       await runAgent(byPhone, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q, state, status: hubStatus("ph_01") });
-      expect(seen[0]!.options.systemPrompt).toEqual(expect.stringContaining('You are working on the phone "iQOO" (Android)'));
-      expect(seen[0]!.options.systemPrompt).toEqual(expect.stringContaining("native screen 1440×3200"));
+      expect(sys(seen[0]!.options)).toContain('Phone: the phone "iQOO" (Android).');
+      expect(sys(seen[0]!.options)).toContain("Native screen 1440×3200");
       expect(state.view).toEqual({ w: 461, h: 1024 });
     });
 
@@ -104,7 +115,7 @@ describe("runAgent", () => {
       const state = new RunState();
       await runAgent(byPhone, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q, state, status: hubStatus("ph_02") });
       expect(state.view).toBeUndefined();
-      expect(seen[0]!.options.systemPrompt).toEqual(expect.stringContaining("view W×H px (stated with your first look)"));
+      expect(sys(seen[0]!.options)).toContain("view W×H px (stated with your first look)");
     });
 
     it("a start from an older Worker (no phoneId), or an older hub (no phones list), keeps the status", () => {
@@ -123,7 +134,7 @@ describe("runAgent", () => {
       });
       const out = await runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q });
       expect(out.outcome).toBe("succeeded");
-      expect(seen[0]!.options.systemPrompt).toEqual(expect.stringContaining("You are working on the user's iOS phone"));
+      expect(sys(seen[0]!.options)).toContain("Phone: the user's iOS phone.");
     });
   });
 
@@ -314,7 +325,7 @@ describe("runAgent", () => {
     expect(o.hooks?.PreToolUse ?? []).toEqual([]);
     expect(phoneTools(o)).not.toContain("request_approval");
     expect(phoneTools(o)).toContain("tap");
-    expect(o.systemPrompt).not.toContain("request_approval");
+    expect(sys(o)).not.toContain("request_approval");
   });
 
   it("with REQUIRE_APPROVALS=1: the approval gate is a blocking PreToolUse hook and request_approval is offered", async () => {
@@ -329,7 +340,7 @@ describe("runAgent", () => {
     expect(pre![0]!.hooks).toHaveLength(1);
     expect(pre![0]!.onFailure).toBe("block");
     expect(phoneTools(o)).toContain("request_approval");
-    expect(o.systemPrompt).toContain("request_approval");
+    expect(sys(o)).toContain("request_approval");
   });
 
   it("sdkEnv passes what Claude Code needs to find the user's login, never API keys, tokens, base URLs or the internal token", () => {
@@ -338,7 +349,8 @@ describe("runAgent", () => {
       HUB_BASE_URL: "https://h", ANTHROPIC_BASE_URL: "http://proxy", ANTHROPIC_AUTH_TOKEN: "x", CLAUDE_CODE_OAUTH_TOKEN: "y",
       ANTHROPIC_CUSTOM_HEADERS: "h: v", CLAUDECODE: "1" });
     expect(env).toEqual({ PATH: "/bin", HOME: "/Users/me", USER: "me", LOGNAME: "me", SHELL: "/bin/zsh", TMPDIR: "/tmp", LANG: "en_GB.UTF-8",
-      LC_ALL: "C", TZ: "Europe/London", CLAUDE_AGENT_SDK_CLIENT_APP: "esp-auto-runner/0.2.0" });
+      LC_ALL: "C", TZ: "Europe/London", CLAUDE_AGENT_SDK_CLIENT_APP: "esp-auto-runner/0.2.0",
+      CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" });
   });
 
   it("sdkEnv fills USER (the Keychain lookup needs it) when the service environment lacks it", () => {
@@ -391,6 +403,29 @@ describe("runAgent", () => {
     expect(await placementNote(fetchImpl)).toBe("runner egress colo=LHR loc=GB");
     const down = (async () => { throw new Error("offline"); }) as typeof fetch;
     expect(await placementNote(down)).toBe("runner egress unknown");
+  });
+
+  it("effort defaults to medium; AGENT_EFFORT overrides it, and an unknown value keeps the default", () => {
+    expect(agentEffort({})).toBe("medium");
+    expect(agentEffort({ AGENT_EFFORT: " High " })).toBe("high");
+    expect(agentEffort({ AGENT_EFFORT: "low" })).toBe("low");
+    expect(agentEffort({ AGENT_EFFORT: "turbo" })).toBe("medium");
+  });
+
+  it("the fallback model defaults to Opus 5.5, AGENT_FALLBACK_MODEL overrides or turns it off, and it is never the main model", () => {
+    expect(agentFallbackModel("claude-sonnet-5-5", {})).toBe("claude-opus-5-5");
+    expect(agentFallbackModel("claude-sonnet-5-5", { AGENT_FALLBACK_MODEL: "claude-sonnet-5" })).toBe("claude-sonnet-5");
+    for (const off of ["none", "OFF", "0"]) expect(agentFallbackModel("claude-sonnet-5-5", { AGENT_FALLBACK_MODEL: off })).toBeUndefined();
+    expect(agentFallbackModel("claude-opus-5-5", {})).toBeUndefined();
+  });
+
+  it("logs turns, time, tokens and the cache hit rate, and never throws on a result without usage", () => {
+    const line = usageLine({ type: "result", subtype: "success", num_turns: 7, duration_ms: 41000, duration_api_ms: 30000, total_cost_usd: 0.2,
+      usage: { input_tokens: 1000, cache_read_input_tokens: 8000, cache_creation_input_tokens: 1000, output_tokens: 900 },
+      modelUsage: { "claude-sonnet-5-5": {} } } as never);
+    expect(line).toBe("turns 7 duration_ms 41000 api_ms 30000 input 1000 cache_read 8000 cache_write 1000 output 900 cache_hit 80% "
+      + "models claude-sonnet-5-5 cost_usd 0.2");
+    expect(usageLine({ type: "result", subtype: "success", num_turns: 1, total_cost_usd: 0 } as never)).toContain("cache_hit 0%");
   });
 
   it("the model defaults to Sonnet 5.5 and AGENT_MODEL overrides it", () => {

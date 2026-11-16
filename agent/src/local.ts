@@ -6,6 +6,7 @@
 import { hostname } from "node:os";
 import type { RigStatus } from "@esp-auto/contracts";
 import { loadConfig } from "./config.js";
+import { Chats, chatWindowMs, DEFAULT_CHAT_FILE } from "./conversation.js";
 import { HttpHubClient } from "./hubHttp.js";
 import { InternalApi } from "./internalApi.js";
 import { KeepAwake } from "./keepAwake.js";
@@ -23,7 +24,7 @@ if (!loaded.ok) {
 const config = loaded.config;
 
 // The run code reads these from process.env; the env file may supply them.
-for (const k of ["AGENT_MODEL", "REQUIRE_APPROVALS"] as const) {
+for (const k of ["AGENT_MODEL", "AGENT_EFFORT", "AGENT_FALLBACK_MODEL", "AGENT_CHAT_MINUTES", "REQUIRE_APPROVALS"] as const) {
   const v = config.env[k];
   if (v !== undefined && process.env[k] === undefined) process.env[k] = v;
 }
@@ -36,6 +37,9 @@ console.log(`${RUNNER_VERSION} on ${hostname()} · hub ${config.hubBaseUrl} · t
   ` · workspace ${config.workspace}${config.envFile ? ` · env file ${config.envFile}` : ""}`);
 
 const api = new InternalApi(config.hubBaseUrl, config.internalToken);
+// Each phone's tasks are one chat: a task continues the AI session of the phone's previous task (conversation.ts).
+const chats = new Chats(DEFAULT_CHAT_FILE, chatWindowMs());
+console.log(`chats: a task continues its phone's chat for ${chatWindowMs() / 60_000} min after the last one · ${DEFAULT_CHAT_FILE}`);
 const keepAwake = new KeepAwake({ log: (m) => console.log(m) });
 
 const client = new RunnerClient({
@@ -54,7 +58,7 @@ const client = new RunnerClient({
     } catch (e) {
       console.warn(`run ${input.runId}: status of ${phoneLabelOf(input)} unavailable:`, e instanceof Error ? e.message : e);
     }
-    await runAgent(input, { hub, api, signal, ...(status ? { status } : {}), events: (ev) => api.postEvent(input.runId, ev) });
+    await runAgent(input, { hub, api, signal, chats, ...(status ? { status } : {}), events: (ev) => api.postEvent(input.runId, ev) });
   },
 });
 client.start();
