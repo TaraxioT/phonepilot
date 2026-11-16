@@ -1,9 +1,10 @@
 // One Agent SDK session for one run. Emits RunEvents; always ends with exactly one `done`.
 import { userInfo } from "node:os";
 import { fileURLToPath } from "node:url";
-import { type ApiKeySource, type Options, query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { type ApiKeySource, type EffortLevel, type Options, query, type SDKMessage, type SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
 import { type HubClient, MODE_FOR_PLATFORM, type PointerMode, type RigStatus, type RunEvent, type StartAgentRun } from "@esp-auto/contracts";
 import type { InternalApi } from "./internalApi.js";
+import { type Chats } from "./conversation.js";
 import { makeApprovalHook, makeRequestApprovalTool } from "./hooks/approval.js";
 import { buildSystemPrompt } from "./prompt.js";
 import { phoneLabelOf } from "./runnerClient.js";
@@ -14,6 +15,33 @@ import { RUNNER_VERSION } from "./version.js";
 /** A model suited to everyday phone tasks; AGENT_MODEL (runner env) overrides it. */
 export const DEFAULT_MODEL = "claude-sonnet-5-5";
 export const agentModel = (env: NodeJS.ProcessEnv = process.env): string => env.AGENT_MODEL?.trim() || DEFAULT_MODEL;
+
+const EFFORTS: readonly EffortLevel[] = ["low", "medium", "high", "xhigh", "max"];
+/**
+ * Reasoning effort per run. Phone tasks are multistep tool use where every model turn is seconds the user watches;
+ * Platform guidance for Sonnet 5.5 starts that kind of work at `medium` (its API default is `high`), which thinks less per
+ * turn and finishes in fewer, faster turns. AGENT_EFFORT (runner env) overrides it; an unknown value keeps the default.
+ */
+export const DEFAULT_EFFORT: EffortLevel = "medium";
+export function agentEffort(env: NodeJS.ProcessEnv = process.env): EffortLevel {
+  const v = env.AGENT_EFFORT?.trim().toLowerCase();
+  if (!v) return DEFAULT_EFFORT;
+  if ((EFFORTS as readonly string[]).includes(v)) return v as EffortLevel;
+  console.warn(`AGENT_EFFORT=${JSON.stringify(env.AGENT_EFFORT)} is not one of ${EFFORTS.join(", ")}; using ${DEFAULT_EFFORT}`);
+  return DEFAULT_EFFORT;
+}
+
+/**
+ * The model a run switches to when the main one is overloaded or unavailable, instead of failing. Claude Opus 5.5 reads
+ * Sonnet 5.5's thinking blocks, so a switch mid-run keeps the earlier reasoning. AGENT_FALLBACK_MODEL (runner env)
+ * overrides it; "none" turns it off. Never the main model itself.
+ */
+export const DEFAULT_FALLBACK_MODEL = "claude-opus-5-5";
+export function agentFallbackModel(model: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const v = env.AGENT_FALLBACK_MODEL?.trim();
+  const fallback = !v ? DEFAULT_FALLBACK_MODEL : /^(none|off|0)$/i.test(v) ? undefined : v;
+  return fallback && fallback !== model ? fallback : undefined;
+}
 /**
  * User decision (2026-11-14): runs go straight through without an Approve/Deny step. REQUIRE_APPROVALS=1 in the runner
  * env turns the approval gate (PreToolUse hook), the request_approval tool and the prompt's approval section back on.
@@ -27,6 +55,18 @@ export const DEFAULT_WORKSPACE = fileURLToPath(new URL("../workspace", import.me
 /** AGENT_WORKSPACE (runner env) overrides the checkout's agent/workspace. */
 export const workspaceDir = (): string => process.env.AGENT_WORKSPACE?.trim() || DEFAULT_WORKSPACE;
 export const MAX_TURNS = 60;
+/** The skills a run can load: only recipes (on demand, when saving one); the user's own and bundled skills stay out. */
+export const RUN_SKILLS = ["recipes"] as const;
+/**
+ * Flag-level settings for every run: keep the context to the phone job. No claude.ai connectors, no auto memory, no
+ * bundled skills, no git workflow instructions.
+ */
+export const RUN_SETTINGS = {
+  disableClaudeAiConnectors: true,
+  autoMemoryEnabled: false,
+  disableBundledSkills: true,
+  includeGitInstructions: false,
+} as const satisfies Options["settings"];
 /** The run fails when nothing happens for this long (no SDK message, no tool starting or ending, no approval poll). */
 export const IDLE_LIMIT_MS = 5 * 60_000;
 /** Hard ceiling for one run, approval waits included. */
@@ -69,6 +109,8 @@ export interface RunDeps {
   state?: RunState;
   /** Where the runner's traffic leaves; looked up only when the API blocks the network. */
   placement?: () => Promise<string>;
+  /** The phones' chats: a task continues the AI session of the phone's previous task. Missing: every task starts fresh. */
+  chats?: Chats;
   /** Watchdog limits (tests shrink them). */
   watchdog?: { idleMs?: number; limitMs?: number; everyMs?: number };
 }
@@ -114,6 +156,11 @@ export function sdkEnv(from: NodeJS.ProcessEnv = process.env): Record<string, st
     }
   }
   env.CLAUDE_AGENT_SDK_CLIENT_APP = RUNNER_VERSION;
+  // The phone AI gets no CLAUDE.md from anywhere: the user's own ~/.claude/CLAUDE.md is about their coding work, and it
+  // was being added to every run (verified in a run transcript) whatever settingSources said.
+  env.CLAUDE_CODE_DISABLE_CLAUDE_MDS = "1";
+  // No auto-update checks, telemetry or error reporting from the per-run subprocess.
+  env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
   return env;
 }
 
@@ -146,6 +193,21 @@ export function statusForPhone(input: StartAgentRun, status: RigStatus | undefin
   if (!status || !input.phoneId || !status.phones) return status;
   const active = status.phones.find((p) => p.active);
   return active && active.id !== input.phoneId ? undefined : status;
+}
+
+/**
+ * One log line per run with what makes runs fast or slow: turns, wall and API time, tokens, and how much of the input the
+ * prompt cache served (`cache_read` high and `input` low is the healthy shape).
+ */
+export function usageLine(m: SDKResultMessage): string {
+  // Logging never fails a run: every field is read defensively.
+  const u: Partial<SDKResultMessage["usage"]> = m.usage ?? {};
+  const [input, read, write, output] = [u.input_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens, u.output_tokens].map((n) => n ?? 0);
+  const total = input! + read! + write!;
+  const hit = total > 0 ? Math.round((100 * read!) / total) : 0;
+  return [`turns ${m.num_turns}`, `duration_ms ${m.duration_ms ?? "?"}`, `api_ms ${m.duration_api_ms ?? "?"}`, `input ${input}`,
+    `cache_read ${read}`, `cache_write ${write}`, `output ${output}`, `cache_hit ${hit}%`,
+    `models ${Object.keys(m.modelUsage ?? {}).join(",") || "?"}`, `cost_usd ${m.total_cost_usd}`].join(" ");
 }
 
 export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ outcome: Outcome; summary: string; costUsd?: number }> {
@@ -202,13 +264,24 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
         })]
         : [],
     });
+    const model = agentModel();
+    const fallbackModel = agentFallbackModel(model);
     const options: Options = {
-      model: agentModel(),
+      model,
+      ...(fallbackModel ? { fallbackModel } : {}),
+      effort: agentEffort(),
+      // Static rules, the cache boundary, then this run's facts (see prompt.ts).
       systemPrompt: buildSystemPrompt(input, status, { approvals }),
+      // The task is text the user typed on a phone or the web: deliver it as written, never as a slash command or @file.
+      verbatimPrompts: true,
       tools: [],
       mcpServers: { phone },
       allowedTools: ["mcp__phone__*"],
-      skills: "all",
+      // Only the phone server: no MCP servers from user or project config, and none of the account's claude.ai
+      // connectors, which otherwise arrive mid-run as dozens of deferred tools plus their instructions (and cost a turn).
+      strictMcpConfig: true,
+      settings: RUN_SETTINGS,
+      skills: [...RUN_SKILLS],
       permissionMode: "dontAsk",
       cwd: workspaceDir(),
       env: sdkEnv(),
@@ -217,36 +290,81 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
       abortController,
       ...(approvals ? { hooks: { PreToolUse: [{ hooks: [makeApprovalHook(state)], onFailure: "block" as const }] } } : {}),
     };
-    for await (const m of (deps.queryImpl ?? query)({ prompt: input.prompt, options })) {
-      state.touch();
-      if (abortController.signal.aborted) break;
-      if (m.type === "system" && m.subtype === "init") {
-        console.log("run", input.runId, "session", m.session_id, "model", m.model, "apiKeySource", m.apiKeySource, "tools", m.tools.length);
-        if (!usesClaudeLogin(m.apiKeySource)) {
-          console.error("run", input.runId, "refusing to run on an API key: apiKeySource", m.apiKeySource);
-          abortController.abort(new RunStop("api_key", apiKeySummary(String(m.apiKeySource))));
-          break;
-        }
-      } else if (m.type === "assistant" && m.parent_tool_use_id === null) {
-        const text = m.message.content.flatMap((b) => (b.type === "text" && b.text.trim() ? [b.text] : [])).join("\n");
-        if (text) await emit({ type: "agent_text", text });
-      } else if (m.type === "result") {
-        costUsd = m.total_cost_usd;
-        console.log("run", input.runId, "result", m.subtype, "turns", m.num_turns, "cost_usd", m.total_cost_usd);
-        if (m.subtype === "success") {
-          outcome = "succeeded";
-          summary = m.result;
-        } else {
-          outcome = "failed";
-          summary = [m.subtype, ...m.errors].join(": ");
+    const chat = deps.chats?.continued(input);
+    if (chat) {
+      console.log("run", input.runId, chat.link
+        ? `continues the chat on ${phoneLabelOf(input)}: task ${chat.link.tasks + 1}, session ${chat.link.sessionId}, ${chat.link.contextTokens} tokens of context`
+        : `starts a new chat on ${phoneLabelOf(input)} (${chat.why})`);
+    }
+    /** This run's session (from init), its context size at the last model call, and whether the model ever answered. */
+    let sessionId: string | undefined;
+    let contextTokens = 0;
+    let answered = false;
+    /** The SDK's cost for a resumed session covers the whole chat; this task's share is the rest. */
+    let sessionCost: number | undefined;
+    let priorCost = 0;
+    const consume = async (opts: Options): Promise<void> => {
+      for await (const m of (deps.queryImpl ?? query)({ prompt: input.prompt, options: opts })) {
+        state.touch();
+        if (abortController.signal.aborted) break;
+        if (m.type === "system" && m.subtype === "init") {
+          sessionId = m.session_id;
+          console.log("run", input.runId, "session", m.session_id, "model", m.model, "apiKeySource", m.apiKeySource, "tools", m.tools.length, "effort", opts.effort, "fallback", opts.fallbackModel ?? "none");
+          if (!usesClaudeLogin(m.apiKeySource)) {
+            console.error("run", input.runId, "refusing to run on an API key: apiKeySource", m.apiKeySource);
+            sessionId = undefined;
+            abortController.abort(new RunStop("api_key", apiKeySummary(String(m.apiKeySource))));
+            break;
+          }
+        } else if (m.type === "assistant" && m.parent_tool_use_id === null) {
+          answered = true;
+          const u = m.message.usage;
+          if (u) contextTokens = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+          const text = m.message.content.flatMap((b) => (b.type === "text" && b.text.trim() ? [b.text] : [])).join("\n");
+          if (text) await emit({ type: "agent_text", text });
+        } else if (m.type === "result") {
+          sessionCost = m.total_cost_usd;
+          costUsd = Math.max(0, m.total_cost_usd - priorCost);
+          console.log("run", input.runId, "result", m.subtype, usageLine({ ...m, total_cost_usd: costUsd }));
+          if (m.subtype === "success") {
+            outcome = "succeeded";
+            summary = m.result;
+          } else {
+            outcome = "failed";
+            summary = [m.subtype, ...m.errors].join(": ");
+          }
         }
       }
+    };
+    if (chat?.link) {
+      // A chat whose session cannot be resumed (its transcript was deleted, a CLI update changed the format) must not
+      // cost the user the task: start a fresh chat instead. Nothing has reached the phone at that point.
+      let resumeError: unknown;
+      priorCost = chat.link.costUsd;
+      try {
+        await consume({ ...options, resume: chat.link.sessionId });
+      } catch (e) {
+        resumeError = e;
+      }
+      const resumeFailed = !answered && !state.finish && !stopped() && (resumeError !== undefined || outcome === "failed");
+      if (resumeFailed) {
+        const why = resumeError instanceof Error ? resumeError.message : resumeError !== undefined ? String(resumeError) : summary;
+        console.warn("run", input.runId, `could not continue session ${chat.link.sessionId} (${why}); starting a new chat`);
+        deps.chats!.forget(input);
+        [outcome, summary, sessionId, costUsd, priorCost] = ["failed", "The AI stopped without an answer. Try again.", undefined, undefined, 0];
+        await consume(options);
+      } else if (resumeError !== undefined) {
+        throw resumeError;
+      }
+    } else {
+      await consume(options);
     }
     if (state.finish) ({ outcome, summary } = state.finish);
     // The phone or Clicker never came back and the model ended without finish: say so instead of its last words.
     else if (state.offline) [outcome, summary] = ["failed", state.offline.summary];
     const s = stopped();
     if (s) [outcome, summary] = s;
+    if (sessionId && deps.chats) deps.chats.record(input, sessionId, contextTokens, sessionCost ?? priorCost);
   } catch (e) {
     [outcome, summary] = stopped() ?? ["failed", e instanceof Error ? e.message : String(e)];
   } finally {

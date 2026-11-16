@@ -9,7 +9,7 @@ import { setLatestFrame, useHubStatus, useLatestFrame } from "../live";
 import { clockTime, platformName } from "../phones";
 import { forgetPhone } from "../prefs";
 import type { Shot } from "../timeline";
-import { ScreenFrame } from "./Screen";
+import { ScreenFrame, screenAspect } from "./Screen";
 import { Sheet } from "./Sheet";
 import { Button, Card, ClickerGlyph, StatusDot } from "./ui";
 
@@ -75,7 +75,7 @@ function LiveScreen({ phone, activeShot }: { phone: PhoneSummary; activeShot: Sh
     }>
       <div className="live-frame-wrap">
         {noScreen && !frame ? (
-          <div className="screen no-screen" style={{ aspectRatio: `${w} / ${h}` }}>
+          <div className="screen no-screen" style={screenAspect(w, h)}>
             <p>{phone.platform === "ios" ? `Show screen to the AI on the ${phone.name}.` : `Let the AI see the screen on the ${phone.name}.`}</p>
           </div>
         ) : (

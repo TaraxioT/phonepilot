@@ -457,7 +457,10 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
         }
       }, { annotations: { readOnlyHint: true } }),
 
-    tool("tap", "Tap a point given in px of the view.", { x: px, y: px }, async ({ x, y }) => {
+    tool("tap", "Tap one point, given in px of the view (the run's fixed pixel space). Answers with the screen after the tap. Use it "
+      + "for targets without a label (an icon, a photo tile, a spot on a map); for anything with a label tap_text is more reliable. "
+      + "Refused until you have looked at the screen once, and for points outside the view.",
+    { x: px, y: px }, async ({ x, y }) => {
       const p = norm(x, y);
       return typeof p === "string" ? fail(p) : act({ op: "tap", ...p });
     }),
@@ -469,14 +472,17 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
         return act({ op: "tap_text", text, ...(occurrence ? { occurrence } : {}) });
       }),
 
-    tool("long_press", "Press and hold a point given in px of the view.",
+    tool("long_press", "Press and hold one point, given in px of the view, for holdMs (default 800 ms): opens context menus, app "
+      + "icon menus and selection modes. Answers with the screen afterwards.",
       { x: px, y: px, holdMs: z.number().int().min(300).max(5000).optional() },
       async ({ x, y, holdMs }) => {
         const p = norm(x, y);
         return typeof p === "string" ? fail(p) : act({ op: "long_press", ...p, ...(holdMs ? { holdMs } : {}) });
       }),
 
-    tool("swipe", "Drag from (x1,y1) to (x2,y2), px of the view. Swipe up (y2 < y1) to scroll down.",
+    tool("swipe", "Drag from (x1,y1) to (x2,y2), px of the view, over durationMs. Swipe up (y2 < y1) to scroll a list down, start "
+      + "near the left edge and drag right to go back on iOS, start at the very top and drag down for notifications on Android. "
+      + "Fails with unsupported_on_platform when the Clicker is in iOS relative mouse mode. Answers with the screen afterwards.",
       { x1: px, y1: px, x2: px, y2: px, durationMs: z.number().int().min(50).max(3000).optional() },
       async ({ x1, y1, x2, y2, durationMs }) => {
         const a = norm(x1, y1);
@@ -486,10 +492,13 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
         return act({ op: "swipe", x1: a.x, y1: a.y, x2: b.x, y2: b.y, ...(durationMs ? { durationMs } : {}) });
       }),
 
-    tool("type_text", "Type text into the focused field with the keyboard.", { text: z.string().min(1).max(4000) },
+    tool("type_text", "Type text into the field that has focus (tap the field first). On Android, text that is not ASCII is pasted "
+      + "through the clipboard; on iOS it fails with non_ascii_text. Does not press Enter. Answers with the screen afterwards.",
+      { text: z.string().min(1).max(4000) },
       async ({ text }) => act({ op: "type", text })),
 
-    tool("press_key", "Press one key, optionally with modifiers (e.g. key ENTER; key 'a' with mods [GUI]).",
+    tool("press_key", "Press one key on the Clicker's keyboard, optionally with modifiers: ENTER to submit a field, TAB to move "
+      + "between fields, arrows or PAGE_DOWN to move or scroll, key 'a' with mods [GUI] for Cmd+A on iOS. Answers with the screen afterwards.",
       { key: KeyName, mods: z.array(Mod).max(4).optional() },
       async ({ key, mods }) => act({ op: "key", key, ...(mods ? { mods } : {}) })),
 
@@ -504,10 +513,11 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
       + "text_not_found when no app has that name, or when several do (the error lists them: call again with the exact label or the package).",
       { name: z.string().min(1) }, async ({ name }) => act({ op: "open_app", name })),
 
-    tool("wait_for", "Wait until text appears on screen (or disappears with absent: true). On Android the phone itself watches for it, so a "
-      + "long timeout costs nothing while waiting.",
+    tool("wait_for", "Wait until text appears on screen, or disappears with absent: true, for up to timeoutMs (default 8 s, at most "
+      + "60 s). Use it while something loads or sends instead of looking again and again. On Android the phone itself watches for it, "
+      + "so a long timeout costs nothing while waiting. Fails with expect_timeout when time runs out; answers with the screen either way.",
       { text: z.string().min(1), timeoutMs: z.number().int().min(0).max(60000).optional(), absent: z.boolean().optional() },
-      async ({ text, timeoutMs, absent }) => act({ op: "expect", text, ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(absent ? { absent } : {}) })),
+      async ({ text, timeoutMs, absent }) => act({ op: "expect", text, ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(absent ? { absent } : {}) }), { annotations: { readOnlyHint: true } }),
 
     tool("steps", `Run up to ${MAX_STEPS} actions in order in one call, then look once: e.g. [{op:"open_app",name:"WhatsApp"}, `
       + `{op:"tap_text",text:"Search"}, {op:"type",text:"George"}, {op:"expect",text:"George Mathew"}, {op:"tap_text",text:"George Mathew"}]. `
@@ -539,7 +549,10 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
             + "outcome \"failed\" and say the phone app cannot save screenshots (it may need an update, or screen sharing is off).");
       }),
 
-    tool("save_recipe", "Save the task as a replayable recipe draft. Steps use the action format with NORMALIZED coordinates (0..1 = px of the view divided by its width or height); prefer tap_text and add expect checkpoints. Use {{param}} in text for parameters.",
+    tool("save_recipe", "Save the task as a replayable recipe draft that the user reviews and promotes (they see it as a routine). It "
+      + "replays with no model in the loop. Steps use the action format with NORMALIZED coordinates (0..1 = px of the view divided by "
+      + "its width or height), not px; prefer tap_text, put an expect after every screen change, and use {{param}} in text for values "
+      + "that change between runs. The recipes skill has the full format. Fails with invalid recipe and the reason when a step does not parse.",
       {
         name: z.string().min(1).max(80),
         // Straight from the contract, so new param fields (e.g. secret) are not stripped by input validation.
@@ -558,7 +571,8 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
         }
       }),
 
-    tool("finish", "End the run. Call exactly once, last, with the outcome and a short summary for the user.",
+    tool("finish", "End the run. Call exactly once, after the last action: nothing runs after it. The summary is shown to the user as "
+      + "written, so make it short and plain, include any answer they asked for, and leave out error codes and ids.",
       { outcome: z.enum(["succeeded", "failed"]), summary: z.string().min(1).max(2000) },
       async ({ outcome, summary }) => {
         state.finish = { outcome, summary };
@@ -570,6 +584,16 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
   return tools.map((t) => withDeadline(t, state, (ctx.deadlineMs ?? deadlineFor)(t.name)));
 }
 
+/**
+ * The MCP layer's own per-call limit, above every tool deadline (withDeadline) so the model always gets our timeout
+ * message, never the transport's.
+ */
+export const MCP_TIMEOUT_MS = Math.max(APPROVAL_DEADLINE_MS, STEPS_DEADLINE_MS, TOOL_DEADLINE_MS) + 30_000;
+
+/**
+ * alwaysLoad: the phone tools are the whole job, so they are never deferred behind tool search (a deferred tool costs a
+ * search turn before its first use).
+ */
 export function createPhoneServer(ctx: ToolContext): McpSdkServerConfigWithInstance {
-  return createSdkMcpServer({ name: "phone", tools: buildPhoneTools(ctx) });
+  return createSdkMcpServer({ name: "phone", tools: buildPhoneTools(ctx), alwaysLoad: true, timeout: MCP_TIMEOUT_MS });
 }

@@ -554,9 +554,12 @@ code, kbd, .mono { font-family: var(--font-mono); font-size: 12px; line-height: 
 .live-status { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 12px; line-height: 16px; font-weight: 700; color: var(--ink-muted); }
 .live-status .dot { width: 10px; height: 10px; }
 .live-frame-wrap { display: flex; justify-content: center; }
-.live-frame { width: auto; max-width: 100%; max-height: 52dvh; height: 52dvh; border: var(--border-strong) solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); }
+/* The frame takes the phone's exact aspect (--screen-ar, set inline): as wide as the height limit allows, never wider
+   than the panel, the height following from the width. content-box so the aspect is the image's, not the border's. */
+.live-frame, .no-screen { --frame-h: 52dvh; }
+.live-frame { box-sizing: content-box; width: min(100% - 2 * var(--border-strong), var(--frame-h) * var(--screen-ar)); height: auto; border: var(--border-strong) solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); }
 .live-frame.dim .screen-img { opacity: 0.4; filter: grayscale(1); }
-.no-screen { display: grid; place-items: center; max-height: 52dvh; height: 52dvh; padding: var(--space-5); border: var(--border-strong) dashed var(--border); border-radius: var(--radius-md); color: var(--on-surface-inverse); text-align: center; font-size: 14px; line-height: 20px; }
+.no-screen { display: grid; place-items: center; width: min(100%, var(--frame-h) * var(--screen-ar)); height: auto; padding: var(--space-5); border: var(--border-strong) dashed var(--border); border-radius: var(--radius-md); color: var(--on-surface-inverse); text-align: center; font-size: 14px; line-height: 20px; }
 .clicker-head { display: flex; gap: var(--space-4); align-items: flex-start; }
 .clicker-name { font-weight: 700; font-size: 17px; line-height: 22px; }
 .clicker-line { display: flex; align-items: center; gap: var(--space-3); color: var(--ink-muted); font-size: 14px; line-height: 20px; }
@@ -641,7 +644,7 @@ code, kbd, .mono { font-family: var(--font-mono); font-size: 12px; line-height: 
 /* Screenshot viewer */
 .viewer { width: min(560px, 100%); }
 .viewer-body { display: flex; align-items: center; justify-content: center; gap: var(--space-4); }
-.viewer-screen { height: min(64dvh, 640px); width: auto; border: var(--border-default) solid var(--border); border-radius: var(--radius-md); }
+.viewer-screen { box-sizing: content-box; flex: 0 1 auto; min-width: 0; width: min(100% - 2 * var(--border-default), min(64dvh, 640px) * var(--screen-ar)); height: auto; border: var(--border-default) solid var(--border); border-radius: var(--radius-md); }
 .viewer-caption { text-align: center; }
 
 /* ── Pages in the main pane ───────────────────────────────────────────────────────────────────────────────────── */
@@ -777,7 +780,7 @@ code, kbd, .mono { font-family: var(--font-mono); font-size: 12px; line-height: 
     box-shadow: none; animation: sheet-enter 300ms var(--ease-sheet);
   }
   .panel-scrim { position: fixed; z-index: 39; }
-  .live-frame, .no-screen { height: 40dvh; max-height: 40dvh; }
+  .live-frame, .no-screen { --frame-h: 40dvh; }
   .sheet-layer { place-items: end stretch; padding: 0; }
   .sheet { width: 100%; max-height: 92dvh; border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; border-width: var(--border-strong) 0 0; box-shadow: none; animation: sheet-enter 300ms var(--ease-sheet) both; }
   .switcher { margin-top: 0; align-self: end; }
