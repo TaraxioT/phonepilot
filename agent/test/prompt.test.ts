@@ -120,7 +120,7 @@ describe("buildSystemPrompt", () => {
     const p = text({ ...agent, platform: "android" }, androidStatus);
     expect(p).toContain("Start with open_app to get into an app, from wherever you are: the phone opens it directly");
     expect(p).toContain("steps runs up to 10 actions in one call");
-    expect(p).toContain('{"op":"expect","text":"George Mathew"}');
+    expect(p).toContain('{"op":"expect","text":"Alex Kim"}');
     expect(p).toContain("Use single tools when the next step depends on what appears");
     expect(text(agent, status)).toContain("run_shortcut is faster still");
   });
@@ -249,7 +249,7 @@ Before anything that sends, pays, buys, deletes, posts, submits, confirms or acc
 
   it("names the phone in plain words; a start from an older Worker speaks of the user's phone", () => {
     expect(text({ ...agent, platform: "android", phoneId: "ph_01", phoneName: "iQOO" }, status)).toContain('Phone: the phone "iQOO" (Android).');
-    expect(text({ ...agent, phoneId: "ph_02", phoneName: "George's iPhone" }, status)).toContain('the phone "George\'s iPhone" (iOS)');
+    expect(text({ ...agent, phoneId: "ph_02", phoneName: "Alex's iPhone" }, status)).toContain('the phone "Alex\'s iPhone" (iOS)');
     expect(text(agent, status)).toContain("Phone: the user's iOS phone.");
     expect(phoneInWords({ platform: "android", phoneName: "  " })).toBe("the user's Android phone");
   });

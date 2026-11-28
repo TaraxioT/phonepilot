@@ -43,7 +43,7 @@ describe("chats", () => {
     let t = 1_000_000;
     const chats = new Chats(null, 60 * 60_000, () => t);
     const { q, seen } = fakeSdk(ok);
-    await run(task("Send hi to George on WhatsApp"), chats, q);
+    await run(task("Send hi to Alex on WhatsApp"), chats, q);
     t += 5 * 60_000;
     await run(task("Send it to Anna too"), chats, q);
     expect(seen[0]!.resume).toBeUndefined();

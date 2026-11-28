@@ -690,7 +690,7 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
       async ({ text, timeoutMs, absent }) => act({ op: "expect", text, ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(absent ? { absent } : {}) }), { annotations: { readOnlyHint: true } }),
 
     tool("steps", `Run up to ${MAX_STEPS} actions in order in one call, then look once: e.g. [{op:"open_app",name:"WhatsApp"}, `
-      + `{op:"tap_text",text:"Search"}, {op:"type",text:"George"}, {op:"expect",text:"George Mathew"}, {op:"tap_text",text:"George Mathew"}]. `
+      + `{op:"tap_text",text:"Search"}, {op:"type",text:"Alex"}, {op:"expect",text:"Alex Kim"}, {op:"tap_text",text:"Alex Kim"}]. `
       + "Same actions as the single tools (open_app, tap_text, tap, long_press, swipe, type, key, system, run_shortcut, expect, wait, "
       + "screenshot); tap/long_press/swipe take px of the view. Stops at the first failure and says which step failed and why. Use it for "
       + "predictable sequences, with expect checkpoints where a screen must appear; use single tools when the next step depends on what "

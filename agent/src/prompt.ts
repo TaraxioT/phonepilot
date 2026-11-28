@@ -27,8 +27,8 @@ export interface PromptOptions {
   approvals?: boolean;
 }
 
-const STEPS_EXAMPLE = '[{"op":"open_app","name":"WhatsApp"},{"op":"tap_text","text":"Search"},{"op":"type","text":"George"},'
-  + '{"op":"expect","text":"George Mathew"},{"op":"tap_text","text":"George Mathew"}]';
+const STEPS_EXAMPLE = '[{"op":"open_app","name":"WhatsApp"},{"op":"tap_text","text":"Search"},{"op":"type","text":"Alex"},'
+  + '{"op":"expect","text":"Alex Kim"},{"op":"tap_text","text":"Alex Kim"}]';
 
 function intro(platform: Platform): string {
   const eyes = platform === "android"

@@ -559,7 +559,7 @@ describe("save_screenshot", () => {
 describe("open_app opens the app directly on Android", () => {
   const androidRun: StartAgentRun = { ...agentRun, platform: "android" };
   const chats = { w: 1440, h: 3200, fg: "com.whatsapp", a11y: [node("Chats", 0.05, 0.05), node("Search", 0.05, 0.1), node("Mom", 0.05, 0.2),
-    node("George Mathew", 0.05, 0.3)] };
+    node("Alex Kim", 0.05, 0.3)] };
 
   it("says what opened and shows the tree it settled on, with no extra read and no keys", async () => {
     const { call, hub } = setup([{}], androidRun);
@@ -587,10 +587,10 @@ describe("steps", () => {
   const fg = "com.whatsapp";
   const chats = { w: 1440, h: 3200, fg, a11y: [node("Chats", 0.05, 0.05), node("Search", 0.05, 0.1, 0.4, 0.04), node("Mom", 0.05, 0.2),
     node("Archived", 0.05, 0.4)] };
-  const results = { w: 1440, h: 3200, fg, a11y: [node("Chats", 0.05, 0.05), node("George", 0.05, 0.1, 0.4, 0.04, { editable: true }),
-    node("George Mathew", 0.05, 0.3, 0.5, 0.04), node("Archived", 0.05, 0.4)] };
-  const sendScreenshot = [{ op: "open_app", name: "WhatsApp" }, { op: "tap_text", text: "Search" }, { op: "type", text: "George" },
-    { op: "expect", text: "George Mathew" }, { op: "tap_text", text: "George Mathew" }];
+  const results = { w: 1440, h: 3200, fg, a11y: [node("Chats", 0.05, 0.05), node("Alex", 0.05, 0.1, 0.4, 0.04, { editable: true }),
+    node("Alex Kim", 0.05, 0.3, 0.5, 0.04), node("Archived", 0.05, 0.4)] };
+  const sendScreenshot = [{ op: "open_app", name: "WhatsApp" }, { op: "tap_text", text: "Search" }, { op: "type", text: "Alex" },
+    { op: "expect", text: "Alex Kim" }, { op: "tap_text", text: "Alex Kim" }];
 
   function android(extra: Partial<ToolContext> = {}) {
     const s = setup([{ w: 461, h: 1024 }], androidRun, undefined, { screen: { w: 1440, h: 3200 }, ...extra });
@@ -606,7 +606,7 @@ describe("steps", () => {
     expect(text(r)).toContain("Layout of the 461×1024 px view");
     expect(images(r)).toHaveLength(0);
     expect(hub.commands.map((c) => c.op)).toEqual(["tap", "type", "tap"]);
-    expect(hub.commands[1]).toMatchObject({ op: "type", text: "George" });
+    expect(hub.commands[1]).toMatchObject({ op: "type", text: "Alex" });
     expect(hub.commands[2]).toMatchObject({ op: "tap", x: expect.closeTo(0.3), y: expect.closeTo(0.32) });
     expect(hub.calls.filter((c) => c.kind === "launch")).toHaveLength(1);
   });
