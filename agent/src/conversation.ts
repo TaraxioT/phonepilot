@@ -40,6 +40,12 @@ export interface ChatLink {
   contextTokens: number;
   /** The session's cost so far: the SDK reports a resumed session's cost for the whole chat, not per task. */
   costUsd: number;
+  /**
+   * The agent's rules (system prompt and tools, see rulesKey in runner.ts) the chat ran under. A chat from older rules is
+   * not continued: its history holds answers the new rules would not give ("I have no web search"), and the model
+   * repeats them.
+   */
+  rules?: string;
 }
 
 /** The chat key: the phone; a start from an older Worker (no phoneId) uses its Clicker hub and platform. */
@@ -59,7 +65,7 @@ export class Chats {
   }
 
   /** The chat a new task continues, or undefined for a fresh one (with why, for the log). */
-  continued(input: StartAgentRun): { link?: ChatLink; why: string } {
+  continued(input: StartAgentRun, rules?: string): { link?: ChatLink; why: string } {
     if (input.kind !== "agent") return { why: "not a user task" };
     if (this.windowMs <= 0) return { why: "chats are off" };
     const link = this.links[chatKey(input)];
@@ -67,15 +73,17 @@ export class Chats {
     const idle = this.now() - link.endedAt;
     if (idle > this.windowMs) return { why: `last task ${Math.round(idle / 60_000)} min ago` };
     if (link.contextTokens > CHAT_CONTEXT_LIMIT) return { why: `chat context ${link.contextTokens} tokens` };
+    if (rules !== undefined && link.rules !== rules) return { why: "the agent's rules changed since the last task" };
     return { link, why: "continuing" };
   }
 
   /** Records the task's session as the phone's chat (a fresh session restarts the count). */
-  record(input: StartAgentRun, sessionId: string, contextTokens: number, costUsd = 0): ChatLink | undefined {
+  record(input: StartAgentRun, sessionId: string, contextTokens: number, costUsd = 0, rules?: string): ChatLink | undefined {
     if (input.kind !== "agent") return undefined;
     const key = chatKey(input);
     const prev = this.links[key];
-    const link: ChatLink = { sessionId, endedAt: this.now(), tasks: prev?.sessionId === sessionId ? prev.tasks + 1 : 1, contextTokens, costUsd };
+    const link: ChatLink = { sessionId, endedAt: this.now(), tasks: prev?.sessionId === sessionId ? prev.tasks + 1 : 1, contextTokens, costUsd,
+      ...(rules !== undefined ? { rules } : {}) };
     this.links[key] = link;
     this.save();
     return link;
@@ -107,7 +115,8 @@ function load(file: string): Record<string, ChatLink> {
     if (raw && typeof raw === "object") {
       for (const [k, v] of Object.entries(raw as Record<string, Partial<ChatLink>>)) {
         if (typeof v?.sessionId === "string" && typeof v.endedAt === "number") {
-          out[k] = { sessionId: v.sessionId, endedAt: v.endedAt, tasks: v.tasks ?? 1, contextTokens: v.contextTokens ?? 0, costUsd: v.costUsd ?? 0 };
+          out[k] = { sessionId: v.sessionId, endedAt: v.endedAt, tasks: v.tasks ?? 1, contextTokens: v.contextTokens ?? 0, costUsd: v.costUsd ?? 0,
+            ...(typeof v.rules === "string" ? { rules: v.rules } : {}) };
         }
       }
     }

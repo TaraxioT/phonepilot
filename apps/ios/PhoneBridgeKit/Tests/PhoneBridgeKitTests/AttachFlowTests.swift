@@ -44,6 +44,14 @@ final class FakeServer: AttachServer, @unchecked Sendable {
         return current()
     }
     func newClicker() async throws(AppApiError) -> AppNewClickerResponse { record("clickers"); return try newClickerResult.get() }
+    /// Fresh keys, in order (the last one repeats).
+    var bridgeTokens: [Result<AppBridgeTokenResponse, AppApiError>] = [.success(AppBridgeTokenResponse(bridgeToken: "bt_fresh"))]
+    func bridgeToken() async throws(AppApiError) -> AppBridgeTokenResponse {
+        record("bridge-token")
+        let r = lock.withLock { bridgeTokens.count > 1 ? bridgeTokens.removeFirst() : bridgeTokens[0] }
+        return try r.get()
+    }
+    let setupOrigin = "https://esp-auto.mathew.workers.dev"
     func useClicker() async throws(AppApiError) -> RigStatus {
         record("use-clicker")
         if let r = useResult { return try r.get() }
@@ -168,11 +176,12 @@ final class FakeClock: AttachClock, @unchecked Sendable {
                        .guided(clicker: Status.oldClicker, useHere: true))
         XCTAssertEqual(AttachRoute.decide(Status.alone(), accessorySetupAvailable: true), .accessorySetup(known: nil, useHere: false))
         XCTAssertEqual(AttachRoute.decide(Status.alone(), accessorySetupAvailable: false), .unavailable(AttachRoute.oldIOSText))
+        // Created on the computer and never online: the picker can give it Wi-Fi; without one, wait for the computer.
         let neverOnline = RigStatus.Clicker(id: "rig_02", name: "Clicker", fw: nil, features: .none)
         XCTAssertEqual(AttachRoute.decide(Status.hub(clicker: neverOnline, online: false), accessorySetupAvailable: true),
-                       .unavailable("Set up this Clicker's Wi-Fi from an Android phone, or update it."))
-        XCTAssertEqual(AttachRoute.decide(Status.hub(clicker: neverOnline, online: false), accessorySetupAvailable: false),
-                       .unavailable(AttachRoute.oldIOSText))
+                       .accessorySetup(known: neverOnline, useHere: false))
+        XCTAssertEqual(AttachRoute.decide(Status.hub(clicker: neverOnline, online: false, active: "ph_a"), accessorySetupAvailable: false),
+                       .guided(clicker: neverOnline, useHere: false))
     }
 
     // MARK: AccessorySetupKit
@@ -302,13 +311,13 @@ final class FakeClock: AttachClock, @unchecked Sendable {
         link.waits = [.success(setup(rig: "rig_new", server: "unreachable").with(err: "dns"))]
         let f = flow(server, FakePicker([.picked(name: "Clicker")], links: [link]))
         await f.run(.attach, phoneId: "ph_i", accessorySetupAvailable: true)
-        XCTAssertEqual(f.phase, .failed(AttachFailure(message: "The Clicker can't find esp-auto on this Wi-Fi. Check the network's internet connection.")))
+        XCTAssertEqual(f.phase, .failed(AttachFailure(message: "The Tappet Keyboard can't find Tappet on this Wi-Fi. Check the network's internet connection.")))
         XCTAssertEqual(states(.clickerOnline), [.active, .failed])
 
         let quiet = FakeLink(setup(rig: nil, server: "unset"))
         let g = flow(FakeServer([Status.alone()]), FakePicker([.picked(name: "Clicker")], links: [quiet]))
         await g.run(.attach, phoneId: "ph_i", accessorySetupAvailable: true)
-        XCTAssertEqual(g.phase, .failed(AttachFailure(message: "The Clicker can't reach esp-auto. Check the Wi-Fi.")))
+        XCTAssertEqual(g.phase, .failed(AttachFailure(message: "The Tappet Keyboard can't reach Tappet. Check the Wi-Fi.")))
     }
 
     func testOlderFirmwareRejectingClaimIsFine() async {
@@ -322,14 +331,14 @@ final class FakeClock: AttachClock, @unchecked Sendable {
     func testBluetoothFailuresSayWhatToDo() async {
         let f = flow(FakeServer([Status.hub()]), FakePicker([.picked(name: "Clicker")], links: []))
         await f.run(.attach, phoneId: "ph_i", accessorySetupAvailable: true)
-        XCTAssertEqual(f.phase, .failed(AttachFailure(message: "The Clicker disconnected while pairing. Keep it close to this iPhone and try again.")))
+        XCTAssertEqual(f.phase, .failed(AttachFailure(message: "The Tappet Keyboard disconnected while attaching. Keep it close to this iPhone and try again.")))
         XCTAssertEqual(states(.clickerConnected), [.active, .failed])
 
         let broken = FakeLink(setup())
         broken.readError = .disconnected
         let g = flow(FakeServer([Status.hub()]), FakePicker([.picked(name: "Clicker")], links: [broken]))
         await g.run(.attach, phoneId: "ph_i", accessorySetupAvailable: true)
-        XCTAssertEqual(g.phase, .failed(AttachFailure(message: "The Clicker disconnected. Keep it close to this iPhone and try again.")))
+        XCTAssertEqual(g.phase, .failed(AttachFailure(message: "The Tappet Keyboard disconnected. Keep it close to this iPhone and try again.")))
     }
 
     func testPickerFindsNothingFallsBackToSettingsWhenTheClickerIsKnown() async {
@@ -347,8 +356,8 @@ final class FakeClock: AttachClock, @unchecked Sendable {
         await f.run(.attach, phoneId: "ph_i", accessorySetupAvailable: true)
         XCTAssertEqual(f.phase, .notFound)
         XCTAssertEqual(AttachRoute.noClickerText,
-                       "Press the button on the Clicker once to put it in pairing mode, then try again — or attach it from the computer: select this phone, then Attach Clicker.")
-        XCTAssertEqual(reports.last, SetupReport(.clickerFound, .failed, detail: "No Clicker found nearby. \(AttachRoute.noClickerText)"))
+                       "Press the Tappet Keyboard's button once to enter pairing mode, then try again — or attach it from the computer: select this phone, then Attach Tappet Keyboard.")
+        XCTAssertEqual(reports.last, SetupReport(.clickerFound, .failed, detail: "No Tappet Keyboard found nearby. \(AttachRoute.noClickerText)"))
     }
 
     func testPickerClosedWithNoClickerKnownSaysHowToPair() async {
@@ -357,16 +366,16 @@ final class FakeClock: AttachClock, @unchecked Sendable {
         await f.run(.attach, phoneId: "ph_i", accessorySetupAvailable: true)
         XCTAssertEqual(f.phase, .notFound, "the sheet shows how to put the Clicker in pairing mode")
         XCTAssertEqual(server.calls, ["status"])
-        XCTAssertEqual(reports.last, SetupReport(.clickerFound, .failed, detail: "Picker closed without a Clicker. \(AttachRoute.noClickerText)"))
+        XCTAssertEqual(reports.last, SetupReport(.clickerFound, .failed, detail: "Picker closed without a Tappet Keyboard. \(AttachRoute.noClickerText)"))
     }
 
     func testPickerFailingWithNoClickerKnownSaysHowToPair() async {
-        let f = flow(FakeServer([Status.alone()]), FakePicker([.failed("Bluetooth pairing didn't finish. Keep the Clicker close and try again.")]))
+        let f = flow(FakeServer([Status.alone()]), FakePicker([.failed("Attaching over Bluetooth didn't finish. Keep the Tappet Keyboard close and try again.")]))
         await f.run(.attach, phoneId: "ph_i", accessorySetupAvailable: true)
         XCTAssertEqual(f.phase, .failed(AttachFailure(message: AttachRoute.noClickerText)))
-        XCTAssertEqual(reports.last, SetupReport(.clickerFound, .failed, detail: "Adding the Clicker failed. \(AttachRoute.noClickerText)"))
+        XCTAssertEqual(reports.last, SetupReport(.clickerFound, .failed, detail: "Adding the Tappet Keyboard failed. \(AttachRoute.noClickerText)"))
         // Every one of these details fits the server's 200 characters whole.
-        for d in ["No Clicker found nearby. ", "Picker closed without a Clicker. ", "Adding the Clicker failed. "] {
+        for d in ["No Clicker found nearby. ", "Picker closed without a Tappet Keyboard. ", "Adding the Tappet Keyboard failed. "] {
             XCTAssertLessThanOrEqual((d + AttachRoute.noClickerText).count, SetupReport.maxDetail)
         }
     }
@@ -410,13 +419,14 @@ final class FakeClock: AttachClock, @unchecked Sendable {
         let server = FakeServer([Status.hub(), Status.hub(), Status.hub(active: "ph_a")])
         let f = flow(server, FakePicker([]))
         await f.run(.attach, phoneId: "ph_i", accessorySetupAvailable: false)
-        XCTAssertEqual(f.phase, .failed(AttachFailure(message: "The Clicker moved to iQOO. Tap Use it here, then try again.")))
+        XCTAssertEqual(f.phase, .failed(AttachFailure(message: "The Tappet Keyboard moved to iQOO. Tap Use it here, then try again.")))
     }
 
     func testBrandNewOnOlderIPhoneIsUnavailable() async {
         let f = flow(FakeServer([Status.alone()]), FakePicker([]))
         await f.run(.attach, phoneId: "ph_i", accessorySetupAvailable: false)
-        XCTAssertEqual(f.phase, .unavailable("Set up this Clicker's Wi-Fi from an Android phone, or update this iPhone to iOS 18.4."))
+        XCTAssertEqual(f.phase, .unavailable(
+            "Update this iPhone to iOS 18.4 to set up a new Tappet Keyboard here, or set it up on the computer: plug it in with a USB cable, open Tappet and choose Attach Tappet Keyboard."))
     }
 
     // MARK: Started from the computer
@@ -445,10 +455,10 @@ final class FakeClock: AttachClock, @unchecked Sendable {
 
     func testBusyClickerRefusesUseItHere() async {
         let server = FakeServer([Status.hub(active: "ph_a", run: "run_1")])
-        server.useResult = .failure(AppApiError(code: "busy", status: 409, detail: "A task is using this Clicker. Stop it or wait for it to finish."))
+        server.useResult = .failure(AppApiError(code: "busy", status: 409, detail: "A task is using this Tappet Keyboard. Stop it or wait for it to finish."))
         let f = flow(server, FakePicker([]))
         await f.run(.attach, phoneId: "ph_i", accessorySetupAvailable: true)
-        XCTAssertEqual(f.phase, .failed(AttachFailure(message: "A task is using this Clicker. Stop it or wait for it to finish.")))
+        XCTAssertEqual(f.phase, .failed(AttachFailure(message: "A task is using this Tappet Keyboard. Stop it or wait for it to finish.")))
     }
 
     func testSameKindOnOldFirmwareShowsTheUpdateLine() async {
@@ -469,7 +479,7 @@ final class FakeClock: AttachClock, @unchecked Sendable {
         prompts.landed = [false, true]
         let f = flow(server, FakePicker([]), prompts)
         await f.run(.finish, phoneId: "ph_i", accessorySetupAvailable: true)
-        XCTAssertEqual(f.phase, .failed(AttachFailure(message: "The Clicker isn't connected to this iPhone. Check Bluetooth, then try the tap again.",
+        XCTAssertEqual(f.phase, .failed(AttachFailure(message: "The Tappet Keyboard isn't connected to this iPhone. Check Bluetooth, then try the tap again.",
                                                       atTestTap: true)))
         await f.retryTestTap()
         XCTAssertEqual(f.phase, .failed(AttachFailure(message: "The tap didn't reach the screen. Check that AssistiveTouch is on, then try again.",

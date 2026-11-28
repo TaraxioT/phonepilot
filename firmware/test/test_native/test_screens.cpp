@@ -96,9 +96,6 @@ Local online(bool ble = true, const char* peer = kPh1) {
   l.selfName = "3B9D-T";
   return l;
 }
-/** A model that has finished its start animation (boot at 0, now ≥ 2000). */
-Model started() { return Model(0); }
-
 constexpr uint32_t T0 = 10000;  // a moment well after boot
 
 }  // namespace
@@ -193,6 +190,38 @@ static void test_scene_errors_status_reset_attach() {
   TEST_ASSERT_EQUAL(4, f.cur.value);  // 4 s to go before the 10 s forget
   m.holding(0, 20200);
   TEST_ASSERT_EQUAL((int)Scene::Pairing, (int)m.frame(20200).cur.scene);
+}
+/** `t` one millis() wrap (2^32 ms, ~49.7 days) later: the same uint32_t. */
+static uint32_t wrapped(uint32_t t) { return (uint32_t)(t + 0x100000000ull); }
+// The status card, done stamp, switching slide, update error and boot wipe are cleared once they have run out, so
+// none of them comes back when millis() wraps. (f.awake: after the jump the screen may be asleep; the LED follows it.)
+static void test_overlays_never_replay_after_millis_wrap() {
+  Model m(0);
+  m.setLocal(online(true), 2000);
+  m.setHub(hub("iQOO", UiRun::Idle), 2000);
+  TEST_ASSERT_EQUAL((int)Scene::Ready, (int)m.frame(2000).awake.scene);
+  TEST_ASSERT_EQUAL((int)Scene::Ready, (int)m.frame(wrapped(100)).awake.scene);  // no second boot wipe
+
+  m.button(ButtonEvent::Double, T0);
+  TEST_ASSERT_EQUAL((int)Scene::Status, (int)m.frame(T0).awake.scene);
+  TEST_ASSERT_EQUAL((int)Scene::Ready, (int)m.frame(T0 + Model::kStatusMs).awake.scene);
+  TEST_ASSERT_EQUAL((int)Scene::Ready, (int)m.frame(wrapped(T0 + 10)).awake.scene);
+
+  m.setHub(hub("iQOO", UiRun::Working, 1), 20000);
+  m.setHub(hub("iQOO", UiRun::Done), 20100);
+  TEST_ASSERT_EQUAL((int)Scene::Done, (int)m.frame(20100).awake.scene);
+  TEST_ASSERT_EQUAL((int)Scene::Ready, (int)m.frame(20100 + Model::kStampMs).awake.scene);
+  TEST_ASSERT_EQUAL((int)Scene::Ready, (int)m.frame(wrapped(20110)).awake.scene);
+
+  m.setHub(hub("iPhone", UiRun::Idle, -1, "ph_2"), 30000);
+  TEST_ASSERT_EQUAL((int)Scene::Switching, (int)m.frame(30000).awake.scene);
+  TEST_ASSERT_EQUAL((int)Scene::Ready, (int)m.frame(30000 + Model::kSwitchMs).awake.scene);
+  TEST_ASSERT_EQUAL((int)Scene::Ready, (int)m.frame(wrapped(30010)).awake.scene);
+
+  m.otaFailed(40000);
+  TEST_ASSERT_EQUAL((int)Scene::Error, (int)m.frame(40000).awake.scene);
+  TEST_ASSERT_EQUAL((int)Scene::Ready, (int)m.frame(40000 + Model::kErrorHoldMs).awake.scene);
+  TEST_ASSERT_EQUAL((int)Scene::Ready, (int)m.frame(wrapped(40010)).awake.scene);
 }
 static void test_scene_pairing_mode() {
   Model m(0);
@@ -604,6 +633,7 @@ void run_screen_tests() {
   RUN_TEST(test_scene_priorities);
   RUN_TEST(test_scene_errors_status_reset_attach);
   RUN_TEST(test_scene_pairing_mode);
+  RUN_TEST(test_overlays_never_replay_after_millis_wrap);
   RUN_TEST(test_live_name_rule);
   RUN_TEST(test_burn_in_timers);
   RUN_TEST(test_marquee);

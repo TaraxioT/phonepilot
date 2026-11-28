@@ -83,7 +83,8 @@ export function blankNotice(frame: Frame): string | null {
     return `${app} hides its screen from screen sharing; the image is black. Use the layout list to read and tap: tap a node at its `
       + "px centre, then check the layout again to confirm what happened.";
   }
-  return "The image is black and there is no layout: the screen may be off, locked or still loading. Wait a moment and look again.";
+  return "The image is black and there is no layout: the screen may be off or locked, or screen sharing stopped. Call wake_phone (screen "
+    + "on, unlock, sharing restarted); if the app is only loading, wait a moment and look again.";
 }
 
 // ── Diffs between two layouts ──

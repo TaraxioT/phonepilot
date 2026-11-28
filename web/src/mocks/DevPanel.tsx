@@ -18,7 +18,7 @@ const btn: CSSProperties = {
 const small: CSSProperties = { color: "#AAB2C3", margin: "8px 0 2px", textTransform: "uppercase", letterSpacing: "0.06em", fontSize: 11 };
 
 export function DevPanel({ mock, scenario, onScenario }: { mock: Mock; scenario: Scenario; onScenario: (s: Scenario) => void }) {
-  const { sim, db } = mock;
+  const { sim, db, usb } = mock;
   const [open, setOpen] = useState(() => {
     try {
       return sessionStorage.getItem("esp.sim.panel") === "open";
@@ -46,7 +46,7 @@ export function DevPanel({ mock, scenario, onScenario }: { mock: Mock; scenario:
     : scan.length ? "The phone scans the code next."
     : setup.length ? "The phone is finishing setup."
     : bt.length ? "Finish the Bluetooth step on the phone."
-    : db.phones.every((p) => !p.clickerId) ? "Attach the Clicker to the phone."
+    : db.phones.every((p) => !p.clickerId) ? "Attach the Tappet Keyboard to the phone."
     : db.phones.length === 1 ? "Give the AI a task. Then add an iPhone."
     : "Try Use it here on the other phone.";
 
@@ -79,11 +79,64 @@ export function DevPanel({ mock, scenario, onScenario }: { mock: Mock; scenario:
         <button key={p.id} type="button" style={btn} onClick={() => sim.setPhoneOnline(p.id, !p.online)}>{p.name}: go {p.online ? "offline" : "online"}</button>
       ))}
 
-      <p style={small}>Clicker</p>
+      <p style={small}>Left at home (remote control)</p>
+      {db.phones.filter((p) => p.setup.linked).map((p) => {
+        const power = p.power ?? "on";
+        const toggle = (k: "unreachable" | "wrongCode" | "teachFails") => {
+          p[k] = !p[k];
+          sim.changed();
+        };
+        return (
+          <div key={`home-${p.id}`}>
+            {(["on", "off", "locked"] as const).filter((x) => x !== power).map((x) => (
+              <button key={x} type="button" style={btn} onClick={() => sim.setPower(p.id, x)}>
+                {p.name}: {x === "off" ? "screen goes dark" : x === "locked" ? "show the lock screen" : "screen on, unlocked"}
+              </button>
+            ))}
+            <button type="button" style={btn} onClick={() => toggle("unreachable")}>{p.name}: Wake {p.unreachable ? "can't reach it (fix)" : "reaches it (break)"}</button>
+            <button type="button" style={btn} onClick={() => toggle("wrongCode")}>{p.name}: saved code {p.wrongCode ? "is wrong (fix)" : "works (make it wrong)"}</button>
+            {p.platform === "ios" ? (
+              <>
+                <button type="button" style={btn} onClick={() => toggle("teachFails")}>{p.name}: Teach {p.teachFails ? "can't find the button (fix)" : "works (break)"}</button>
+                {p.shareLearned ? <button type="button" style={btn} onClick={() => {
+                  p.shareLearned = false;
+                  mock.hubs.pushStatus(p.clickerId ?? `phone:${p.id}`);
+                  sim.changed();
+                }}>{p.name}: forget where Start Sharing is</button> : null}
+              </>
+            ) : null}
+            {db.phones.some((x) => x.id === p.id && x.clickerId && db.hubs.get(x.clickerId)?.activeRunId && db.clickers.find((c) => c.id === x.clickerId)?.activePhoneId === x.id) ? (
+              <button type="button" style={btn} onClick={() => sim.someoneTaps(p.id)}>{p.name}: someone taps from another window</button>
+            ) : null}
+          </div>
+        );
+      })}
+      <button type="button" style={btn} onClick={() => {
+        db.commandGapMs = db.commandGapMs ? 0 : 400;
+        sim.changed();
+      }}>Tappet Keyboard: {db.commandGapMs ? "refuses fast taps (429; fix)" : "takes every tap (refuse fast ones)"}</button>
+
+      <p style={small}>Tappet Keyboard</p>
       {db.clickers.map((c) => (
         <button key={c.id} type="button" style={btn} onClick={() => sim.setClickerOnline(c.id, !c.online)}>{c.name}: go {c.online ? "offline" : "online"}</button>
       ))}
-      <button type="button" style={btn} onClick={() => sim.addClicker()}>Set up a new Clicker</button>
+      {db.clickers.map((c) => (
+        <button key={`fw-${c.id}`} type="button" style={btn} onClick={() => {
+          c.fw = c.fw === "0.3.5" ? "0.3.0" : "0.3.5";
+          mock.hubs.pushStatus(c.id);
+          sim.changed();
+        }}>{c.name}: version {c.fw} ({c.fw === "0.3.5" ? "keeps unlock codes; make it older" : "no unlock codes; update it"})</button>
+      ))}
+      <button type="button" style={btn} onClick={() => sim.addClicker()}>Set up a new Tappet Keyboard</button>
+
+      <p style={small}>USB (Set up over USB)</p>
+      {(["new", "known", "old"] as const).map((k) => (
+        <button key={k} type="button" style={{ ...btn, borderColor: usb.plug === k ? "#2BD576" : "#8AB4FF" }} onClick={() => usb.setPlug(k)}>
+          Plug in: {k === "new" ? "a brand-new Tappet Keyboard" : k === "known" ? "your Tappet Keyboard (offline)" : "an old Tappet Keyboard (no answer)"}
+        </button>
+      ))}
+      {usb.current ? <button type="button" style={btn} onClick={() => usb.unplug()}>Pull the USB cable</button> : null}
+      <p style={{ margin: "4px 0", color: "#AAB2C3" }}>Wi-Fi: any password of 8+ characters works, except “wrongpassword”.</p>
 
       <p style={small}>AI</p>
       <button type="button" style={btn} onClick={() => {
@@ -98,7 +151,7 @@ export function DevPanel({ mock, scenario, onScenario }: { mock: Mock; scenario:
       <p style={small}>Start over</p>
       {(["first-run", "two-phones", "working"] as Scenario[]).map((s) => (
         <button key={s} type="button" style={{ ...btn, borderColor: s === scenario ? "#2BD576" : "#8AB4FF" }} onClick={() => onScenario(s)}>
-          {s === "first-run" ? "First run (no phones)" : s === "two-phones" ? "Two phones, one Clicker" : "A task running"}
+          {s === "first-run" ? "First run (no phones)" : s === "two-phones" ? "Two phones, one Tappet Keyboard" : "A task running"}
         </button>
       ))}
     </aside>

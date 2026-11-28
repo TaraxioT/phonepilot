@@ -36,6 +36,12 @@ class MessagesTest {
             "LaunchRequest.default.json" to LaunchRequest.serializer(),
             "LaunchResponse.ok.json" to LaunchResponse.serializer(),
             "LaunchResponse.ambiguous.json" to LaunchResponse.serializer(),
+            "PhoneHello.android_wake.json" to PhoneHello.serializer(),
+            "PhoneState.locked.json" to PhoneState.serializer(),
+            "PhoneState.off.json" to PhoneState.serializer(),
+            "WakeRequest.default.json" to WakeRequest.serializer(),
+            "WakeRequest.keep_awake.json" to WakeRequest.serializer(),
+            "WakeResponse.default.json" to WakeResponse.serializer(),
         )
         for ((name, ser) in cases) {
             @Suppress("UNCHECKED_CAST")
@@ -55,7 +61,8 @@ class MessagesTest {
         fun JsonObject.plus(defaults: Map<String, JsonElement>) = JsonObject(defaults + this)
         return when (o["t"]?.jsonPrimitive?.content) {
             "frame_req" -> o.plus(mapOf("quietMs" to JsonPrimitive(0), "maxSettleMs" to JsonPrimitive(1500)))
-            "hello" -> JsonObject(o + ("caps" to o["caps"]!!.jsonObject.plus(mapOf("events" to JsonPrimitive(false), "saveImage" to JsonPrimitive(false), "launch" to JsonPrimitive(false)))))
+            "hello" -> JsonObject(o + ("caps" to o["caps"]!!.jsonObject.plus(mapOf("events" to JsonPrimitive(false), "saveImage" to JsonPrimitive(false), "launch" to JsonPrimitive(false), "wake" to JsonPrimitive(false)))))
+            "wake_req" -> o.plus(mapOf("wake" to JsonPrimitive(true)))
             else -> o
         }
     }
@@ -89,6 +96,30 @@ class MessagesTest {
         assertFalse(ios.caps.launch)
         val android = Messages.json.decodeFromString(PhoneHello.serializer(), Fixtures.text("PhoneHello.android.json"))
         assertTrue(android.caps.events && android.caps.saveImage && android.caps.launch)
+        assertFalse(ios.caps.wake)
+        assertFalse(android.caps.wake) // the older fixture: no `wake` key
+        val wake = Messages.json.decodeFromString(PhoneHello.serializer(), Fixtures.text("PhoneHello.android_wake.json"))
+        assertTrue(wake.caps.wake)
+    }
+
+    @Test fun wakeMessages() {
+        val req = Messages.decodeInbound(Fixtures.text("WakeRequest.default.json")) as WakeRequest
+        assertEquals(WakeRequest(id = "w_1", keepAwakeS = 120), req)
+        assertTrue(req.wake) // absent = a real wake, as from older hubs
+        assertEquals(WakeRequest(id = "w_2", keepAwakeS = 120, wake = false), Messages.decodeInbound(Fixtures.text("WakeRequest.keep_awake.json")))
+        assertEquals(WakeRequest(id = "x", keepAwakeS = 0, wake = false), Messages.decodeInbound("""{"t":"wake_req","id":"x","keepAwakeS":0,"wake":false}"""))
+        // keepAwakeS defaults to 120, 0 is allowed (release), out of range is dropped like any invalid message.
+        assertEquals(WakeRequest(id = "x", keepAwakeS = 120), Messages.decodeInbound("""{"t":"wake_req","id":"x"}"""))
+        assertEquals(WakeRequest(id = "x", keepAwakeS = 0), Messages.decodeInbound("""{"t":"wake_req","id":"x","keepAwakeS":0}"""))
+        assertNull(Messages.decodeInbound("""{"t":"wake_req","id":"x","keepAwakeS":3601}"""))
+        assertNull(Messages.decodeInbound("""{"t":"wake_req","id":"x","keepAwakeS":-1}"""))
+        assertEquals(Fixtures.json("WakeResponse.default.json"),
+            Json.parseToJsonElement(Messages.encode(WakeResponse(id = "w_1", ok = true, screenOn = true, locked = true))))
+        assertEquals(Fixtures.json("PhoneState.locked.json"),
+            Json.parseToJsonElement(Messages.encode(PhoneState(screenOn = true, locked = true, secure = true))))
+        // secure absent stays off the wire (zod optional rejects null).
+        assertEquals(Fixtures.json("PhoneState.off.json"),
+            Json.parseToJsonElement(Messages.encode(PhoneState(screenOn = false, locked = true))))
     }
 
     @Test fun nodeFlagsDecodeAndStayOffTheWireWhenAbsent() {
@@ -174,6 +205,12 @@ class MessagesTest {
         }
         assertTrue(runCatching { Messages.validate(Messages.json.decodeFromString(PhoneHello.serializer(), Fixtures.text("invalid/PhoneHello.bad_platform.json"))) }.isFailure)
         assertTrue(runCatching { Messages.validate(Messages.json.decodeFromString(FrameResponse.serializer(), Fixtures.text("invalid/FrameResponse.ocr_out_of_range.json"))) }.isFailure)
+    }
+
+    @Test fun frameResponseRejectsAnOverlongForegroundApp() {
+        val frame = FrameResponse(id = "f", ts = 1, w = 1, h = 1, jpegB64 = "AA==", ocr = emptyList(), fg = "a".repeat(Messages.FG_MAX))
+        Messages.encode(frame) // 200 characters: the contract's max
+        assertTrue(runCatching { Messages.encode(frame.copy(fg = "a".repeat(Messages.FG_MAX + 1))) }.isFailure)
     }
 
     @Test fun ignoresUnknownAndNonJsonText() {

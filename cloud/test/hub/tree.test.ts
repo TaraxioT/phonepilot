@@ -124,7 +124,7 @@ describe("getTree", () => {
     const row = await runInDurableObject(hub, (_h: DeviceHub, state) =>
       state.storage.sql.exec<{ v: string }>("SELECT v FROM hub_state WHERE k = 'state'").one().v);
     const phones = Object.values(JSON.parse(row).phones as Record<string, { caps?: unknown }>);
-    expect(phones.map((p) => p.caps)).toEqual([{ events: true, saveImage: true, launch: false }]);
+    expect(phones.map((p) => p.caps)).toEqual([{ events: true, saveImage: true, launch: false, wake: false }]);
   });
 });
 

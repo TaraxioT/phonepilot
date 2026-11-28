@@ -3,7 +3,7 @@ import PhoneBridgeKit
 import ReplayKit
 
 /// Broadcast Upload Extension: keeps the newest screen buffer and answers the DeviceHub's `frame_req` over WSS.
-/// Memory budget is ~50 MB: one buffer, one encoder (one CIContext), one request at a time.
+/// Memory budget is ~50 MB: one buffer, one encoder (VideoToolbox, no Core Image), one request at a time.
 final class SampleHandler: RPBroadcastSampleHandler {
     private let store = FrameStore<ScreenBuffer>()
     private var hub: HubClient?
@@ -20,7 +20,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
         guard let pairing = config.pairing else {
             stats.error("not linked")
             finishBroadcastWithError(NSError(domain: "PhoneBridge", code: 1, userInfo: [
-                NSLocalizedFailureReasonErrorKey: "Open PhoneBridge and link this iPhone first.",
+                NSLocalizedFailureReasonErrorKey: "Open Tappet and link this iPhone first.",
             ]))
             return
         }

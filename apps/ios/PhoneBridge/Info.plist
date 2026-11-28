@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>PhoneBridge</string>
+	<string>Tappet</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -31,16 +31,21 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSAccessorySetupBluetoothNames</key>
+	<array>
+		<string>Tappet Keyboard</string>
+		<string>Clicker-</string>
+	</array>
 	<key>NSAccessorySetupBluetoothServices</key>
 	<array>
-		<string>7b1e0001-5a3c-4c8e-9f2a-3d6b8e1c4f00</string>
+		<string>7B1E0001-5A3C-4C8E-9F2A-3D6B8E1C4F00</string>
 	</array>
-	<key>NSAccessorySetupSupports</key>
+	<key>NSAccessorySetupKitSupports</key>
 	<array>
 		<string>Bluetooth</string>
 	</array>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>PhoneBridge talks to your Clicker over Bluetooth to attach it and set up its Wi-Fi.</string>
+	<string>Tappet talks to your Tappet Keyboard over Bluetooth to attach it and set up its Wi-Fi.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the code on the computer's Add phone screen to link this iPhone.</string>
 	<key>UILaunchScreen</key>

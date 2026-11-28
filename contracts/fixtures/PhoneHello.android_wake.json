@@ -1,0 +1,21 @@
+{
+  "t": "hello",
+  "role": "phone",
+  "platform": "android",
+  "appVer": "0.1.0",
+  "osVer": "16",
+  "screen": {
+    "w": 1440,
+    "h": 3200
+  },
+  "caps": {
+    "ocr": true,
+    "a11y": true,
+    "findPointer": false,
+    "clipboard": true,
+    "events": true,
+    "saveImage": true,
+    "launch": true,
+    "wake": true
+  }
+}

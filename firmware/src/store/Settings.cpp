@@ -1,4 +1,5 @@
 #include "store/Settings.h"
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -25,11 +26,28 @@ char modeSuffix(PointerMode m) {
   }
 }
 std::string bleBaseName(const uint8_t mac[6]) {
-  char buf[16];
-  snprintf(buf, sizeof buf, "Clicker-%02X%02X", mac[4], mac[5]);
+  char buf[32];
+  snprintf(buf, sizeof buf, "%s %02X%02X", kBleNamePrefix, mac[4], mac[5]);
   return buf;
 }
 std::string bleName(const uint8_t mac[6], PointerMode m) { return bleBaseName(mac) + "-" + modeSuffix(m); }
+std::string bleHelloName(const std::string& name) {
+  const size_t n = name.size();
+  return n > 2 && name[n - 2] == '-' ? name.substr(0, n - 2) : name;
+}
+std::string bleSelfName(const std::string& name) {
+  const std::string prefix = std::string(kBleNamePrefix) + " ";
+  if (name.compare(0, prefix.size(), prefix) == 0) return name.substr(prefix.size());
+  const size_t dash = name.find('-');  // Clicker-XXXX-<M>
+  return dash == std::string::npos ? name : name.substr(dash + 1);
+}
+std::string bleHostName(const std::string& name) {
+  const std::string prefix = std::string(kBleNamePrefix) + " ";
+  std::string h = bleHelloName(name);
+  if (h.compare(0, prefix.size(), prefix) == 0) h = "tappet-" + h.substr(prefix.size());
+  for (char& c : h) c = c == ' ' ? '-' : (char)tolower((unsigned char)c);
+  return h;
+}
 void modeAddress(const uint8_t mac[6], PointerMode m, uint8_t out[6]) {
   // Reverse into NimBLE order, then mix the mode into the top octet; the two top bits mark a static random address.
   for (int i = 0; i < 6; i++) out[i] = mac[5 - i];

@@ -91,9 +91,10 @@ export interface ApprovalToolContext {
   state: RunState;
   api: {
     createApproval(req: CreateApprovalRequest): Promise<CreateApprovalResponse>;
-    waitApproval(approvalId: string, waitMs: number): Promise<ApprovalStatusResponse>;
+    waitApproval(approvalId: string, waitMs: number, signal?: AbortSignal): Promise<ApprovalStatusResponse>;
   };
   events: (ev: RunEvent) => Promise<void>;
+  /** The run's stop signal (cancel or any RunStop): it ends the wait at once, mid-poll included. */
   signal: AbortSignal;
 }
 
@@ -112,12 +113,13 @@ export function makeRequestApprovalTool(ctx: ApprovalToolContext): SdkMcpToolDef
         // Bounded even if the Worker never expires it; each poll counts as progress for the run watchdog.
         const giveUpAt = Date.now() + APPROVAL_TTL_MS + 60_000;
         while (status === "pending" && !ctx.signal.aborted && Date.now() < giveUpAt) {
-          ({ status } = await ctx.api.waitApproval(approvalId, APPROVAL_POLL_MS));
+          ({ status } = await ctx.api.waitApproval(approvalId, APPROVAL_POLL_MS, ctx.signal));
           state.touch();
         }
         if (status === "pending") status = "expired";
       } catch (e) {
         await ctx.events({ type: "status", status: "running" });
+        if (ctx.signal.aborted) return fail("approval_denied: the run was cancelled");
         return fail(`approval_denied: the approval could not be requested (${e instanceof Error ? e.message : String(e)})`);
       }
       await ctx.events({ type: "status", status: "running" });

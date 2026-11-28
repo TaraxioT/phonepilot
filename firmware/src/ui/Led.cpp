@@ -14,9 +14,11 @@ Rgb scaled(Rgb c, float level) {
 
 LedBase ledBaseFor(Scene s) {
   switch (s) {
-    case Scene::NotSetUp: case Scene::Pair: case Scene::Pairing: case Scene::Attaching: return LedBase::Waiting;
+    case Scene::NotSetUp: case Scene::Pair: case Scene::Attaching: return LedBase::Waiting;
+    case Scene::Pairing: return LedBase::Pairing;
     case Scene::WifiConn: case Scene::ServerConn: case Scene::Updating: return LedBase::Connecting;
-    case Scene::Ready: case Scene::Working: case Scene::Status: case Scene::Done: case Scene::Failed: return LedBase::Ready;
+    case Scene::Ready: case Scene::Status: case Scene::Done: case Scene::Failed: return LedBase::Ready;
+    case Scene::Working: return LedBase::Working;
     case Scene::Switching: return LedBase::Switching;
     case Scene::Error: case Scene::Reset: return LedBase::Error;
     case Scene::Starting: case Scene::Off: return LedBase::Off;
@@ -40,7 +42,12 @@ void LedLogic::setBase(LedBase b, uint8_t blinks, uint32_t now) {
   baseAt_ = now;
 }
 
-Rgb LedLogic::at(uint32_t now) const {
+Rgb LedLogic::at(uint32_t now) {
+  // Signed age: a stamp a few ms ahead of `now` (set from another task) is not expired.
+  auto over = [&](uint32_t& at, uint32_t ms) { if (at && (int32_t)(now - at) >= (int32_t)ms) at = 0; };
+  over(doneAt_, 4 * kBlinkMs);
+  over(tapAt_, kFlashMs);
+  over(typeAt_, typeMs_);
   // Overlays first: the done/failed double blink, then the per-tap flash.
   if (doneAt_) {
     const uint32_t t = now - doneAt_;
@@ -51,17 +58,19 @@ Rgb LedLogic::at(uint32_t now) const {
     return scaled(color::kCyan, 1);
   const uint32_t t = now - baseAt_;
   constexpr float kPi = 3.14159265f;
+  auto breath = [&](uint32_t periodMs) {  // 0 at the start of each period, 1 half way
+    return 0.5f - 0.5f * std::cos(2 * kPi * (float)(t % periodMs) / (float)periodMs);
+  };
   switch (base_) {
     case LedBase::Off: return Rgb{};
-    case LedBase::Waiting: {
-      const float ph = (float)(t % kBreathMs) / (float)kBreathMs;
-      return scaled(color::kBlue, 0.08f + 0.92f * (0.5f - 0.5f * std::cos(2 * kPi * ph)));
-    }
+    case LedBase::Waiting: return scaled(color::kBlue, 0.08f + 0.92f * breath(kBreathMs));
+    case LedBase::Pairing: return scaled(color::kBlue, 0.08f + 0.92f * breath(kPairBreathMs));
     case LedBase::Connecting: {
       const float ph = (float)(t % kPulseMs) / 400.f;  // a 400 ms fade each second
       return scaled(color::kAmber, ph < 1 ? 1 - ph : 0);
     }
     case LedBase::Ready: return scaled(color::kGreen, kReadyLevel);
+    case LedBase::Working: return scaled(color::kGreen, kWorkLow + (kWorkHigh - kWorkLow) * breath(kWorkBreathMs));
     case LedBase::Switching: {
       const float ph = (float)(t % kSweepMs) / (float)kSweepMs;
       return scaled(color::kPurple, ph < 0.5f ? ph * 2 : (1 - ph) * 2);

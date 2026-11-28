@@ -38,6 +38,7 @@ export function resetLive() {
   store.frames.clear();
   store.statuses.clear();
   store.connected.clear();
+  panelPolled.clear();
   viewing = null;
   bump();
 }
@@ -75,14 +76,18 @@ export function setLatestFrame(phoneId: string, frame: { frameKey: string; w: nu
   bump();
 }
 
+/** Phones whose open right panel refreshes the screen every few seconds already: the sidebar's slower poll skips them. */
+const panelPolled = new Set<string>();
+export function setPanelPolling(phoneId: string, on: boolean) {
+  if (on) panelPolled.add(phoneId);
+  else panelPolled.delete(phoneId);
+}
+export const isPanelPolling = (phoneId: string) => panelPolled.has(phoneId);
+
 /** The last hub status this phone's socket pushed (PhoneBridge version, screen size). */
 export function useHubStatus(phoneId: string): RigStatus | null {
   useVersion();
   return store.statuses.get(phoneId) ?? null;
-}
-export function useSocketConnected(phoneId: string): boolean {
-  useVersion();
-  return store.connected.get(phoneId) ?? false;
 }
 
 // ── Which conversation is on screen (notifications, read state) ───────────────────────────────────────────────────
@@ -98,9 +103,9 @@ const pageVisible = () => typeof document === "undefined" || document.visibility
 export function clickerNote(before: PhoneSummary, after: PhoneSummary, at = Date.now()): SystemNote | null {
   const a = before.clicker;
   const b = after.clicker;
-  const name = b.name ?? a.name ?? "Clicker";
+  const name = b.name ?? a.name ?? "Tappet Keyboard";
   if (a.state === b.state) return null;
-  if (b.state === "none") return { at, text: `${a.name ?? "Clicker"} detached`, glyph: "none" };
+  if (b.state === "none") return { at, text: `${a.name ?? "Tappet Keyboard"} detached`, glyph: "none" };
   if (b.state === "pending") return { at, text: `Attaching ${name}. Finish on the phone.`, glyph: "base" };
   if (b.state === "here") return { at, text: a.state === "elsewhere" ? `${name} moved to ${after.name}` : `${name} attached`, glyph: "attached" };
   return { at, text: `${name} moved to ${b.onPhone?.name ?? "another phone"}`, glyph: "elsewhere" };
@@ -228,7 +233,6 @@ export function useLiveSync(onOpenPhone: (phoneId: string) => void) {
       connected: (phoneId, connected) => {
         const was = store.connected.get(phoneId);
         store.connected.set(phoneId, connected);
-        bump();
         // Back after a drop: what streamed meanwhile is in the stored events.
         if (connected && was === false) {
           void qc.invalidateQueries({ queryKey: keys.runs(phoneId) });
@@ -239,13 +243,16 @@ export function useLiveSync(onOpenPhone: (phoneId: string) => void) {
     return () => setSocketHandlers(null);
   }, [qc, onOpenPhone]);
 
-  // One socket per phone while it is in the list.
+  // One socket per phone while it is in the list. The old set is released only after the new one is retained, so a
+  // phone joining or leaving doesn't close and reopen every other phone's socket (and lose what streams meanwhile).
   useEffect(() => {
     if (!ids) return;
     const channels = ids.split(",").map((id) => phoneChannel(id));
     for (const c of channels) c.retain();
     return () => {
-      for (const c of channels) c.release();
+      queueMicrotask(() => {
+        for (const c of channels) c.release();
+      });
     };
   }, [ids]);
 }

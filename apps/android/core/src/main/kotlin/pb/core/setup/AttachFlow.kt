@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import pb.core.BleName
 
 /** An /app/\* call failed. [code] is the ApiError code ("http_<status>" / "network" otherwise); the message is for people. */
 open class AppApiException(val code: String, message: String) : Exception(message)
@@ -22,20 +23,30 @@ class RadioException(message: String, val gattStatus: Int? = null) : Exception(m
 
 /** A Clicker seen in the Bluetooth scan (it advertises the setup service in every mode). */
 data class FoundClicker(val address: String, val bleName: String?, val rssi: Int?, val bonded: Boolean) {
-    /** "Clicker-F429-T" (fw ≥ 0.3.0) or "PhoneBridge-F429-T" (older) → "F429". */
-    val stem: String? get() = bleName?.let { n ->
-        val m = NAME.matchEntire(n.trim()) ?: return@let null
-        m.groupValues[2].uppercase()
-    }
+    /**
+     * "Tappet Keyboard F429-T" (fw ≥ 0.3.6), "Clicker-F429-T" (0.3.0–0.3.5) or "PhoneBridge-F429-T" (older) → "F429".
+     * Null for the shortened "Tappet Keyboard" a 0.3.6 Keyboard advertises before a phone has connected to it.
+     */
+    val stem: String? get() = BleName.clickerIdFromName(bleName)
 
-    /** What people see: "Clicker F429". */
-    val displayName: String get() = stem?.let { "Clicker $it" } ?: "Clicker"
+    /** What people see: "Tappet Keyboard F429", or "Tappet Keyboard" while the name carries no id. */
+    val displayName: String get() = stem?.let { "Tappet Keyboard $it" } ?: "Tappet Keyboard"
 
     companion object {
-        private val NAME = Regex("(?i)(Clicker|PhoneBridge)-([0-9A-F]{2,8})(?:-[A-Z])?")
+        /** Whether [name] is a Clicker's Bluetooth name, any generation, full or shortened (the scan filter is the setup service; this is for bonded lists). */
+        fun isClickerName(name: String?): Boolean = BleName.isClickerBleName(name)
 
-        /** Whether [name] is a Clicker's Bluetooth name (the scan filter is the setup service; this is for bonded lists). */
-        fun isClickerName(name: String?): Boolean = name != null && NAME.matchEntire(name.trim()) != null
+        /**
+         * bondForThisPhone's candidates in [heard]: the identities whose name carries [stem]. When none of them is
+         * unbonded, also the one unbonded Keyboard heard whose advertised name carries no id (fw ≥ 0.3.6 advertises just
+         * "Tappet Keyboard"), but only when it is the only such one, so a neighbour's Keyboard is never guessed.
+         */
+        fun sameKeyboard(stem: String?, heard: List<FoundClicker>): List<FoundClicker> {
+            val same = if (stem == null) emptyList() else heard.filter { it.stem == stem }
+            if (same.any { !it.bonded }) return same
+            val anonymous = heard.filter { !it.bonded && it.rssi != null && it.stem == null && isClickerName(it.bleName) }
+            return if (anonymous.size == 1) same + anonymous else same
+        }
 
         /** Strongest first; a Clicker with no signal reading (only known from the bond list) last. */
         fun strongestFirst(list: List<FoundClicker>): List<FoundClicker> = list.sortedByDescending { it.rssi ?: Int.MIN_VALUE }
@@ -103,9 +114,16 @@ sealed interface TapOutcome {
  *  5. test_tap: wait until the Clicker serves this phone over Bluetooth, then one automatic tap.
  *  6. ready.
  *
- * [Mode.BLUETOOTH_ONLY] (attach started on the computer, or Reconnect) does 1, 2 and 5 only: the Clicker is already
- * attached on the server. A failure stops at its step with plain words; [retry] runs again and keeps what it learned
- * (the chosen Clicker, a brand-new Clicker's server settings, a wrong Clicker to skip).
+ * [Mode.BLUETOOTH_ONLY] is "finish on the phone" (attach started on the computer, or Reconnect): the Clicker is already
+ * attached on the server, and the phone does whatever is left. A Clicker that reports that id and is online needs 1, 2
+ * and 5 only (3 and 4 "Not needed"). One with no id yet (the computer created it but never gave it settings) or with
+ * that id but not online gets 3 when it isn't on Wi-Fi, and 4 with a fresh key for that Clicker (POST /app/bridge-token
+ * → set_server); one rotation more if that key is refused. A Clicker with another id, or a blank one while the attached
+ * Clicker is online, is a different Clicker: it is skipped and the scan runs again. Without a known id (the caller
+ * passes none and GET /app/status shows no Clicker) the run is the phone-started one.
+ *
+ * A failure stops at its step with plain words; [retry] runs again and keeps what it learned (the chosen Clicker, a
+ * brand-new Clicker's server settings, a wrong Clicker to skip).
  */
 class AttachFlow(
     private val scope: CoroutineScope,
@@ -118,6 +136,11 @@ class AttachFlow(
     private val origin: () -> String,
     private val timing: Timing = Timing(),
 ) {
+    /**
+     * [FROM_PHONE]: Attach Clicker started here. [BLUETOOTH_ONLY]: finish on the phone (the server already attached a
+     * Clicker): Bluetooth always, Wi-Fi and server settings only when the Clicker still needs them. The name is kept for
+     * its callers; it means "the Bluetooth part is the part only this phone can do".
+     */
     enum class Mode { FROM_PHONE, BLUETOOTH_ONLY }
 
     data class Timing(
@@ -128,6 +151,8 @@ class AttachFlow(
         val serverSeesMs: Long = 20_000,
         val hereMs: Long = 90_000,
         val rebondAfterMs: Long = 20_000,
+        /** How long a Clicker that has just restarted may take to join the Wi-Fi it already has before we ask for one. */
+        val settleMs: Long = 30_000,
         val pollMs: Long = 2_000,
     )
 
@@ -175,7 +200,10 @@ class AttachFlow(
     private val excluded = mutableSetOf<String>()
     private var answer: CompletableDeferred<WifiAnswer>? = null
 
-    /** Starts a fresh attach. [expectedClickerId]: the Clicker the server already attached (BLUETOOTH_ONLY). */
+    /**
+     * Starts a fresh attach. [expectedClickerId]: the Clicker the server already attached (BLUETOOTH_ONLY); when null,
+     * the flow asks GET /app/status for it.
+     */
     fun start(mode: Mode, expectedClickerId: String? = null) {
         job?.cancel()
         this.mode = mode
@@ -267,43 +295,36 @@ class AttachFlow(
             }
         }
 
-        if (mode == Mode.BLUETOOTH_ONLY) {
-            val expected = expectedClickerId
-            if (expected != null && st.rigId != null && st.rigId != expected) {
-                excluded += c.address
-                throw StepFailed(SetupStep.CLICKER_FOUND, StepWords.WRONG_CLICKER, forgetChoice = true)
-            }
-            set(SetupStep.CLICKER_CONNECTED, StepState.DONE)
-            set(SetupStep.CLICKER_WIFI, StepState.SKIPPED, StepWords.NOT_NEEDED)
-            set(SetupStep.CLICKER_ONLINE, StepState.SKIPPED, StepWords.NOT_NEEDED)
-        } else {
-            // A brand-new Clicker this attach already created keeps its settings across a retry (no second POST /app/clickers).
-            val mine = creds?.takeIf { st.rigId == null || st.rigId == it.clickerId }
-            val known = if (mine != null) null else st.rigId?.takeIf { attachKnown(it) }
-            set(SetupStep.CLICKER_CONNECTED, StepState.DONE)
-            if (known != null) {
-                if (st.server == ServerState.ONLINE) {
-                    set(SetupStep.CLICKER_WIFI, StepState.SKIPPED, StepWords.NOT_NEEDED)
-                    set(SetupStep.CLICKER_ONLINE, StepState.DONE)
-                } else {
-                    if (st.wifi != WifiState.CONNECTED) wifi() else set(SetupStep.CLICKER_WIFI, StepState.SKIPPED, StepWords.NOT_NEEDED)
-                    set(SetupStep.CLICKER_ONLINE, StepState.ACTIVE)
-                    val now = readStatus()
-                    if (now.server == ServerState.UNSET || now.server == ServerState.AUTH_FAILED) {
-                        sendServer(known, callServer(SetupStep.CLICKER_ONLINE) { server.bridgeToken() })
-                        online(known, fresh = true, rotated = true)
-                    } else {
-                        online(known, fresh = false, rotated = false)
-                    }
-                }
+        val expected = if (mode == Mode.BLUETOOTH_ONLY) expectedClickerId ?: attachedOnServer() else null
+        if (expected != null) {
+            if (st.rigId != null && st.rigId != expected) wrongClicker(c)
+            if (st.rigId == expected && st.server == ServerState.ONLINE) {
+                // Already set up and online (the usual finish, and Reconnect): the Bluetooth part only.
+                set(SetupStep.CLICKER_CONNECTED, StepState.DONE)
+                set(SetupStep.CLICKER_WIFI, StepState.SKIPPED, StepWords.NOT_NEEDED)
+                set(SetupStep.CLICKER_ONLINE, StepState.SKIPPED, StepWords.NOT_NEEDED)
             } else {
-                // Brand-new to this account: create it (once per attach, kept across retries), Wi-Fi, server settings.
-                val n = mine ?: callServer(SetupStep.CLICKER_CONNECTED) { server.newClicker() }.also { creds = it }
-                if (st.wifi != WifiState.CONNECTED) wifi() else set(SetupStep.CLICKER_WIFI, StepState.SKIPPED, StepWords.NOT_NEEDED)
+                // The computer created the Clicker on the server, but the Clicker itself has no settings yet (no id), or
+                // isn't online with them: finish what is left here. A blank Clicker while the attached one is online
+                // somewhere is another Clicker, not this one.
+                if (st.rigId == null && attachedIsOnline(expected)) wrongClicker(c)
+                set(SetupStep.CLICKER_CONNECTED, StepState.DONE)
+                if (wifiSettled(st).wifi != WifiState.CONNECTED) wifi() else set(SetupStep.CLICKER_WIFI, StepState.SKIPPED, StepWords.NOT_NEEDED)
                 set(SetupStep.CLICKER_ONLINE, StepState.ACTIVE)
-                sendServer(n.clickerId, n.bridgeToken, n.origin)
-                online(n.clickerId, fresh = true, rotated = false)
+                val now = readStatus()
+                when {
+                    now.rigId != expected || now.server == ServerState.UNSET || now.server == ServerState.AUTH_FAILED -> rekey(expected)
+                    // Connecting or unreachable with the right settings: give it the usual time, then a fresh key.
+                    radio.awaitStatus(timing.onlineMs, includeCurrent = true) {
+                        it.server == ServerState.ONLINE || it.server == ServerState.AUTH_FAILED
+                    }?.server == ServerState.ONLINE -> online(expected, fresh = false, rotated = false)
+                    else -> rekey(expected)
+                }
             }
+        } else {
+            // Phone-started, or a finish where the server has no Clicker for this phone (yet): POST /app/clickers is
+            // safe to repeat (the server reuses this phone's never-online Clicker).
+            fromPhone(st)
         }
 
         // 5. The Clicker serves this phone over Bluetooth; then one tap.
@@ -326,6 +347,64 @@ class AttachFlow(
         set(SetupStep.READY, StepState.DONE)
     }
 
+    /** The phone-started steps 2–4: attach a known Clicker, or create a brand-new one; Wi-Fi and server settings as needed. */
+    private suspend fun fromPhone(st: SetupStatus) {
+        // A brand-new Clicker this attach already created keeps its settings across a retry (no second POST /app/clickers).
+        val mine = creds?.takeIf { st.rigId == null || st.rigId == it.clickerId }
+        val known = if (mine != null) null else st.rigId?.takeIf { attachKnown(it) }
+        set(SetupStep.CLICKER_CONNECTED, StepState.DONE)
+        if (known != null) {
+            if (st.server == ServerState.ONLINE) {
+                set(SetupStep.CLICKER_WIFI, StepState.SKIPPED, StepWords.NOT_NEEDED)
+                set(SetupStep.CLICKER_ONLINE, StepState.DONE)
+            } else {
+                if (wifiSettled(st).wifi != WifiState.CONNECTED) wifi() else set(SetupStep.CLICKER_WIFI, StepState.SKIPPED, StepWords.NOT_NEEDED)
+                set(SetupStep.CLICKER_ONLINE, StepState.ACTIVE)
+                val now = readStatus()
+                if (now.server == ServerState.UNSET || now.server == ServerState.AUTH_FAILED) {
+                    sendServer(known, callServer(SetupStep.CLICKER_ONLINE) { server.bridgeToken() })
+                    online(known, fresh = true, rotated = true)
+                } else {
+                    online(known, fresh = false, rotated = false)
+                }
+            }
+        } else {
+            // Brand-new to this account: create it (once per attach, kept across retries), Wi-Fi, server settings.
+            val n = mine ?: callServer(SetupStep.CLICKER_CONNECTED) { server.newClicker() }.also { creds = it }
+            if (wifiSettled(st).wifi != WifiState.CONNECTED) wifi() else set(SetupStep.CLICKER_WIFI, StepState.SKIPPED, StepWords.NOT_NEEDED)
+            set(SetupStep.CLICKER_ONLINE, StepState.ACTIVE)
+            sendServer(n.clickerId, n.bridgeToken, n.origin)
+            online(n.clickerId, fresh = true, rotated = false)
+        }
+    }
+
+    /** The Clicker the server has attached to this phone (GET /app/status), when the caller didn't know it. */
+    private suspend fun attachedOnServer(): String? =
+        runCatching { server.status() }.getOrNull()?.takeIf { !it.phoneOnly }?.let { it.clicker?.id ?: it.rigId }
+
+    /** The server sees [clickerId] online right now (so a Clicker without settings near this phone is another one). */
+    private suspend fun attachedIsOnline(clickerId: String): Boolean =
+        runCatching { server.status() }.getOrNull()?.let { !it.phoneOnly && it.rigId == clickerId && it.bridge.online } == true
+
+    private fun wrongClicker(c: FoundClicker): Nothing {
+        excluded += c.address
+        throw StepFailed(SetupStep.CLICKER_FOUND, StepWords.WRONG_CLICKER, forgetChoice = true)
+    }
+
+    /** A fresh key for the Clicker the server attached to this phone (POST /app/bridge-token) → set_server → online. */
+    /**
+     * A Clicker that has just restarted (plugging it in starts it) says "connecting" while it joins the Wi-Fi it already
+     * has. Wait for that to end before deciding, or a Clicker that is fine would be asked for Wi-Fi again.
+     */
+    private suspend fun wifiSettled(st: SetupStatus): SetupStatus =
+        if (st.wifi != WifiState.CONNECTING) st
+        else radio.awaitStatus(timing.settleMs, includeCurrent = true) { it.wifi != WifiState.CONNECTING } ?: st
+
+    private suspend fun rekey(clickerId: String) {
+        sendServer(clickerId, callServer(SetupStep.CLICKER_ONLINE) { server.bridgeToken() })
+        online(clickerId, fresh = true, rotated = false)
+    }
+
     /** POST /app/attach for a Clicker that already has server settings. False when this server doesn't know it. */
     private suspend fun attachKnown(clickerId: String): Boolean = try {
         server.attach(clickerId); true
@@ -338,7 +417,7 @@ class AttachFlow(
     }
 
     private suspend fun <T> callServer(step: SetupStep, block: suspend () -> T): T = try { block() } catch (e: AppApiException) {
-        throw StepFailed(step, if (e.code == "busy") StepWords.BUSY else e.message ?: "esp-auto didn't answer. Try again.")
+        throw StepFailed(step, if (e.code == "busy") StepWords.BUSY else e.message ?: "Tappet didn't answer. Try again.")
     }
 
     private suspend fun readStatus(): SetupStatus = try { radio.readStatus() } catch (e: RadioException) {
@@ -362,7 +441,7 @@ class AttachFlow(
             when (s?.server) {
                 ServerState.ONLINE -> break
                 ServerState.AUTH_FAILED -> {
-                    if (didRotate) throw StepFailed(SetupStep.CLICKER_ONLINE, "esp-auto didn't accept the Clicker. Try again.")
+                    if (didRotate) throw StepFailed(SetupStep.CLICKER_ONLINE, "Tappet didn't accept the Tappet Keyboard. Try again.")
                     didRotate = true
                     sendServer(clickerId, callServer(SetupStep.CLICKER_ONLINE) { server.bridgeToken() })
                     fromNow = true
@@ -378,7 +457,7 @@ class AttachFlow(
             }
             true
         }
-        if (seen != true) throw StepFailed(SetupStep.CLICKER_ONLINE, "The Clicker is online, but esp-auto doesn't see it yet. Try again.")
+        if (seen != true) throw StepFailed(SetupStep.CLICKER_ONLINE, "The Tappet Keyboard is online, but Tappet doesn't see it yet. Try again.")
         set(SetupStep.CLICKER_ONLINE, StepState.DONE)
     }
 
@@ -412,7 +491,7 @@ class AttachFlow(
                     }
                     _state.update { it.copy(joining = null) }
                     if (s?.wifi == WifiState.CONNECTED) { set(SetupStep.CLICKER_WIFI, StepState.DONE, reply.ssid); return }
-                    error = if (s == null) "The Clicker didn't join in ${timing.wifiJoinMs / 1000} seconds. Check the password, and that the network is 2.4 GHz."
+                    error = if (s == null) "The Tappet Keyboard didn't join in ${timing.wifiJoinMs / 1000} seconds. Check the password, and that the network is 2.4 GHz."
                         else WifiList.explain(s.err)
                     set(SetupStep.CLICKER_WIFI, StepState.FAILED, error)
                 }
@@ -454,16 +533,16 @@ class AttachFlow(
         val ATTACH_STEPS = listOf(SetupStep.CLICKER_FOUND, SetupStep.CLICKER_CONNECTED, SetupStep.CLICKER_WIFI,
             SetupStep.CLICKER_ONLINE, SetupStep.TEST_TAP, SetupStep.READY)
 
-        /** Both modes show every step: BLUETOOTH_ONLY marks Wi-Fi and online "Not needed". */
+        /** Both modes show every step: BLUETOOTH_ONLY marks Wi-Fi and online "Not needed" when the Clicker is online already. */
         fun emptyRows(): List<Row> = ATTACH_STEPS.map { Row(it, null, null) }
 
         /** Plain words for a refused test tap, by the Clicker's ack error. */
         fun explainAck(err: String?): String = when (err) {
-            "ble_disconnected" -> "The Clicker isn't connected to this phone over Bluetooth. Keep it close and try again."
+            "ble_disconnected" -> "The Tappet Keyboard isn't connected to this phone over Bluetooth. Keep it close and try again."
             "busy" -> StepWords.BUSY
-            "paused" -> "Tasks are paused on the computer. Resume them, then try again."
-            "unsupported_in_mode" -> "The Clicker is set up for another phone right now. Tap Use it here, then try again."
-            "timeout" -> "The Clicker didn't answer in time. Try again."
+            "paused" -> "Tasks are paused on the computer. Resume them there, then try again."
+            "unsupported_in_mode" -> "The Tappet Keyboard is set up for another phone right now. Tap Use it here, then try again."
+            "timeout" -> "The Tappet Keyboard didn't answer in time. Try again."
             else -> StepWords.TAP_MISSED
         }
     }

@@ -1,7 +1,7 @@
 {
-  "name": "esp-auto",
-  "short_name": "esp-auto",
-  "description": "Drive and watch phones through an ESP32 HID bridge.",
+  "name": "Tappet",
+  "short_name": "Tappet",
+  "description": "Tell the AI what to do on your phones, and watch it tap and type through the Tappet Keyboard.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

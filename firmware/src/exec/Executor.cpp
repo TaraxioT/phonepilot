@@ -21,7 +21,7 @@ void Executor::submit(const char* json, size_t len, AckSink sink) {
 
   if (it.cmd.op == Op::ReleaseAll) {  // kill switch: preempt everything
     releaseAll();
-    if (running_) { running_ = false; ack(cur_, false, "paused", now_ - startMs_); }
+    if (running_) { running_ = false; scrub(); ack(cur_, false, "paused", now_ - startMs_); }
     while (!queue_.empty()) { Item q = std::move(queue_.front()); queue_.pop_front(); ack(q, false, "paused", 0); }
     remember(it.id);
     ack(it, true, nullptr, 0);
@@ -42,7 +42,7 @@ void Executor::submit(const char* json, size_t len, AckSink sink) {
 
 void Executor::onLinkDown() {
   releaseAll();
-  if (running_) { forget(cur_.id); running_ = false; }
+  if (running_) { forget(cur_.id); running_ = false; scrub(); }
   for (auto& q : queue_) forget(q.id);
   queue_.clear();
 }
@@ -78,7 +78,8 @@ void Executor::loop(uint32_t nowMs) {
 
 bool Executor::needsBle(Op op) const {
   switch (op) {
-    case Op::Tap: case Op::LongPress: case Op::Swipe: case Op::Type: case Op::Key: case Op::Consumer: return true;
+    case Op::Tap: case Op::LongPress: case Op::Swipe: case Op::Type: case Op::Key: case Op::Consumer:
+    case Op::TypeSecret: return true;
     default: return false;
   }
 }
@@ -113,8 +114,16 @@ void Executor::start(Item&& it, uint32_t now) {
       ack(cur_, true, nullptr, 0);
       return;
     case Op::SetHw: {
-      const char* err = hooks_.setHw ? hooks_.setHw(c.hw) : nullptr;
-      ack(cur_, err == nullptr, err ? "bad_command" : nullptr, 0);
+      const hw::SetResult r = hooks_.setHw ? hooks_.setHw(c.hw) : hw::SetResult::Ok;
+      if (r == hw::SetResult::Rejected) ack(cur_, false, "bad_command", 0);
+      else if (r == hw::SetResult::SaveFailed) ack(cur_, false, "internal", 0);
+      else ack(cur_, true, nullptr, 0);
+      return;
+    }
+    case Op::SetSecret: {  // F-56: ack after the NVS write; the caller sends a fresh hello
+      const secrets::SetResult r = hooks_.setSecret ? hooks_.setSecret(c.phoneId, c.text) : secrets::SetResult::SaveFailed;
+      secrets::wipe(cur_.cmd.text);
+      ack(cur_, r == secrets::SetResult::Ok, "internal", 0);
       return;
     }
     case Op::ReleaseAll:  // handled in submit
@@ -122,8 +131,23 @@ void Executor::start(Item&& it, uint32_t now) {
       return;
     default: break;
   }
-  if (!hid_.connected()) { ack(cur_, false, "ble_disconnected", 0); return; }
-  build(c);
+  if (c.op == Op::TypeSecret) {  // F-56: no code → bad_command; no link → ble_disconnected; another phone → bad_command
+    std::string code;
+    if (!hooks_.secret || !hooks_.secret(c.phoneId, code) || code.empty()) {
+      secrets::wipe(code);
+      ack(cur_, false, "bad_command", 0);
+      return;
+    }
+    if (!hid_.connected()) { secrets::wipe(code); ack(cur_, false, "ble_disconnected", 0); return; }
+    if (hooks_.secretPeer && !hooks_.secretPeer(c.phoneId)) { secrets::wipe(code); ack(cur_, false, "bad_command", 0); return; }
+    ops_.clear();
+    lastAt_ = 0;
+    typeOps(code, c.charDelayMs, c.enter);
+    secrets::wipe(code);
+  } else {
+    if (!hid_.connected()) { ack(cur_, false, "ble_disconnected", 0); return; }
+    build(c);
+  }
   if (ops_.empty()) { ack(cur_, true, nullptr, 0); return; }
   if (hooks_.action) hooks_.action(c);
   running_ = true;
@@ -133,6 +157,7 @@ void Executor::start(Item&& it, uint32_t now) {
 void Executor::finish(bool ok, const char* err, uint32_t now) {
   if (!running_) return;
   running_ = false;
+  scrub();
   if (!ok) releaseAll();
   ack(cur_, ok, err, now - startMs_);
 }
@@ -152,6 +177,12 @@ void Executor::ack(const Item& it, bool ok, const char* err, uint32_t durMs) {
 }
 
 void Executor::releaseAll() { hid_.releaseAll(); }
+
+void Executor::scrub() {
+  std::fill(ops_.begin(), ops_.end(), TimedOp{0, HidOp{HidOp::Key, 0, 0, 0, 0, 0, 0}});
+  ops_.clear();
+  next_ = 0;
+}
 
 Executor::Seen* Executor::seen(const std::string& id) {
   for (auto& s : seen_) if (s.id == id) return &s;
@@ -233,12 +264,7 @@ void Executor::build(const Command& c) {
       break;
     }
     case Op::Type:
-      for (size_t i = 0; i < c.text.size(); i++) {
-        uint8_t usage, mods;
-        keymap::asciiToHid(c.text[i], usage, mods);  // validated by the parser
-        after(i ? c.charDelayMs : 0, key(usage, mods));
-        after(0, key(0, 0));
-      }
+      typeOps(c.text, c.charDelayMs, false);
       break;
     case Op::Key:
       if (c.keyMods) after(0, key(0, c.keyMods));  // modifiers first: some hosts miss same-report combos
@@ -250,6 +276,22 @@ void Executor::build(const Command& c) {
       after(0, HidOp{HidOp::Consumer, 0, 0, 0, 0, 0, 0});
       break;
     default: break;
+  }
+}
+
+void Executor::typeOps(const std::string& text, uint8_t charDelayMs, bool enter) {
+  auto key = [](uint8_t usage, uint8_t mods) { return HidOp{HidOp::Key, usage, mods, 0, 0, 0, 0}; };
+  for (size_t i = 0; i < text.size(); i++) {
+    uint8_t usage = 0, mods = 0;
+    keymap::asciiToHid(text[i], usage, mods);  // validated by the parser (type) or the store (type_secret)
+    after(i ? charDelayMs : 0, key(usage, mods));
+    after(0, key(0, 0));
+  }
+  if (enter) {
+    uint8_t usage = 0;
+    keymap::namedKey("ENTER", usage);
+    after(text.empty() ? 0 : charDelayMs, key(usage, 0));
+    after(0, key(0, 0));
   }
 }
 

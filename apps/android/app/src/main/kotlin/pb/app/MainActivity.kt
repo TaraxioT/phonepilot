@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity(), Host {
      */
     private fun link(uri: String) {
         val p = try { PairingPayload.parse(uri, allowLoopbackHttp = BuildConfig.DEBUG) } catch (e: PairingException) {
-            toast("That isn't a PhoneBridge code. On the computer, choose Add phone and scan the new code."); return
+            toast("That isn't a Tappet code. On the computer, choose Add phone and scan the new code."); return
         }
         val current = app.pairing.load()
         when (PairingTrust.decide(p, PhoneController.DEFAULT_WEBSITE, current)) {
@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity(), Host {
                 .setMessage(buildString {
                     append("The AI there will see this phone's screen.")
                     if (current != null) append("\n\nThis replaces the link to ${Uri.parse(current.origin).host ?: current.origin}.")
-                    append("\n\nOnly continue if it's your own esp-auto.")
+                    append("\n\nOnly continue if it's your own Tappet.")
                 })
                 .setPositiveButton("Link") { _, _ -> linkNow(p, current) }
                 .setNegativeButton("Cancel", null)
@@ -120,7 +120,7 @@ class MainActivity : ComponentActivity(), Host {
 
     private fun linkNow(p: PairingPayload, previous: PairingPayload?) {
         c.linkWith(p)
-        toast(if (previous != null) "Linked again" else "Linked to esp-auto")
+        toast(if (previous != null) "Linked again" else "Linked to Tappet")
     }
 
     // ---- Host ----
@@ -154,7 +154,7 @@ class MainActivity : ComponentActivity(), Host {
         val ok = Permissions.accessibilityIntents(this).any {
             try { startActivity(it); true } catch (e: ActivityNotFoundException) { false } catch (e: SecurityException) { false }
         }
-        if (!ok) toast("Open Settings → Accessibility → PhoneBridge and turn it on")
+        if (!ok) toast("Open Settings → Accessibility → Tappet and turn it on")
     }
 
     /** Each start asks for consent (Android 14+ tokens are single-use). The config preselects the whole screen. */
@@ -173,7 +173,7 @@ class MainActivity : ComponentActivity(), Host {
 
     override fun open(intent: Intent): Boolean = try { startActivity(intent); true } catch (e: ActivityNotFoundException) {
         toast("This phone doesn't have that settings screen"); false
-    } catch (e: SecurityException) { toast("Android didn't let PhoneBridge open that screen"); false }
+    } catch (e: SecurityException) { toast("Android didn't let Tappet open that screen"); false }
 
     override fun openUrl(url: String) { open(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 

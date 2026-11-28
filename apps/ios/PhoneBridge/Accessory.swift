@@ -79,7 +79,7 @@ enum AccessorySupport {
                 guard let self, self.pickNumber == number, self.waiting != nil else { return }
                 if self.addedThisPick {
                     self.log.error("ASK: the picker closed after adding an accessory without a Bluetooth identifier")
-                    self.finish(.failed("iOS added the Clicker but didn't open Bluetooth to it. Try again."))
+                    self.finish(.failed("iOS added the Tappet Keyboard but didn't open Bluetooth to it. Try again."))
                 } else {
                     self.log.notice("ASK: the picker closed without a pick")
                     self.finish(.cancelled)
@@ -113,17 +113,17 @@ enum AccessorySupport {
     static func result(for error: Error?) -> PickResult {
         guard let e = error as NSError?, e.domain == ASErrorDomain else {
             Log.ble.error("ASK: error outside ASErrorDomain: \(String(describing: error), privacy: .public)")
-            return .failed("The Clicker couldn't be added. Try again.")
+            return .failed("The Tappet Keyboard couldn't be added. Try again.")
         }
         Log.ble.error("ASK: error \(e.code, privacy: .public): \(e.localizedDescription, privacy: .public)")
         switch ASError.Code(rawValue: e.code) {
         case .userCancelled: return .cancelled
         case .discoveryTimeout: return .notFound
-        case .connectionFailed: return .failed("Bluetooth pairing didn't finish. Keep the Clicker close and try again.")
-        case .pickerRestricted: return .blocked("Open PhoneBridge on screen, then try again.")
-        case .userRestricted: return .blocked("Bluetooth for PhoneBridge is off. Turn it on in Settings → PhoneBridge.")
+        case .connectionFailed: return .failed("Attaching over Bluetooth didn't finish. Keep the Tappet Keyboard close and try again.")
+        case .pickerRestricted: return .blocked("Open Tappet on screen, then try again.")
+        case .userRestricted: return .blocked("Bluetooth for Tappet is off. Turn it on in Settings → Tappet.")
         case .pickerAlreadyActive: return .blocked("The Bluetooth list is already open. Close it, then try again.")
-        default: return .failed("The Clicker couldn't be added (iOS error \(e.code)). Try again.")
+        default: return .failed("The Tappet Keyboard couldn't be added (iOS error \(e.code)). Try again.")
         }
     }
 
@@ -131,12 +131,21 @@ enum AccessorySupport {
         activate()
         if waiting != nil { finish(.cancelled) }
         pickNumber += 1
-        let descriptor = ASDiscoveryDescriptor()
-        descriptor.bluetoothServiceUUID = CBUUID(string: SetupUUID.service)
         var options: ASAccessory.SupportOptions = [.bluetoothPairingLE]
         if #available(iOS 18.4, *) { options.insert(.bluetoothHID) }
-        descriptor.supportedOptions = options
-        let item = ASPickerDisplayItem(name: "Clicker", productImage: ClickerArt.pickerImage(), descriptor: descriptor)
+        // One display item per advertised name: a descriptor takes one name substring, and a Keyboard advertises
+        // "Tappet Keyboard" from fw 0.3.6 and "Clicker-XXXX-M" before (ClickerBleName.pickerSubstrings). Each keeps the
+        // setup service UUID: ASK requires an accessory identifier besides it, or showPicker crashes the app in
+        // _validateDiscoveryDescriptor (LEDGER F-46), and every substring must be listed in NSAccessorySetupBluetoothNames
+        // (project.yml), or ASK crashes too. A Keyboard advertises one name, so it is listed once.
+        let image = ClickerArt.pickerImage()
+        let items = ClickerBleName.pickerSubstrings.map { substring in
+            let descriptor = ASDiscoveryDescriptor()
+            descriptor.bluetoothServiceUUID = CBUUID(string: SetupUUID.service)
+            descriptor.bluetoothNameSubstring = substring
+            descriptor.supportedOptions = options
+            return ASPickerDisplayItem(name: "Tappet Keyboard", productImage: image, descriptor: descriptor)
+        }
         if #available(iOS 26.0, *) {
             let settings = ASPickerDisplaySettings.default
             settings.discoveryTimeout = ASPickerDisplaySettings.DiscoveryTimeout(rawValue: Double(timeout.components.seconds))
@@ -144,10 +153,10 @@ enum AccessorySupport {
         }
         picked = nil
         addedThisPick = false
-        log.notice("ASK: pick \(self.pickNumber): showing the picker for service \(SetupUUID.service, privacy: .public), options \(options.rawValue, privacy: .public), timeout \(timeout.components.seconds) s")
+        log.notice("ASK: pick \(self.pickNumber): showing the picker for service \(SetupUUID.service, privacy: .public), names \(ClickerBleName.pickerSubstrings, privacy: .public), options \(options.rawValue, privacy: .public), timeout \(timeout.components.seconds) s")
         return await withCheckedContinuation { c in
             waiting = c
-            session.showPicker(for: [item]) { [weak self] error in
+            session.showPicker(for: items) { [weak self] error in
                 MainActor.assumeIsolated {
                     guard let error else {
                         self?.log.notice("ASK: showPicker completed")
@@ -163,7 +172,7 @@ enum AccessorySupport {
     func connectPicked() async throws(SetupLinkError) -> ClickerSetupLink {
         guard let id = picked?.bluetoothIdentifier else {
             log.error("connect: no picked accessory with a Bluetooth identifier")
-            throw .failed("Pick the Clicker again.")
+            throw .failed("Pick the Tappet Keyboard again.")
         }
         log.notice("connect: opening the setup link to \(id.uuidString, privacy: .public)")
         let link = BluetoothSetupLink(peripheralId: id)
@@ -188,6 +197,9 @@ enum AccessorySupport {
 
     // One pending continuation per kind of operation.
     private var powered: CheckedContinuation<Void, Error>?
+    /// Set while a "powered off" report is given time to turn into "on" (see centralManagerDidUpdateState).
+    private var offGraceRunning = false
+    private static let offGrace: Duration = .seconds(15)
     private var connected: CheckedContinuation<Void, Error>?
     private var discovered: CheckedContinuation<Void, Error>?
     private var subscribed: CheckedContinuation<Void, Error>?
@@ -215,9 +227,9 @@ enum AccessorySupport {
                 guard let central = self.central,
                       let p = central.retrievePeripherals(withIdentifiers: [self.peripheralId]).first else {
                     self.log.error("open: retrievePeripherals found no peripheral \(self.peripheralId.uuidString, privacy: .public)")
-                    throw SetupLinkError.failed("The Clicker isn't nearby. Keep it close and try again.")
+                    throw SetupLinkError.failed("The Tappet Keyboard isn't nearby. Keep it close and try again.")
                 }
-                self.log.notice("open: peripheral \(p.identifier.uuidString, privacy: .public) name=\(p.name ?? "nil", privacy: .public) state=\(p.state.rawValue)")
+                self.log.notice("open: peripheral \(p.identifier.uuidString, privacy: .public) name=\(p.name ?? "nil", privacy: .public) keyboardName=\(ClickerBleName.isKeyboard(p.name)) state=\(p.state.rawValue)")
                 self.peripheral = p
                 p.delegate = self
                 self.stage = "connect"
@@ -234,7 +246,7 @@ enum AccessorySupport {
                 for id in [Self.statusId, Self.networksId] {
                     guard let ch = self.chars[id] else {
                         self.log.error("open: characteristic \(id.uuidString, privacy: .public) missing")
-                        throw SetupLinkError.failed("This isn't a Clicker. Pick the Clicker again.")
+                        throw SetupLinkError.failed("This isn't a Tappet Keyboard. Pick the Keyboard again.")
                     }
                     self.stage = "subscribe \(id == Self.statusId ? "status" : "networks") (pairing)"
                     try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
@@ -377,10 +389,10 @@ enum AccessorySupport {
         if ns.domain == CBATTErrorDomain && ns.code == 0x13 { return .rejected }
         if ns.domain == CBATTErrorDomain && (ns.code == CBATTError.insufficientAuthentication.rawValue
                                              || ns.code == CBATTError.insufficientEncryption.rawValue) {
-            return .failed("Bluetooth pairing didn't finish. Keep the Clicker close and try again.")
+            return .failed("Attaching over Bluetooth didn't finish. Keep the Tappet Keyboard close and try again.")
         }
         if ns.domain == CBErrorDomain { return .disconnected }
-        return .failed("The Clicker didn't answer. Keep it close to this iPhone and try again.")
+        return .failed("The Tappet Keyboard didn't answer. Keep it close to this iPhone and try again.")
     }
 }
 
@@ -391,8 +403,21 @@ extension BluetoothSetupLink: CBCentralManagerDelegate, CBPeripheralDelegate {
             log.notice("central state \(state.rawValue) (5 = poweredOn, 4 = off, 3 = unauthorized, 2 = unsupported)")
             switch state {
             case .poweredOn: powered?.resume(); powered = nil
-            case .poweredOff: powered?.resume(throwing: SetupLinkError.failed("Bluetooth is off. Turn it on in Control Center, then try again.")); powered = nil
-            case .unauthorized: powered?.resume(throwing: SetupLinkError.failed("Bluetooth for PhoneBridge is off. Turn it on in Settings → PhoneBridge.")); powered = nil
+            case .poweredOff:
+                // Right after AccessorySetupKit adds the Clicker (its "Accessory Paired" sheet still on screen), a new
+                // central reports off before it reports on. Only an off that lasts means Bluetooth really is off.
+                guard powered != nil, !offGraceRunning else { break }
+                offGraceRunning = true
+                Task { [weak self] in
+                    try? await Task.sleep(for: Self.offGrace)
+                    guard let self else { return }
+                    self.offGraceRunning = false
+                    guard self.powered != nil, self.central?.state == .poweredOff else { return }
+                    self.log.error("central stayed off for \(String(describing: Self.offGrace), privacy: .public)")
+                    self.powered?.resume(throwing: SetupLinkError.failed("Bluetooth is off. Turn it on in Control Center, then try again."))
+                    self.powered = nil
+                }
+            case .unauthorized: powered?.resume(throwing: SetupLinkError.failed("Bluetooth for Tappet is off. Turn it on in Settings → Tappet.")); powered = nil
             case .unsupported: powered?.resume(throwing: SetupLinkError.failed("This iPhone can't use Bluetooth here.")); powered = nil
             default: break
             }
@@ -428,7 +453,7 @@ extension BluetoothSetupLink: CBCentralManagerDelegate, CBPeripheralDelegate {
         MainActor.assumeIsolated {
             log.notice("services: [\(all, privacy: .public)] error=\(String(describing: error), privacy: .public)")
             guard error == nil, let service else {
-                discovered?.resume(throwing: error ?? SetupLinkError.failed("This isn't a Clicker. Pick the Clicker again."))
+                discovered?.resume(throwing: error ?? SetupLinkError.failed("This isn't a Tappet Keyboard. Pick the Keyboard again."))
                 discovered = nil
                 return
             }

@@ -74,7 +74,7 @@ class PhoneSetupTest {
 
     @Test fun `step titles use the product words`() {
         val words = SetupStep.entries.map(StepWords::title)
-        assertEquals("Linked to esp-auto", words.first()); assertEquals("Ready", words.last())
+        assertEquals("Linked to Tappet", words.first()); assertEquals("Ready", words.last())
         val banned = Regex("(?i)\\b(rig|board|bridge|hub|runner|token|device)\\b")
         val all = words + listOf(StepWords.NO_CLICKER, StepWords.BLUETOOTH_OFF, StepWords.PAIRING_FAILED, StepWords.WRONG_CLICKER,
             StepWords.CANT_REACH, StepWords.TAP_MISSED, StepWords.NOT_HERE, StepWords.BUSY, StepWords.STOPPED)

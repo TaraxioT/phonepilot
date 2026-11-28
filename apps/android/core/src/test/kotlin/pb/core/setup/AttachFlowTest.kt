@@ -128,7 +128,9 @@ class AttachFlowTest {
             known += "rig_new"; attached = "rig_new"
             return AppNewClickerResponse("rig_new", "bt_new", "https://esp-auto.test")
         }
-        override suspend fun bridgeToken(): String { calls += "token"; return "bt_rotated" }
+        /** The Clicker the computer created comes online on the server once it has a key (set_server follows). */
+        var onlineOnToken = false
+        override suspend fun bridgeToken(): String { calls += "token"; if (onlineOnToken) bridgeOnline = true; return "bt_rotated" }
         override suspend fun testTap(x: Double, y: Double): DeviceAck { calls += "tap"; return ack }
     }
 
@@ -152,12 +154,12 @@ class AttachFlowTest {
         rig.flow.start(AttachFlow.Mode.FROM_PHONE)
         settle()
         assertTrue(rig.state.finished); assertNull(rig.state.failure)
-        assertEquals("Clicker F429", rig.state.clickerName) // the strongest was picked
+        assertEquals("Tappet Keyboard F429", rig.state.clickerName) // the strongest was picked
         assertEquals(listOf<SetupCommand>(SetupCommand.Claim("ph_a")), rig.radio.sent)
         assertEquals(listOf("attach rig_01", "tap"), rig.server.calls)
         assertEquals(0, rig.radio.wifiScans)
         assertEquals(listOf(
-            r(SetupStep.CLICKER_FOUND, StepState.ACTIVE), r(SetupStep.CLICKER_FOUND, StepState.DONE, "Clicker F429"),
+            r(SetupStep.CLICKER_FOUND, StepState.ACTIVE), r(SetupStep.CLICKER_FOUND, StepState.DONE, "Tappet Keyboard F429"),
             r(SetupStep.CLICKER_CONNECTED, StepState.ACTIVE), r(SetupStep.CLICKER_CONNECTED, StepState.DONE),
             r(SetupStep.CLICKER_WIFI, StepState.SKIPPED, "Not needed"), r(SetupStep.CLICKER_ONLINE, StepState.DONE),
             r(SetupStep.TEST_TAP, StepState.ACTIVE), r(SetupStep.TEST_TAP, StepState.DONE, "Tapped"), r(SetupStep.READY, StepState.DONE),
@@ -181,7 +183,7 @@ class AttachFlowTest {
             SetupCommand.SetServer("https://esp-auto.test", "rig_new", "bt_new")), rig.radio.sent)
         assertEquals(listOf("new", "tap"), rig.server.calls) // never attach: POST /app/clickers attaches it
         assertEquals(listOf(
-            r(SetupStep.CLICKER_FOUND, StepState.ACTIVE), r(SetupStep.CLICKER_FOUND, StepState.DONE, "Clicker F429"),
+            r(SetupStep.CLICKER_FOUND, StepState.ACTIVE), r(SetupStep.CLICKER_FOUND, StepState.DONE, "Tappet Keyboard F429"),
             r(SetupStep.CLICKER_CONNECTED, StepState.ACTIVE), r(SetupStep.CLICKER_CONNECTED, StepState.DONE),
             r(SetupStep.CLICKER_WIFI, StepState.ACTIVE), r(SetupStep.CLICKER_WIFI, StepState.DONE, "Home"),
             r(SetupStep.CLICKER_ONLINE, StepState.ACTIVE), r(SetupStep.CLICKER_ONLINE, StepState.DONE),
@@ -238,7 +240,7 @@ class AttachFlowTest {
         again.radio.serverOutcomes = ArrayDeque(listOf(ServerState.AUTH_FAILED, ServerState.AUTH_FAILED))
         again.flow.start(AttachFlow.Mode.FROM_PHONE)
         settle()
-        assertEquals(AttachFlow.Failure(SetupStep.CLICKER_ONLINE, "esp-auto didn't accept the Clicker. Try again."), again.state.failure)
+        assertEquals(AttachFlow.Failure(SetupStep.CLICKER_ONLINE, "Tappet didn't accept the Tappet Keyboard. Try again."), again.state.failure)
     }
 
     @Test fun `attach started on the computer does the Bluetooth part only, then the test tap`() = runTest {
@@ -266,7 +268,142 @@ class AttachFlowTest {
         settle()
         assertTrue(rig.state.finished)
         assertEquals(setOf(clickerA.address), rig.radio.scans.last())
-        assertEquals("Clicker 77C0", rig.state.clickerName)
+        assertEquals("Tappet Keyboard 77C0", rig.state.clickerName)
+    }
+
+    // ---- finish on the phone: whatever the computer left ----
+
+    @Test fun `finish on the phone gives a Clicker without settings Wi-Fi and a key for the attached Clicker`() = runTest {
+        val rig = Rig(this, mutableMapOf(clickerA.address to status(wifi = WifiState.UNSET, ssid = null, server = ServerState.UNSET, rigId = null)))
+        rig.radio.nearby += clickerA
+        rig.server.attached = "rig_01"         // created on the computer, never online
+        rig.server.bridgeOnline = false
+        rig.server.onlineOnToken = true
+        rig.flow.start(AttachFlow.Mode.BLUETOOTH_ONLY, expectedClickerId = "rig_01")
+        settle()
+        assertNotNull(rig.state.wifi)
+        rig.flow.joinWifi("Home", "password1")
+        settle()
+        assertTrue(rig.state.finished); assertNull(rig.state.failure)
+        assertEquals(listOf("token", "tap"), rig.server.calls) // no POST /app/clickers, no attach
+        assertEquals(listOf(SetupCommand.Claim("ph_a"), SetupCommand.SetWifi("Home", "password1"),
+            SetupCommand.SetServer("https://esp-auto.test", "rig_01", "bt_rotated")), rig.radio.sent)
+        assertEquals(listOf(
+            r(SetupStep.CLICKER_FOUND, StepState.ACTIVE), r(SetupStep.CLICKER_FOUND, StepState.DONE, "Tappet Keyboard F429"),
+            r(SetupStep.CLICKER_CONNECTED, StepState.ACTIVE), r(SetupStep.CLICKER_CONNECTED, StepState.DONE),
+            r(SetupStep.CLICKER_WIFI, StepState.ACTIVE), r(SetupStep.CLICKER_WIFI, StepState.DONE, "Home"),
+            r(SetupStep.CLICKER_ONLINE, StepState.ACTIVE), r(SetupStep.CLICKER_ONLINE, StepState.DONE),
+            r(SetupStep.TEST_TAP, StepState.ACTIVE), r(SetupStep.TEST_TAP, StepState.DONE, "Tapped"), r(SetupStep.READY, StepState.DONE),
+        ), rig.reports)
+    }
+
+    @Test fun `a Clicker that has just restarted is still joining its Wi-Fi - no Wi-Fi question, no new key`() = runTest {
+        // Reconnect (and a finish) right after the Clicker was plugged in: both states say "connecting" at first.
+        val rig = Rig(this, mutableMapOf(clickerA.address to status(wifi = WifiState.CONNECTING, server = ServerState.CONNECTING)))
+        rig.radio.nearby += clickerA
+        rig.server.attached = "rig_01"
+        rig.flow.start(AttachFlow.Mode.BLUETOOTH_ONLY, expectedClickerId = "rig_01")
+        rig.radio.push(4_000) { it.copy(wifi = WifiState.CONNECTED) }
+        rig.radio.push(7_000) { it.copy(server = ServerState.ONLINE) }
+        settle()
+        assertTrue(rig.state.finished)
+        assertEquals(0, rig.radio.wifiScans)
+        assertEquals(listOf("tap"), rig.server.calls)
+        assertFalse(rig.radio.sent.any { it is SetupCommand.SetServer || it is SetupCommand.SetWifi })
+    }
+
+    @Test fun `finish on the phone re-keys the attached Clicker when its key was refused, Wi-Fi kept`() = runTest {
+        val rig = Rig(this, mutableMapOf(clickerA.address to status(server = ServerState.AUTH_FAILED)))
+        rig.radio.nearby += clickerA
+        rig.server.attached = "rig_01"
+        rig.flow.start(AttachFlow.Mode.BLUETOOTH_ONLY, expectedClickerId = "rig_01")
+        settle()
+        assertTrue(rig.state.finished)
+        assertEquals(0, rig.radio.wifiScans)
+        assertEquals(listOf("token", "tap"), rig.server.calls)
+        assertEquals(SetupCommand.SetServer("https://esp-auto.test", "rig_01", "bt_rotated"), rig.radio.sent.last())
+        assertEquals(r(SetupStep.CLICKER_WIFI, StepState.SKIPPED, "Not needed"), rig.reports.first { it.step == SetupStep.CLICKER_WIFI })
+        assertEquals(listOf(r(SetupStep.CLICKER_ONLINE, StepState.ACTIVE), r(SetupStep.CLICKER_ONLINE, StepState.DONE)),
+            rig.reports.filter { it.step == SetupStep.CLICKER_ONLINE })
+    }
+
+    @Test fun `finish on the phone waits for an unreachable Clicker, then gives it a fresh key`() = runTest {
+        val rig = Rig(this, mutableMapOf(clickerA.address to status(server = ServerState.UNREACHABLE)))
+        rig.radio.nearby += clickerA
+        rig.server.attached = "rig_01"
+        rig.flow.start(AttachFlow.Mode.BLUETOOTH_ONLY, expectedClickerId = "rig_01")
+        settle()
+        assertTrue(rig.state.finished)
+        assertEquals(listOf("token", "tap"), rig.server.calls)
+        assertEquals(SetupCommand.SetServer("https://esp-auto.test", "rig_01", "bt_rotated"), rig.radio.sent.last())
+    }
+
+    @Test fun `finish on the phone with a known Clicker off Wi-Fi asks for Wi-Fi, then it comes online by itself`() = runTest {
+        val rig = Rig(this, mutableMapOf(clickerA.address to status(wifi = WifiState.FAILED, ssid = null, server = ServerState.CONNECTING, err = "no_ap")))
+        rig.radio.nearby += clickerA
+        rig.server.attached = "rig_01"
+        rig.flow.start(AttachFlow.Mode.BLUETOOTH_ONLY, expectedClickerId = "rig_01")
+        settle()
+        rig.flow.joinWifi("Home", "password1")
+        rig.radio.push(5_000) { it.copy(server = ServerState.ONLINE) }
+        settle()
+        assertTrue(rig.state.finished)
+        assertEquals(listOf("tap"), rig.server.calls)
+        assertFalse(rig.radio.sent.any { it is SetupCommand.SetServer })
+        assertEquals(StepState.DONE, rig.state.row(SetupStep.CLICKER_WIFI)!!.state)
+        assertEquals(StepState.DONE, rig.state.row(SetupStep.CLICKER_ONLINE)!!.state)
+    }
+
+    @Test fun `finish on the phone skips a blank Clicker while the attached one is online elsewhere`() = runTest {
+        val rig = Rig(this, mutableMapOf(clickerA.address to status(server = ServerState.UNSET, rigId = null), clickerB.address to status()))
+        rig.radio.nearby += listOf(clickerA, clickerB)
+        rig.server.attached = "rig_01"         // bridgeOnline: the real one is online
+        rig.flow.start(AttachFlow.Mode.BLUETOOTH_ONLY, expectedClickerId = "rig_01")
+        settle()
+        assertEquals(AttachFlow.Failure(SetupStep.CLICKER_FOUND, StepWords.WRONG_CLICKER), rig.state.failure)
+        assertTrue(rig.radio.sent.none { it is SetupCommand.SetServer })
+        rig.flow.retry(); settle()
+        assertTrue(rig.state.finished)
+        assertEquals("Tappet Keyboard 77C0", rig.state.clickerName)
+        assertEquals(listOf("tap"), rig.server.calls)
+    }
+
+    @Test fun `finish on the phone without an id asks the server which Clicker is attached`() = runTest {
+        val rig = Rig(this, mutableMapOf(clickerA.address to status(server = ServerState.UNSET, rigId = null)))
+        rig.radio.nearby += clickerA
+        rig.server.attached = "rig_01"
+        rig.server.bridgeOnline = false
+        rig.server.onlineOnToken = true
+        rig.flow.start(AttachFlow.Mode.BLUETOOTH_ONLY, expectedClickerId = null)
+        settle()
+        assertTrue(rig.state.finished)
+        assertEquals(listOf("token", "tap"), rig.server.calls)
+        assertEquals(SetupCommand.SetServer("https://esp-auto.test", "rig_01", "bt_rotated"), rig.radio.sent.last())
+    }
+
+    @Test fun `finish on the phone with no Clicker on the server falls back to a new one`() = runTest {
+        val rig = Rig(this, mutableMapOf(clickerA.address to status(server = ServerState.UNSET, rigId = null)))
+        rig.radio.nearby += clickerA
+        rig.flow.start(AttachFlow.Mode.BLUETOOTH_ONLY, expectedClickerId = null) // GET /app/status: phone only
+        settle()
+        assertTrue(rig.state.finished)
+        assertEquals(listOf("new", "tap"), rig.server.calls)
+        assertEquals(SetupCommand.SetServer("https://esp-auto.test", "rig_new", "bt_new"), rig.radio.sent.last())
+        assertEquals(StepState.SKIPPED, rig.state.row(SetupStep.CLICKER_WIFI)!!.state)
+    }
+
+    @Test fun `attach from the phone takes a Clicker the computer set up as it is`() = runTest {
+        // Set up over USB from the computer: on Wi-Fi, online, with an id this account knows.
+        val rig = Rig(this, mutableMapOf(clickerA.address to status(server = ServerState.ONLINE, rigId = "rig_usb")))
+        rig.radio.nearby += clickerA
+        rig.server.known += "rig_usb"
+        rig.flow.start(AttachFlow.Mode.FROM_PHONE)
+        settle()
+        assertTrue(rig.state.finished)
+        assertEquals(0, rig.radio.wifiScans)   // no Wi-Fi sheet
+        assertEquals(listOf("attach rig_usb", "tap"), rig.server.calls) // no POST /app/clickers
+        assertEquals(listOf<SetupCommand>(SetupCommand.Claim("ph_a")), rig.radio.sent)
+        assertEquals(r(SetupStep.CLICKER_WIFI, StepState.SKIPPED, "Not needed"), rig.reports.first { it.step == SetupStep.CLICKER_WIFI })
     }
 
     @Test fun `older firmware rejecting claim with ATT 0x13 is ignored`() = runTest {
@@ -441,12 +578,32 @@ class AttachFlowTest {
     }
 
     @Test fun `Clicker names read as the product word`() {
-        assertEquals("Clicker F429", FoundClicker("a", "Clicker-F429-T", null, false).displayName)
-        assertEquals("Clicker F429", FoundClicker("a", "PhoneBridge-f429-A", null, false).displayName)
-        assertEquals("Clicker", FoundClicker("a", null, null, false).displayName)
-        assertEquals("Clicker", FoundClicker("a", "Galaxy Buds", null, false).displayName)
+        assertEquals("Tappet Keyboard F429", FoundClicker("a", "Clicker-F429-T", null, false).displayName)
+        assertEquals("Tappet Keyboard F429", FoundClicker("a", "PhoneBridge-f429-A", null, false).displayName)
+        assertEquals("Tappet Keyboard F429", FoundClicker("a", "Tappet Keyboard F429-T", null, false).displayName) // fw ≥ 0.3.6
+        assertEquals("F429", FoundClicker("a", "Tappet Keyboard f429-A", null, false).stem)
+        // fw ≥ 0.3.6 before a phone connects: the advertisement's shortened name, a Keyboard with no id yet.
+        assertEquals("Tappet Keyboard", FoundClicker("a", "Tappet Keyboard", -50, false).displayName)
+        assertNull(FoundClicker("a", "Tappet Keyboard", -50, false).stem)
+        for (n in listOf("Tappet Keyboard", "Tappet Keyboard F429-T", "Clicker-F429-T", "PhoneBridge-F429-A")) assertTrue(n, FoundClicker.isClickerName(n))
+        for (n in listOf("Galaxy Buds", "Magic Keyboard", null)) assertFalse(n.toString(), FoundClicker.isClickerName(n))
+        assertEquals("Tappet Keyboard", FoundClicker("a", null, null, false).displayName)
+        assertEquals("Tappet Keyboard", FoundClicker("a", "Galaxy Buds", null, false).displayName)
         assertEquals(listOf("b", "a", "c"), FoundClicker.strongestFirst(listOf(FoundClicker("a", null, -70, false), FoundClicker("b", null, -40, false),
             FoundClicker("c", null, null, true))).map { it.address })
+    }
+
+    @Test fun `the identity to bond after a mode change is the same id, else the one Keyboard advertising no id`() {
+        val bondedOld = FoundClicker("A1", "Tappet Keyboard F429-T", -50, true)
+        val sameNew = FoundClicker("A2", "Clicker-F429-A", -52, false)
+        val anon = FoundClicker("A3", "Tappet Keyboard", -55, false)
+        val other = FoundClicker("B1", "Clicker-77C0-T", -60, false)
+        assertEquals(listOf(bondedOld, sameNew), FoundClicker.sameKeyboard("F429", listOf(bondedOld, sameNew, anon, other)))
+        assertEquals(listOf(bondedOld, anon), FoundClicker.sameKeyboard("F429", listOf(bondedOld, anon, other)))
+        assertEquals(listOf(anon), FoundClicker.sameKeyboard(null, listOf(anon, other)))
+        // Two Keyboards with no id in range: no guess.
+        assertEquals(listOf(bondedOld), FoundClicker.sameKeyboard("F429", listOf(bondedOld, anon, FoundClicker("A4", "Tappet Keyboard", -70, false))))
+        assertEquals(emptyList<FoundClicker>(), FoundClicker.sameKeyboard(null, listOf(other)))
     }
 
     // ---- Use it here ----
@@ -459,6 +616,11 @@ class AttachFlowTest {
         override suspend fun status(): RigStatus { calls++; return st(calls >= connectAfter) }
     }
 
+    @Test fun `refusals use the copy glossary's words`() {
+        assertEquals("A task is using this Tappet Keyboard. Stop it or wait for it to finish.", AttachFlow.explainAck("busy"))
+        assertEquals("Tasks are paused on the computer. Resume them there, then try again.", AttachFlow.explainAck("paused"))
+    }
+
     @Test fun `use it here connects, waits, or says why not`() = runTest {
         assertTrue(UseHere.run(FakeUse()) is UseHere.Result.Connected)
         val later = FakeUse(connectAfter = 5)
@@ -466,7 +628,7 @@ class AttachFlowTest {
         assertEquals(5, later.calls)
         val never = UseHere.run(FakeUse(connectAfter = 1_000), timeoutMs = 10_000)
         assertEquals(UseHere.NOT_YET, (never as UseHere.Result.Waiting).text)
-        assertEquals(UseHere.Result.Refused("A task is using this Clicker. Try again when it ends."),
+        assertEquals(UseHere.Result.Refused("A task is using this Tappet Keyboard. Stop it or wait for it to finish."),
             UseHere.run(FakeUse(refuse = AppApiException("busy", "x"))))
         assertEquals(UseHere.Result.Refused("Update the Clicker to 0.3.0 to switch between two Android phones"),
             UseHere.run(FakeUse(refuse = AppApiException("conflict", "Update the Clicker to 0.3.0 to switch between two Android phones"))))

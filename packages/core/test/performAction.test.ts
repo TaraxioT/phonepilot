@@ -346,9 +346,9 @@ describe("hub errors", () => {
 
   test("needs_clicker → bridge_offline with needsClicker set, the code kept in the detail; nothing more is sent", async () => {
     const { hub, env } = setup();
-    hub.onCommand = () => new HubError("needs_clicker", "the Clicker serves iPhone now");
+    hub.onCommand = () => new HubError("needs_clicker", "the Tappet Keyboard serves iPhone now");
     const r = await performAction(act({ op: "tap", x: 0.5, y: 0.5 }), env);
-    expect(r).toEqual({ ok: false, error: "bridge_offline", detail: "needs_clicker: the Clicker serves iPhone now", needsClicker: true });
+    expect(r).toEqual({ ok: false, error: "bridge_offline", detail: "needs_clicker: the Tappet Keyboard serves iPhone now", needsClicker: true });
     expect(hub.commands).toHaveLength(1);
   });
 

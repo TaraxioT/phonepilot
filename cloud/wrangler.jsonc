@@ -1,4 +1,4 @@
-// Owned by the Lead lane. Frozen after Wave 0: request changes in docs/contract-changes.md.
+// Bindings and routes here are part of the contract: record changes in docs/contract-changes.md (see docs/conventions.md).
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "esp-auto",
@@ -24,6 +24,8 @@
   "d1_databases": [{ "binding": "DB", "database_name": "esp-auto", "database_id": "8da1a038-5608-43ee-9053-5fea50b35442", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "FRAMES", "bucket_name": "esp-auto-frames" }],
   "assets": {
+    // Git-ignored build output: `pnpm deploy` builds the website first; `pnpm dev` / `pnpm test` write a placeholder
+    // index.html when it is missing (scripts/ensure-web-dist.mjs).
     "directory": "../web/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",

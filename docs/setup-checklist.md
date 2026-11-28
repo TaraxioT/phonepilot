@@ -3,6 +3,16 @@
 Status of the items the plan needs from the user before Wave 1, checked 2026-11-11.
 The spec and plan are unchanged; this file only records answers and access checks.
 
+## Changed since 2026-11-11
+
+- **The Tappet Keyboard** (called the Clicker until 2026-11-25) is the 01Space ESP32-S3-0.42OLED (4 MB flash,
+  `pio run -e s3_4mb`), plugged into this Mac and flashed from it (`firmware/README.md`, `docs/ROLLBACK.md` §4). The ESP32-S3 N16R8 on the Pi below is the bench
+  board (`pio run -e s3`); the Pi is still only a flashing and serial-log host.
+- **The agent runs on this Mac** under your own `claude` login (`docs/local-runner.md`), not in a Cloudflare
+  Container. Deploys no longer need Docker or a token with `containers` write, and there is no `ANTHROPIC_API_KEY`
+  secret. Worker secrets: `INTERNAL_TOKEN`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` (`cloud/wrangler.jsonc`).
+- **Android SDK** is installed (`~/Library/Android/sdk`, `apps/android/local.properties`).
+
 ## Phones
 
 | | iPhone | Android |
@@ -40,7 +50,7 @@ time the system still works without ADB, as the spec says.
   | Use | ID |
   |---|---|
   | Bundle prefix (plan's `<bundle-prefix>`) | `com.scalexy.espauto` |
-  | App `PhoneBridge` | `com.scalexy.espauto.phonebridge` |
+  | App (shown as Tappet; Xcode target `PhoneBridge`) | `com.scalexy.espauto.phonebridge` |
   | Broadcast Upload Extension | `com.scalexy.espauto.phonebridge.broadcast` |
   | App Group | `group.com.scalexy.espauto.phonebridge` |
 
@@ -53,7 +63,7 @@ time the system still works without ADB, as the spec says.
 | Wrangler 4.114, logged in (token has `containers` write) | ✅ Deploy account chosen (see Cloudflare below) |
 | PlatformIO Core 6.2.0 | ✅ installed today via Homebrew |
 | adb (Homebrew `android-platform-tools`) | ✅ |
-| Android Studio | Installed, but the SDK at `~/Library/Android/sdk` is missing. Open Android Studio once and let it install the SDK (👤) |
+| Android Studio | ✅ SDK at `~/Library/Android/sdk` |
 | Java (OpenJDK 21) | ✅ |
 
 ## ESP32-S3 board
@@ -93,5 +103,5 @@ auto-reset ever fails.
 - [x] iQOO 11: USB debugging visible to `adb devices`; Android version and screen recorded
 - [x] ScaleXY team in Xcode; bundle IDs chosen
 - [x] ESP32-S3 N16R8 reachable through the Pi
-- [ ] Android SDK installed through Android Studio
+- [x] Android SDK installed through Android Studio
 - [x] Cloudflare account for deploys (George Mathew), on Workers Paid

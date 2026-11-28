@@ -3,29 +3,6 @@
 
 namespace ui {
 
-const char* sceneName(Scene s) {
-  switch (s) {
-    case Scene::Off: return "off";
-    case Scene::Starting: return "starting";
-    case Scene::NotSetUp: return "not_set_up";
-    case Scene::Pair: return "pair";
-    case Scene::Pairing: return "pairing";
-    case Scene::WifiConn: return "connecting_wifi";
-    case Scene::ServerConn: return "connecting_server";
-    case Scene::Attaching: return "attaching";
-    case Scene::Ready: return "ready";
-    case Scene::Working: return "working";
-    case Scene::Done: return "done";
-    case Scene::Failed: return "failed";
-    case Scene::Switching: return "switching";
-    case Scene::Updating: return "updating";
-    case Scene::Error: return "error";
-    case Scene::Status: return "status";
-    case Scene::Reset: return "reset";
-  }
-  return "?";
-}
-
 Action actionFor(const Command& c, uint32_t now) {
   Action a;
   a.at = now;
@@ -38,6 +15,9 @@ Action actionFor(const Command& c, uint32_t now) {
       a.stepMs = std::max<uint32_t>(c.charDelayMs, 30);
       a.durMs = (uint32_t)c.text.size() * a.stepMs;
       break;
+    // type_secret (F-56): one key-press echo and one LED flash, the same for every code: no text field filling up and
+    // no flash per character, so neither the characters nor the length can be read off the Clicker.
+    case Op::TypeSecret: a.kind = Act::Key; a.durMs = 60; break;
     default: a.kind = Act::Key; a.durMs = 60; break;
   }
   return a;
@@ -102,7 +82,7 @@ View Model::pick(uint32_t now) const {
   View v;
   auto within = [&](uint32_t at, uint32_t ms) { return at && now - at < ms; };
   const std::string name = liveName();
-  if (now - boot_ < kStartMs) { v.scene = Scene::Starting; v.text = local_.selfName; return v; }  // live name or none
+  if (!started_ && now - boot_ < kStartMs) { v.scene = Scene::Starting; v.text = local_.selfName; return v; }  // live name or none
   if (holdMs_ >= kResetShowMs) {
     v.scene = Scene::Reset;
     const uint32_t left = holdMs_ >= ButtonLogic::kForgetMs ? 0 : ButtonLogic::kForgetMs - holdMs_;
@@ -166,7 +146,18 @@ bool Model::keepsAwake(Scene s) const {
   }
 }
 
+void Model::expire(uint32_t now) {
+  // Signed age: a stamp a few ms ahead of `now` (set from another task) is not expired.
+  auto over = [&](uint32_t& at, uint32_t ms) { if (at && (int32_t)(now - at) >= (int32_t)ms) at = 0; };
+  over(statusAt_, kStatusMs);
+  over(switchAt_, kSwitchMs);
+  over(stampAt_, kStampMs);
+  over(otaFailAt_, kErrorHoldMs);
+  if (!started_ && (int32_t)(now - boot_) >= (int32_t)kStartMs) started_ = true;
+}
+
 Frame Model::frame(uint32_t now) {
+  expire(now);
   View v = pick(now);
   if (first_ || !v.sameAs(cur_)) {
     prev_ = first_ ? View{} : cur_;

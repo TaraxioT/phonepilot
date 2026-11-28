@@ -1,6 +1,8 @@
 // Bluetooth setup service (F6), device side: a GATT service on the HID peripheral with `status`, `networks` and
 // `control` characteristics (contracts/src/setup.ts). Every characteristic needs an encrypted (bonded) link.
 // `control` writes are parsed in the BLE host task (bad JSON → ATT error 0x80, schema mismatch → 0x13) and run in loop().
+// fw 0.3.4 (F-55): the same commands also arrive as `setup <json>` lines on the serial console (serialInput) and go
+// through the same queue and handlers; the answers are printed as setup-ok / -err / -status / -networks lines.
 #pragma once
 #include <cstdint>
 #include <functional>
@@ -35,6 +37,13 @@ struct Deps {
   std::function<void(const std::string& phoneId, const bonds::Addr& peer)> claim;
   /** fw 0.3.0: the phone id of the current link for SetupStatus.phoneId ("" when unknown). */
   std::function<std::string()> peerPhone;
+  /** fw 0.3.4 serial setup: the hello name ("Tappet Keyboard F429"), whether pairing mode is on, and the serial `pair` op
+   *  (pairing mode on as a single B click does; nothing when it is already on). All run in loop context. */
+  std::function<std::string()> name;
+  std::function<bool()> pairing;
+  std::function<void()> pair;
+  /** fw 0.3.5 (F-56): `forget` (Bluetooth or serial) also erases every stored unlock code. */
+  std::function<void()> forgetSecrets;
 };
 
 /** Adds the service to the server; pass as BleHid::addServices (runs before the server starts). */
@@ -43,6 +52,9 @@ void attach(NimBLEServer* server);
 void begin(const Deps& deps);
 /** Runs queued commands, finishes Wi-Fi scans, and notifies `status` when it changes. */
 void loop(uint32_t nowMs);
+/** A serial console line (loop context). Returns false when it is not a `setup` line (the caller handles it);
+ *  otherwise queues the command and prints `setup-ok <op>` or `setup-err …`. `truncated`: the line was cut. */
+bool serialInput(const std::string& line, bool truncated);
 /** The Wi-Fi state SetupStatus reports (the screen shows the same). */
 bridgesetup::WifiState wifiState();
 

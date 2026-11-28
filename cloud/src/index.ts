@@ -1,4 +1,4 @@
-// Owned by the Lead lane. FROZEN after Wave 0 — lanes implement the modules this file delegates to.
+// Worker entry: routes each request to the module that handles it.
 import { type Env, withJsonErrors } from "./env.js";
 import { handleRecipes } from "./recipes/routes.js";
 import { handleScheduled } from "./recipes/scheduler.js";

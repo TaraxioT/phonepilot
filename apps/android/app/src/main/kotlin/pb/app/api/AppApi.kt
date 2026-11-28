@@ -22,6 +22,7 @@ import pb.core.setup.RigStatus
 import pb.core.setup.SetupContract
 import pb.core.setup.SetupMessages
 import pb.core.setup.SetupProgressRequest
+import pb.core.setup.StepWords
 import pb.core.setup.UseServer
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -43,7 +44,7 @@ class AppApi(private val pairing: () -> PairingPayload?, private val onRemoved: 
             .method(method, body?.toRequestBody(jsonType) ?: if (method == "POST") "{}".toRequestBody(jsonType) else null)
             .build()
         val res = try { http.newCall(req).execute() } catch (e: IOException) {
-            throw AppApiException("network", "Can't reach esp-auto. Check this phone's internet connection.")
+            throw AppApiException("network", "Can't reach Tappet. Check this phone's internet connection.")
         }
         res.use {
             val text = it.body.string()
@@ -59,14 +60,14 @@ class AppApi(private val pairing: () -> PairingPayload?, private val onRemoved: 
     }
 
     private fun explain(code: String, http: Int, detail: String?): String = when {
-        code == "bridge_offline" -> "The Clicker is offline. Check that it's plugged in and on Wi-Fi."
-        code == "busy" -> "A task is using this Clicker. Try again when it ends."
-        code == "paused" -> "Tasks are paused on the computer. Resume them, then try again."
-        code == "needs_clicker" -> detail ?: "Attach a Clicker first."
-        code == "not_found" -> "esp-auto doesn't know that Clicker."
-        http == 404 -> "esp-auto needs an update for this. Try again later."
-        http >= 500 -> "esp-auto had a problem. Try again in a moment."
-        else -> detail?.takeIf { it.isNotBlank() && !looksInternal(it) } ?: "esp-auto said no to that. Try again."
+        code == "bridge_offline" -> "The Tappet Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again."
+        code == "busy" -> StepWords.BUSY
+        code == "paused" -> "Tasks are paused on the computer. Resume them there, then try again."
+        code == "needs_clicker" -> detail ?: "Attach a Tappet Keyboard so the AI can work on this phone."
+        code == "not_found" -> "Tappet doesn't know that Tappet Keyboard."
+        http == 404 -> "Tappet needs an update for this. Try again later."
+        http >= 500 -> "Tappet had a problem. Try again in a moment."
+        else -> detail?.takeIf { it.isNotBlank() && !looksInternal(it) } ?: "Tappet said no to that. Try again."
     }
 
     /** Server details meant for developers ("rig …", "phone ph_…") never reach the screen. */

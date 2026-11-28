@@ -1,0 +1,8 @@
+{
+  "t": "cmd",
+  "id": "01JCMD0000000000000000000A",
+  "cmd": {
+    "op": "consumer",
+    "usage": "POWER"
+  }
+}

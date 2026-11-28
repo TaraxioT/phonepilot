@@ -16,7 +16,7 @@ struct PhoneBridgeApp: App {
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                     if let url = activity.webpageURL { model.open(url.absoluteString) }
                 }
-                .onChange(of: scenePhase, initial: true) { _, phase in model.setActive(phase == .active) }
+                .onChange(of: scenePhase, initial: true) { _, phase in model.setPhase(phase) }
         }
     }
 }
@@ -27,6 +27,12 @@ struct PhoneBridgeApp: App {
 final class AppModel {
     let config = SharedConfig.shared()
     let probe: SetupProbe
+    /// The one broadcast picker (hosted invisibly by `RootView`): our buttons and the automatic prompt press it.
+    let broadcast = BroadcastLauncher()
+    /// "Start sharing when PhoneBridge opens" (App Group defaults; on by default).
+    var autoShare: Bool {
+        didSet { config.autoShare = autoShare }
+    }
     private(set) var pairing: PairingPayload?
     /// A link to a server this phone doesn't know yet, waiting for the person's OK.
     var pending: PairingPayload?
@@ -51,6 +57,8 @@ final class AppModel {
     @ObservationIgnored private var reportLoop: Task<Void, Never>?
     @ObservationIgnored private var reports: SetupReportQueue?
     @ObservationIgnored private var sharingWasLive = false
+    @ObservationIgnored private var prompter = SharePrompter()
+    @ObservationIgnored private var promptTask: Task<Void, Never>?
     static let setupSeenKey = "setup.seen"
 
     #if DEBUG
@@ -65,6 +73,7 @@ final class AppModel {
         pairing = config.pairing
         removed = config.removed
         setupSeen = config.defaults.bool(forKey: Self.setupSeenKey)
+        autoShare = config.autoShare
         let native = UIScreen.main.nativeBounds.size
         config.nativeScreen = .init(w: Int(min(native.width, native.height)), h: Int(max(native.width, native.height)))
         makeReporter()
@@ -93,7 +102,7 @@ final class AppModel {
             }
         } catch let e as PairingPayload.ParseError {
             pairError = switch e {
-            case .wrongScheme, .notPairLink: "That isn't a PhoneBridge code. Scan the code on the computer's Add phone screen."
+            case .wrongScheme, .notPairLink: "That isn't a Tappet code. Scan the code on the computer's Add phone screen."
             case .missingField: "That link is incomplete. Make a new code on the computer: Add phone."
             case .invalidOrigin: "That link is broken. Make a new code on the computer: Add phone."
             case .insecureOrigin: "That link isn't secure (it must start with https). Make a new code on the computer."
@@ -152,9 +161,29 @@ final class AppModel {
 
     private var active = false
 
-    func setActive(_ on: Bool) {
-        active = on
-        if on { probe.start() } else { probe.stop() }
+    /// Active: poll, and (once per time in front) bring up the Start Broadcast sheet when sharing is off. Inactive (iOS's
+    /// own sheet, Control Center) pauses polling but is still the same time in front; background ends it.
+    func setPhase(_ phase: ScenePhase) {
+        switch phase {
+        case .active:
+            if !prompter.inFront { prompter.activated() }
+            active = true
+            probe.start()
+            probe.refresh()  // the heartbeat now, not a second from now: it decides whether the sheet comes up
+            restartLoops()
+            evaluateSharePrompt()
+        case .background:
+            prompter.backgrounded()
+            promptTask?.cancel(); promptTask = nil
+            setInactive()
+        default:
+            setInactive()
+        }
+    }
+
+    private func setInactive() {
+        active = false
+        probe.stop()
         restartLoops()
     }
 
@@ -177,6 +206,7 @@ final class AppModel {
         reportLoop = Task { [weak self] in
             while !Task.isCancelled {
                 self?.syncReports()
+                self?.evaluateSharePrompt()
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -190,6 +220,8 @@ final class AppModel {
             guard p == pairing else { return }
             status = s
             statusError = nil
+            // A link from before this app version: the server remembers that the screen step was done.
+            if s.me?.setup?[SetupStep.screen.rawValue]?.state == "done", !config.sharedOnce { config.sharedOnce = true }
             if p.phoneId == nil, let you = s.you {
                 config.savePhoneId(you)
                 pairing = config.pairing
@@ -269,6 +301,7 @@ final class AppModel {
         switch probe.sharing {
         case .live:
             sharingWasLive = true
+            if !config.sharedOnce { config.sharedOnce = true }
             report(.screen, .done, nil)
         case .starting:
             report(.screen, .active, nil)
@@ -279,6 +312,53 @@ final class AppModel {
         }
         report(.permissions, probe.assistiveReady ? .done : .active, probe.assistiveReady ? "AssistiveTouch on" : nil)
         if setupComplete { report(.ready, .done, nil) }
+    }
+
+    // MARK: Start sharing when PhoneBridge opens (contracts APP_ROUTES.sharePrompt)
+
+    /// The automatic Start Broadcast sheet: see `SharePrompter` for the rules. Runs on activation and every second.
+    private func evaluateSharePrompt() {
+        guard active else { return }
+        let actions = prompter.update(.init(linked: linked, setupDone: setupSeen && config.sharedOnce, enabled: autoShare,
+                                            sharing: probe.sharing != .off))
+        for a in actions { perform(a) }
+    }
+
+    private func perform(_ action: SharePrompter.Action) {
+        switch action {
+        case .present:
+            promptTask?.cancel()
+            promptTask = Task { [weak self] in
+                guard let self else { return }
+                let started = ContinuousClock.now
+                let press = await broadcast.startWhenReady()
+                let ms = Int((ContinuousClock.now - started) / .milliseconds(1))
+                if press == .delivered {
+                    Log.setup.notice("share prompt: picker pressed after \(ms) ms")
+                } else {
+                    // Nothing is sent: the server's bring-up sees no `shown` and gives up; the person's button stays.
+                    Log.setup.error("share prompt: not presented (\(String(describing: press), privacy: .public)) after \(ms) ms")
+                }
+                guard !Task.isCancelled else { return }
+                for a in prompter.pressed(delivered: press == .delivered) { perform(a) }
+            }
+        case .report(let state):
+            guard let api else { return }
+            Task {
+                // A bring-up is waiting on this; retry a flaky network twice.
+                for attempt in 1...3 {
+                    do throws(AppApiError) {
+                        try await api.sharePrompt(state)
+                        Log.setup.notice("share prompt: \(state.rawValue, privacy: .public) sent")
+                        return
+                    } catch {
+                        Log.api.error("share prompt \(state.rawValue, privacy: .public) failed (\(attempt)): code=\(error.code, privacy: .public) status=\(error.status ?? 0)")
+                        guard error.isNetwork, attempt < 3 else { return }
+                        try? await Task.sleep(for: .milliseconds(500 * attempt))
+                    }
+                }
+            }
+        }
     }
 
     /// Screen visible to the AI, AssistiveTouch on, and the Clicker connected to this iPhone.
@@ -308,15 +388,17 @@ struct RootView: View {
             .transition(.opacity)
             .neoScreen()
         }
+        // The one broadcast picker, invisible: "Show screen to the AI", "Stop sharing" and the automatic sheet press it.
+        .background(BroadcastPicker(launcher: model.broadcast).frame(width: 1, height: 1).opacity(0.02).allowsHitTesting(false))
         .animation(Motion.standard, value: model.linked)
         .animation(Motion.standard, value: model.setupSeen)
         .neoScreen()
-        .alert("Link this iPhone to a different esp-auto?", isPresented: Binding(get: { model.pending != nil }, set: { if !$0 { model.pending = nil } }),
+        .alert("Link this iPhone to a different Tappet?", isPresented: Binding(get: { model.pending != nil }, set: { if !$0 { model.pending = nil } }),
                presenting: model.pending) { _ in
             Button("Link") { model.confirmPending() }
             Button("Cancel", role: .cancel) { model.pending = nil }
         } message: { p in
-            Text("\(p.origin.host() ?? p.origin.absoluteString) will see this iPhone's screen when its AI works here. Only continue if it's your own esp-auto."
+            Text("\(p.origin.host() ?? p.origin.absoluteString) will see this iPhone's screen when its AI works here. Only continue if it's your own Tappet."
                  + (model.pairing == nil ? "" : " This replaces the current link."))
         }
     }

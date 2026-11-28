@@ -26,7 +26,7 @@ struct Local {
   bool phoneSelected = false;  // select_phone picked a phone
   bool pairing = false;        // B single click: pairing mode
   uint32_t pairUntil = 0;      // pairing mode ends at this millis()
-  std::string selfName;        // the Clicker's own Bluetooth name without "Clicker-" (e.g. "3B9D-T"), live from BleHid
+  std::string selfName;        // the Keyboard's own Bluetooth name after its prefix (e.g. "3B9D-T"), live from BleHid
   int8_t otaPct = -1;          // 0..100 while updating
   bool operator==(const Local& o) const {
     return provisioned == o.provisioned && wifi == o.wifi && server == o.server && ble == o.ble &&
@@ -66,7 +66,6 @@ enum class Scene : uint8_t {
   Status,      // B double click: live phone name (or nothing) + Wi-Fi / server / Bluetooth
   Reset,       // B held past 5 s: "RESET" countdown (forget at 10 s)
 };
-const char* sceneName(Scene s);
 
 enum class ErrKind : uint8_t { None, Wifi, Server, Update };
 
@@ -111,8 +110,6 @@ class Model {
   void button(ButtonEvent e, uint32_t now);
   void holding(uint32_t heldMs, uint32_t now);
   void otaFailed(uint32_t now);
-  /** Any event that should wake the screen. */
-  void wake(uint32_t now) { lastActivity_ = now; }
 
   Frame frame(uint32_t now);
 
@@ -120,14 +117,16 @@ class Model {
   /** The phone name to draw now: the hub's name iff the connected HID peer's phone id == ui.phoneId, else "". */
   std::string liveName() const;
   UiRun run() const { return run_; }
-  /** ms since the done/failed edge, or UINT32_MAX when none. */
-  uint32_t stampAge(uint32_t now) const { return stampAt_ ? now - stampAt_ : UINT32_MAX; }
 
  private:
   View pick(uint32_t now) const;
+  /** Zeroes the overlay stamps (and the boot wipe) once they have run out, so a millis() wrap (~49.7 days) never
+   *  brings one back. Called at the top of frame(). */
+  void expire(uint32_t now);
   bool keepsAwake(Scene s) const;
 
   uint32_t boot_;
+  bool started_ = false;   // the boot wipe is over
   Local local_;
   std::string phone_, phoneId_, task_;
   std::string switchKey_;  // phoneId (or name, for a ui without phoneId) of the last phone the hub served

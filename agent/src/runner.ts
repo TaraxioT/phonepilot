@@ -1,12 +1,14 @@
 // One Agent SDK session for one run. Emits RunEvents; always ends with exactly one `done`.
+import { createHash } from "node:crypto";
 import { userInfo } from "node:os";
 import { fileURLToPath } from "node:url";
 import { type ApiKeySource, type EffortLevel, type Options, query, type SDKMessage, type SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
-import { type HubClient, MODE_FOR_PLATFORM, type PointerMode, type RigStatus, type RunEvent, type StartAgentRun } from "@esp-auto/contracts";
+import { MODE_FOR_PLATFORM, type PointerMode, type RigStatus, type RunEvent, type StartAgentRun } from "@esp-auto/contracts";
+import type { AgentHub } from "./hubHttp.js";
 import type { InternalApi } from "./internalApi.js";
 import { type Chats } from "./conversation.js";
 import { makeApprovalHook, makeRequestApprovalTool } from "./hooks/approval.js";
-import { buildSystemPrompt } from "./prompt.js";
+import { buildSystemPrompt, staticPrompt } from "./prompt.js";
 import { phoneLabelOf } from "./runnerClient.js";
 import { createPhoneServer } from "./tools/phoneServer.js";
 import { RunState } from "./tools/state.js";
@@ -54,7 +56,19 @@ export const approvalsEnabled = (env: NodeJS.ProcessEnv = process.env): boolean 
 export const DEFAULT_WORKSPACE = fileURLToPath(new URL("../workspace", import.meta.url));
 /** AGENT_WORKSPACE (runner env) overrides the checkout's agent/workspace. */
 export const workspaceDir = (): string => process.env.AGENT_WORKSPACE?.trim() || DEFAULT_WORKSPACE;
-export const MAX_TURNS = 60;
+/**
+ * Model turns per run. The owner keeps phones at home for the AI to work on, so long tasks are the point: the budget is a
+ * runaway guard, not a task size limit (the idle watchdog catches a stuck run much sooner).
+ */
+export const MAX_TURNS = 300;
+/**
+ * Claude Code's own web tools, next to the phone server: research runs on the Mac in seconds instead of through Safari on
+ * the phone. WebSearch and WebFetch only read the web; they cannot touch the phone, the Mac's files or any account.
+ */
+export const WEB_TOOLS = ["WebSearch", "WebFetch"] as const;
+/** A short fingerprint of the agent's rules (static prompt and tools): a chat begun under other rules is not continued. */
+export const rulesKey = (prompt: string): string =>
+  createHash("sha256").update(prompt).update("\0").update(WEB_TOOLS.join(",")).digest("hex").slice(0, 12);
 /** The skills a run can load: only recipes (on demand, when saving one); the user's own and bundled skills stay out. */
 export const RUN_SKILLS = ["recipes"] as const;
 /**
@@ -69,8 +83,10 @@ export const RUN_SETTINGS = {
 } as const satisfies Options["settings"];
 /** The run fails when nothing happens for this long (no SDK message, no tool starting or ending, no approval poll). */
 export const IDLE_LIMIT_MS = 5 * 60_000;
-/** Hard ceiling for one run, approval waits included. */
-export const RUN_LIMIT_MS = 30 * 60_000;
+/** Hard ceiling for one run, approval waits included: a runaway guard, set well above any real task. */
+export const RUN_LIMIT_MS = 3 * 60 * 60_000;
+/** The done event waits at most this long for action events still being posted, so the timeline keeps its order. */
+export const ACTION_POSTS_WAIT_MS = 5000;
 
 /**
  * Why the runner stopped a run that the user did not cancel. Abort the run's signal with one of these
@@ -86,16 +102,37 @@ export class RunStop extends Error {
 function stopSummary(stop: RunStop, idleMs: number, limitMs: number): string {
   if (stop.kind === "shutdown") return "The AI was stopped (your Mac shut down or the AI restarted), so this task didn't finish. Send it again.";
   if (stop.kind === "api_key") return stop.detail ?? apiKeySummary("unknown");
-  if (stop.kind === "clicker") return stop.detail ?? "The Clicker can't reach this phone any more, so the task was stopped. Check the Clicker, then try again.";
+  if (stop.kind === "clicker") return stop.detail ?? "The Tappet Keyboard can't reach this phone any more, so the task was stopped. Check the Keyboard, then try again.";
   if (stop.kind === "stalled") return `The AI made no progress for ${Math.round(idleMs / 60_000)} min, so the task was stopped. Try again.`;
-  return `The task hit its ${Math.round(limitMs / 60_000)} min limit and was stopped. Try a smaller task.`;
+  const mins = Math.round(limitMs / 60_000);
+  const limit = mins >= 120 && mins % 60 === 0 ? `${mins / 60} hour` : `${mins} min`;
+  return `The task hit its ${limit} limit and was stopped. Send it again to carry on from where it stopped.`;
+}
+
+/**
+ * The owner's sentence for an SDK result that is not a success (never the raw subtype). error_during_execution keeps the
+ * SDK's own messages in brackets: they say what went wrong (a blocked network among them, see NETWORK_BLOCKED).
+ */
+export function failedResultSummary(subtype: Exclude<SDKResultMessage["subtype"], "success">, errors: readonly string[] = []): string {
+  switch (subtype) {
+    case "error_max_turns":
+      return `The AI used all ${MAX_TURNS} steps it gets for one task and stopped. Send it again to carry on from where it stopped.`;
+    case "error_max_budget_usd":
+      return "The task reached its spending limit and was stopped. Send it again to carry on from where it stopped.";
+    case "error_during_execution": {
+      const detail = errors.map((e) => e.trim()).filter(Boolean).join("; ");
+      return detail ? `The AI ran into an error and stopped (${detail}). Try again.` : "The AI ran into an error and stopped. Try again.";
+    }
+    default:
+      return "The AI stopped without an answer. Try again.";
+  }
 }
 
 export type Outcome = "succeeded" | "failed" | "cancelled";
 export type QueryFn = (params: { prompt: string; options?: Options }) => AsyncIterable<SDKMessage>;
 
 export interface RunDeps {
-  hub: HubClient;
+  hub: AgentHub;
   events: (ev: RunEvent) => Promise<void>;
   signal: AbortSignal;
   queryImpl?: QueryFn;
@@ -221,10 +258,17 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
   const abortController = new AbortController();
   const onAbort = () => abortController.abort(deps.signal.reason);
   deps.signal.addEventListener("abort", onAbort, { once: true });
+  // A cancel that came before the listener was attached never fires it.
+  if (deps.signal.aborted) onAbort();
   const idleMs = deps.watchdog?.idleMs ?? IDLE_LIMIT_MS;
   const limitMs = deps.watchdog?.limitMs ?? RUN_LIMIT_MS;
   const startedAt = Date.now();
   const state = deps.state ?? new RunState();
+  // Action events go out in order but are never awaited by the action itself; the done event waits for them (briefly).
+  let actionPosts: Promise<void> = Promise.resolve();
+  const postAction = (ev: RunEvent) => {
+    actionPosts = actionPosts.then(() => emit(ev));
+  };
   state.touch(startedAt);
   // The watchdog: a run never hangs silently.
   const watchdog = setInterval(() => {
@@ -252,6 +296,7 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
       input, hub: deps.hub, state, pointerMode: pointerModeFor(input, status), signal: abortController.signal,
       ...(status?.phone.screen ? { screen: status.phone.screen } : {}),
       notify: (text) => emit({ type: "agent_text", text }),
+      onAction: postAction,
       endRun: (text) => {
         console.warn("run", input.runId, "on", phoneLabelOf(input), "ends:", text);
         if (!abortController.signal.aborted) abortController.abort(new RunStop("clicker", text));
@@ -259,7 +304,8 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
       api: { saveRecipe: deps.api ? (r) => deps.api!.saveRecipe(r) : notConfigured },
       extraTools: approvals
         ? [makeRequestApprovalTool({
-          input, state, events: emit, signal: deps.signal,
+          // The run's own signal: a cancel and every RunStop (watchdog, Clicker lost, API key, shutdown) end the wait.
+          input, state, events: emit, signal: abortController.signal,
           api: deps.api ?? { createApproval: notConfigured, waitApproval: notConfigured },
         })]
         : [],
@@ -274,9 +320,9 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
       systemPrompt: buildSystemPrompt(input, status, { approvals }),
       // The task is text the user typed on a phone or the web: deliver it as written, never as a slash command or @file.
       verbatimPrompts: true,
-      tools: [],
+      tools: [...WEB_TOOLS],
       mcpServers: { phone },
-      allowedTools: ["mcp__phone__*"],
+      allowedTools: ["mcp__phone__*", ...WEB_TOOLS],
       // Only the phone server: no MCP servers from user or project config, and none of the account's claude.ai
       // connectors, which otherwise arrive mid-run as dozens of deferred tools plus their instructions (and cost a turn).
       strictMcpConfig: true,
@@ -290,7 +336,8 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
       abortController,
       ...(approvals ? { hooks: { PreToolUse: [{ hooks: [makeApprovalHook(state)], onFailure: "block" as const }] } } : {}),
     };
-    const chat = deps.chats?.continued(input);
+    const rules = rulesKey(staticPrompt(input.platform, { approvals }));
+    const chat = deps.chats?.continued(input, rules);
     if (chat) {
       console.log("run", input.runId, chat.link
         ? `continues the chat on ${phoneLabelOf(input)}: task ${chat.link.tasks + 1}, session ${chat.link.sessionId}, ${chat.link.contextTokens} tokens of context`
@@ -304,6 +351,8 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
     let sessionCost: number | undefined;
     let priorCost = 0;
     const consume = async (opts: Options): Promise<void> => {
+      // Stopped before the session started (a cancel that came with the start): no query at all.
+      if (abortController.signal.aborted) return;
       for await (const m of (deps.queryImpl ?? query)({ prompt: input.prompt, options: opts })) {
         state.touch();
         if (abortController.signal.aborted) break;
@@ -331,7 +380,7 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
             summary = m.result;
           } else {
             outcome = "failed";
-            summary = [m.subtype, ...m.errors].join(": ");
+            summary = failedResultSummary(m.subtype, m.errors);
           }
         }
       }
@@ -351,7 +400,7 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
         const why = resumeError instanceof Error ? resumeError.message : resumeError !== undefined ? String(resumeError) : summary;
         console.warn("run", input.runId, `could not continue session ${chat.link.sessionId} (${why}); starting a new chat`);
         deps.chats!.forget(input);
-        [outcome, summary, sessionId, costUsd, priorCost] = ["failed", "The AI stopped without an answer. Try again.", undefined, undefined, 0];
+        [outcome, summary, sessionId, costUsd, sessionCost, priorCost] = ["failed", "The AI stopped without an answer. Try again.", undefined, undefined, undefined, 0];
         await consume(options);
       } else if (resumeError !== undefined) {
         throw resumeError;
@@ -364,7 +413,7 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
     else if (state.offline) [outcome, summary] = ["failed", state.offline.summary];
     const s = stopped();
     if (s) [outcome, summary] = s;
-    if (sessionId && deps.chats) deps.chats.record(input, sessionId, contextTokens, sessionCost ?? priorCost);
+    if (sessionId && deps.chats) deps.chats.record(input, sessionId, contextTokens, sessionCost ?? priorCost, rules);
   } catch (e) {
     [outcome, summary] = stopped() ?? ["failed", e instanceof Error ? e.message : String(e)];
   } finally {
@@ -376,6 +425,9 @@ export async function runAgent(input: StartAgentRun, deps: RunDeps): Promise<{ o
     console.error("run", input.runId, "API refused this network:", note);
     summary = `${summary} [${note}]`;
   }
+  let waitTimer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([actionPosts, new Promise<void>((r) => (waitTimer = setTimeout(r, ACTION_POSTS_WAIT_MS)))]);
+  clearTimeout(waitTimer);
   await emit({ type: "done", outcome, summary });
   return costUsd === undefined ? { outcome, summary } : { outcome, summary, costUsd };
 }

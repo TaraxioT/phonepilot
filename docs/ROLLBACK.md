@@ -12,18 +12,18 @@ new schema. Rolling back the code alone is usually enough.
 ## 1. Roll the Worker back (fast, no data change)
 
 ```bash
-cd /Users/george/esp-auto/cloud
+cd /Users/george/Workspace/esp-auto/cloud
 npx wrangler rollback 917e07c2-1f98-41c3-8319-174f78ac81e0 --message "rollback phones-first"
 ```
 
 ## 2. Restore the code
 
 ```bash
-cd /Users/george/esp-auto
+cd /Users/george/Workspace/esp-auto
 git switch -c rollback-phones-first pre-phones-first
 pnpm install
 pnpm --filter ./web build
-cd cloud && npx wrangler deploy --containers-rollout=none
+cd cloud && npx wrangler deploy
 pnpm --filter @esp-auto/agent install-runner   # rebuild + restart the local runner on the old code
 ```
 
@@ -32,7 +32,7 @@ pnpm --filter @esp-auto/agent install-runner   # rebuild + restart the local run
 This replaces every table with the snapshot. Check no run is live first:
 
 ```bash
-cd /Users/george/esp-auto/cloud
+cd /Users/george/Workspace/esp-auto/cloud
 npx wrangler d1 execute esp-auto --remote --command "SELECT count(*) FROM runs WHERE status IN ('queued','running','waiting_approval')"
 ```
 
@@ -51,7 +51,7 @@ The OTA keeps the old image in the other app slot only until the next update. To
 over USB (board on this Mac; app only, keeps NVS — bonds, Wi-Fi, server token):
 
 ```bash
-cd /Users/george/esp-auto/firmware
+cd /Users/george/Workspace/esp-auto/firmware
 git show pre-phones-first:firmware/platformio.ini >/dev/null   # old sources live at the tag
 git worktree add /tmp/fw-old pre-phones-first && cd /tmp/fw-old/firmware
 pio run -e s3_4mb

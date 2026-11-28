@@ -22,7 +22,7 @@ constexpr uint16_t kHidService = 0x1812;
 constexpr uint16_t kAppearanceKeyboard = 0x03C1, kAppearanceMouse = 0x03C2;
 
 struct Payload {
-  std::vector<uint8_t> adv;   // flags, appearance, HID UUID 0x1812, name (shortened only if it cannot fit)
+  std::vector<uint8_t> adv;   // flags, appearance, HID UUID 0x1812, name (shortened at a space only if it cannot fit)
   std::vector<uint8_t> scan;  // complete list of 128-bit service UUIDs holding the setup UUID (empty when none given)
 };
 

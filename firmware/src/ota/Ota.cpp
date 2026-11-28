@@ -21,6 +21,8 @@ OtaResult run(const std::string& url, const std::string& sha, const Callbacks& c
   HTTPClient http;
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   http.setTimeout(15000);
+  // HTTP/1.0: no chunked transfer encoding, so the raw stream read through getStreamPtr() below is the image itself.
+  http.useHTTP10(true);
   if (!http.begin(tls, url.c_str())) { event("error", "ota: bad url"); return OtaResult::DownloadFailed; }
   const int code = http.GET();
   if (code != HTTP_CODE_OK) {
@@ -30,7 +32,7 @@ OtaResult run(const std::string& url, const std::string& sha, const Callbacks& c
     http.end();
     return OtaResult::DownloadFailed;
   }
-  const int len = http.getSize();  // -1 when chunked
+  const int len = http.getSize();  // -1 when the server sends no Content-Length
   UpdateSink sink;
   OtaVerify v(sink, sha, len > 0 ? (size_t)len : 0);
   v.onProgress = [&](int pct) { char d[8]; snprintf(d, sizeof d, "%d", pct); event("ota_progress", d); };

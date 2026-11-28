@@ -4,15 +4,22 @@
 // move, 4004 on removal). The Simulator (sim.ts) plays what the phones and the AI would do.
 import {
   type ApiError,
+  AppBridgeTokenResponse,
+  AppNewClickerResponse,
   AttachClickerRequest,
   ClickerListResponse,
   type ClickerSummary,
+  CommandInput,
+  DeviceAck,
   clickerFeatures,
   CreatePhoneRequest,
   CreatePhoneResponse,
   HUB_CLOSE,
   HUB_ERROR_STATUS,
   type HubErrorCode,
+  LearnShareRequest,
+  LIVE_FRAME_HEADERS,
+  LiveFrameRequest,
   PhoneListResponse,
   PhoneSummary,
   RecipeDraft,
@@ -28,24 +35,33 @@ import {
   RunRecipeRequest,
   SaveRecipeResponse,
   ScheduleRequest,
+  SetPasscodeRequest,
   SnapshotResponse,
   StartRunRequest,
   StartRunResponse,
   type StoredRunEvent,
   UiMessage,
+  WakePhoneRequest,
   WebhookTokenResponse,
+  WebSetupProgressRequest,
 } from "@esp-auto/contracts";
 import { http, HttpResponse } from "msw/http";
 import { ws } from "msw/ws";
 import type { z } from "zod";
 import { appendEvent, createMockDb, frameOf, hub, hubIdOf, hubStatus, type MockDb, type MockPhone, nextId, phoneSummary } from "./db";
-import { parseSceneKey, sceneSvg } from "./screens";
+import { liveSvg, parseSceneKey, SCREEN, sceneSvg } from "./screens";
 import { Simulator } from "./sim";
+import { SimUsbPort } from "./usb";
 
 export const phoneSocket = ws.link(/\/api\/phones\/[^/]+\/ws$/);
 
-const NEEDS_CLICKER = "Attach a Clicker so the AI can work on this phone.";
-const BUSY = "A task is running with this Clicker. Stop it or wait until it ends.";
+const NEEDS_CLICKER = "Attach a Tappet Keyboard so the AI can work on this phone.";
+const CLICKER_OFFLINE = "The Tappet Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again.";
+const PHONE_OFFLINE = "The phone isn't connected. Open Tappet on it.";
+// The cloud's own texts (cloud/src/phones/service.ts BUSY_TEXT, routes/api.ts startRunFor, recipes/runs.ts).
+const BUSY = "A task is using this Tappet Keyboard. Stop it or wait for it to finish.";
+const CLAIMED = "A task is already using this Tappet Keyboard. Stop it or wait for it to finish.";
+const NO_VERSION = "This routine has no active version. Choose a version to use, then try again.";
 
 const json = <S extends z.ZodType>(schema: S, body: z.input<S>, status = 200) => HttpResponse.json(schema.parse(body) as object, { status });
 const fail = (error: HubErrorCode, detail?: string) =>
@@ -99,11 +115,14 @@ export function mockHubs(db: MockDb): MockHubs {
 export type HandlerOptions = {
   /** The simulator plays phones and the AI on its own (dev server). Tests drive it by hand. */
   autoplay?: boolean;
+  /** Scales the simulated USB Clicker's delays (tests use a small number). */
+  usbSpeed?: number;
 };
 
 export function createMock(db: MockDb = createMockDb(), opts: HandlerOptions = {}) {
   const hubs = mockHubs(db);
   const sim = new Simulator(db, hubs, { autoplay: opts.autoplay ?? false });
+  const usb = new SimUsbPort(db, hubs, sim, opts.usbSpeed ?? 1);
   const phone = (id: string) => db.phones.find((p) => p.id === id);
   const summary = (p: MockPhone) => json(PhoneSummary, phoneSummary(db, p));
   const recipe = (id: string) => db.recipes.find((r) => r.recipe.id === id);
@@ -122,7 +141,7 @@ export function createMock(db: MockDb = createMockDb(), opts: HandlerOptions = {
   const served = (p: MockPhone): { clickerId: string } | Response => {
     if (!p.clickerId) return fail("needs_clicker", NEEDS_CLICKER);
     const c = db.clickers.find((x) => x.id === p.clickerId);
-    if (c?.activePhoneId !== p.id) return fail("needs_clicker", `The Clicker is on another phone. Tap Use it here on ${p.name} first.`);
+    if (c?.activePhoneId !== p.id) return fail("needs_clicker", `The Tappet Keyboard is on another phone. Tap Use it here on ${p.name} first.`);
     return { clickerId: p.clickerId };
   };
 
@@ -137,7 +156,118 @@ export function createMock(db: MockDb = createMockDb(), opts: HandlerOptions = {
     return runId;
   };
 
+  /** Whether the phone's screen reaches the hub: online, sharing, and (iPhone) not locked or dark (locking ends sharing). */
+  const showsScreen = (p: MockPhone) => p.online && p.sharing && !(p.platform === "ios" && (p.power ?? "on") !== "on");
+  /** The phone's Clicker, when it serves this phone and is online; else the refusal. */
+  const drivable = (p: MockPhone): Response | null => {
+    const s = served(p);
+    if (s instanceof Response) return s;
+    if (!db.clickers.find((c) => c.id === s.clickerId)?.online) return fail("bridge_offline", CLICKER_OFFLINE);
+    return null;
+  };
+  const refusal = (r: { error: HubErrorCode; detail: string } | null, p: MockPhone) => (r ? fail(r.error, r.detail) : summary(p));
+
+  const unattended = [
+    // ── Remote control and phones left at home ("Unattended" route table) ──
+    http.post("/api/phones/:phoneId/live-frame", async ({ request, params }) => {
+      const p = phone(String(params.phoneId));
+      if (!p) return fail("not_found", "phone");
+      const b = await body(request, LiveFrameRequest);
+      if (b instanceof Response) return b;
+      if (!p.online) return fail("phone_offline", PHONE_OFFLINE);
+      if (!showsScreen(p)) return fail("phone_offline", p.platform === "ios" ? `Show screen to the AI on ${p.name}.` : `Let the AI see the screen on ${p.name}.`);
+      const power = p.power ?? "on";
+      const scene = power === "off" ? "off" : power === "locked" ? "lock" : p.scene;
+      const touch = p.touch && db.now() - p.touch.at < 1_500 ? p.touch : undefined;
+      const { w, h } = SCREEN[p.platform];
+      // The dev simulator draws SVG; the real route answers image/jpeg. The page doesn't mind which.
+      return new HttpResponse(liveSvg(scene, p.platform, { typed: p.typed, touch }), { headers: {
+        "content-type": "image/svg+xml", "cache-control": "no-store",
+        [LIVE_FRAME_HEADERS.w]: String(w), [LIVE_FRAME_HEADERS.h]: String(h), [LIVE_FRAME_HEADERS.ts]: String(db.now()),
+      } });
+    }),
+    http.post("/api/phones/:phoneId/command", async ({ request, params }) => {
+      const p = phone(String(params.phoneId));
+      if (!p) return fail("not_found", "phone");
+      const b = await body(request, CommandInput);
+      if (b instanceof Response) return b;
+      if (b.cmd.op === "set_secret" || b.cmd.op === "type_secret") return fail("bad_request", "The unlock code goes through Leave it at home only.");
+      const refused = drivable(p);
+      if (refused) return refused;
+      const now = db.now();
+      if (db.commandGapMs && now - db.lastCommandAt < db.commandGapMs) return fail("busy", "Too fast for the Tappet Keyboard. Wait a moment, then try again.");
+      db.lastCommandAt = now;
+      const connected = hubStatus(db, hubIdOf(p)).phones?.find((x) => x.id === p.id)?.clickerConnected ?? false;
+      const ack = DeviceAck.parse({ t: "ack", id: nextId(db, "ack"), ok: connected, ...(connected ? {} : { err: "ble_disconnected" }), durMs: 60 });
+      if (connected) sim.applyCommand(p, b.cmd);
+      // During a task the person's own input is recorded in it (and told to the AI).
+      const runId = p.clickerId ? busyRun(p.clickerId) : null;
+      if (runId) sim.emit(runId, { type: "user_action", cmd: b.cmd, ok: ack.ok });
+      return json(DeviceAck, ack);
+    }),
+    http.post("/api/phones/:phoneId/wake", async ({ request, params }) => {
+      const p = phone(String(params.phoneId));
+      if (!p) return fail("not_found", "phone");
+      const b = await body(request, WakePhoneRequest);
+      if (b instanceof Response) return b;
+      const refused = drivable(p);
+      if (refused) return refused;
+      return refusal(await sim.wake(p.id, b.unlock), p);
+    }),
+    http.post("/api/phones/:phoneId/unlock", async ({ params }) => {
+      const p = phone(String(params.phoneId));
+      if (!p) return fail("not_found", "phone");
+      const refused = drivable(p);
+      if (refused) return refused;
+      return refusal(await sim.unlock(p.id), p);
+    }),
+    http.post("/api/phones/:phoneId/lock", ({ params }) => {
+      const p = phone(String(params.phoneId));
+      if (!p) return fail("not_found", "phone");
+      const refused = drivable(p);
+      if (refused) return refused;
+      if (!sim.canKeepCode(p)) return fail("unsupported_on_platform", "Update the Tappet Keyboard to 0.3.5 to lock this phone from here.");
+      sim.setPower(p.id, "locked");
+      return summary(p);
+    }),
+    http.put("/api/phones/:phoneId/passcode", async ({ request, params }) => {
+      const p = phone(String(params.phoneId));
+      if (!p) return fail("not_found", "phone");
+      const b = await body(request, SetPasscodeRequest);
+      if (b instanceof Response) return b;
+      if (!p.clickerId) return fail("needs_clicker", NEEDS_CLICKER);
+      const c = db.clickers.find((x) => x.id === p.clickerId);
+      if (!sim.canKeepCode(p)) return fail("unsupported_on_platform", "Update the Tappet Keyboard to 0.3.5 to unlock this phone by itself.");
+      if (!c?.online) return fail("bridge_offline", CLICKER_OFFLINE);
+      // Kept by the simulated Clicker only; the code is never in a status, a summary or an event.
+      p.passcode = b.passcode || undefined;
+      p.unlockTries = 0;
+      hubs.pushStatus(hubIdOf(p));
+      sim.changed();
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.post("/api/phones/:phoneId/learn-share", async ({ request, params }) => {
+      const p = phone(String(params.phoneId));
+      if (!p) return fail("not_found", "phone");
+      const b = await body(request, LearnShareRequest);
+      if (b instanceof Response) return b;
+      if (p.platform !== "ios") return fail("unsupported_on_platform", "Only an iPhone needs this.");
+      const refused = drivable(p);
+      if (refused) return refused;
+      if (!showsScreen(p)) return fail("phone_offline", `Start sharing on ${p.name} first: open Tappet and tap Show screen to the AI.`);
+      if (b.x === undefined || b.y === undefined) {
+        await new Promise((r) => setTimeout(r, db.bringUpStepMs));
+        if (p.teachFails) return fail("not_found", "Couldn't find Start Sharing on the screen. If you can see it, show where it is instead.");
+      }
+      p.shareLearned = true;
+      hubs.pushStatus(hubIdOf(p));
+      sim.changed();
+      return summary(p);
+    }),
+  ];
+
   const handlers = [
+    ...unattended,
     phoneSocket.addEventListener("connection", ({ client }) => {
       const p = phone(socketPhone(client.url));
       if (!p) return client.close(HUB_CLOSE.removed, "removed");
@@ -196,7 +326,7 @@ export function createMock(db: MockDb = createMockDb(), opts: HandlerOptions = {
       const b = await body(request, AttachClickerRequest);
       if (b instanceof Response) return b;
       const c = db.clickers.find((x) => x.id === b.clickerId);
-      if (!c) return fail("not_found", "Clicker");
+      if (!c) return fail("not_found", "Tappet Keyboard");
       if (busyRun(c.id)) return refuse("busy", BUSY);
       const from = hubIdOf(p);
       const again = p.clickerId === c.id && p.attachState === "attached";
@@ -216,7 +346,7 @@ export function createMock(db: MockDb = createMockDb(), opts: HandlerOptions = {
       const servedNow = db.phones.find((x) => x.id === c.activePhoneId);
       if (servedNow && servedNow.id !== p.id && servedNow.platform === p.platform && !clickerFeatures(c.fw).selectPhone) {
         const kind = p.platform === "ios" ? "iPhones" : "Android phones";
-        return refuse("conflict", `Update the Clicker to 0.3.0 to switch between two ${kind}.`);
+        return refuse("conflict", `Update the Tappet Keyboard to 0.3.0 to switch between two ${kind}.`);
       }
       c.activePhoneId = p.id;
       hubs.pushStatus(c.id);
@@ -236,10 +366,46 @@ export function createMock(db: MockDb = createMockDb(), opts: HandlerOptions = {
       moved(p, from);
       return summary(p);
     }),
+    // ── Setup over USB (WEB_SETUP_ROUTES, cloud/src/phones/service.ts newClicker / bridgeToken / setupProgress) ──
+    http.post("/api/phones/:phoneId/clickers", ({ params }) => {
+      const p = phone(String(params.phoneId));
+      if (!p) return fail("not_found", "phone");
+      const from = hubIdOf(p);
+      // The phone's own Clicker made for setup that never came online, with no other phone on it, is reused.
+      const mine = db.clickers.find((c) => c.id === p.clickerId);
+      const reuse = mine && mine.lastSeen === null && !db.phones.some((x) => x.id !== p.id && x.clickerId === mine.id) ? mine : null;
+      if (!reuse && p.clickerId && busyRun(p.clickerId)) return refuse("busy", BUSY);
+      const c = reuse ?? { id: nextId(db, "clk"), name: "Tappet Keyboard", fw: "0.3.4", online: false, activePhoneId: null, lastSeen: null };
+      if (!reuse) db.clickers.push(c);
+      c.bridgeToken = `bt${crypto.randomUUID().replaceAll("-", "")}`;
+      p.clickerId = c.id;
+      p.attachState = "pending";
+      c.activePhoneId = p.id;
+      moved(p, from);
+      return json(AppNewClickerResponse, { clickerId: c.id, bridgeToken: c.bridgeToken, origin: location.origin }, 201);
+    }),
+    http.post("/api/phones/:phoneId/bridge-token", ({ params }) => {
+      const p = phone(String(params.phoneId));
+      if (!p) return fail("not_found", "phone");
+      const c = db.clickers.find((x) => x.id === p.clickerId);
+      if (!c) return fail("needs_clicker", NEEDS_CLICKER);
+      c.bridgeToken = `bt${crypto.randomUUID().replaceAll("-", "")}`;
+      return json(AppBridgeTokenResponse, { bridgeToken: c.bridgeToken });
+    }),
+    http.post("/api/phones/:phoneId/setup-progress", async ({ request, params }) => {
+      const p = phone(String(params.phoneId));
+      if (!p) return fail("not_found", "phone");
+      const b = await body(request, WebSetupProgressRequest);
+      if (b instanceof Response) return b;
+      p.setup = { ...p.setup, [b.step]: { state: b.state, at: db.now(), ...(b.detail ? { detail: b.detail } : {}) } };
+      hubs.pushStatus(hubIdOf(p));
+      sim.changed();
+      return new HttpResponse(null, { status: 204 });
+    }),
     http.post("/api/phones/:phoneId/snapshot", ({ params }) => {
       const p = phone(String(params.phoneId));
       if (!p) return fail("not_found", "phone");
-      if (!p.online || !p.sharing) return fail("phone_offline", "no phone socket");
+      if (!showsScreen(p)) return fail("phone_offline", "no phone socket");
       return json(SnapshotResponse, { frame: { ts: db.now(), ocr: [], pointer: null, ...frameOf(db, p) } });
     }),
     http.post("/api/phones/:phoneId/stop", ({ params }) => {
@@ -297,9 +463,9 @@ export function createMock(db: MockDb = createMockDb(), opts: HandlerOptions = {
       if (!db.runner.online) return fail("runner_offline", "no local agent runner is connected");
       const h = hub(db, s.clickerId);
       if (h.paused) return fail("paused", "rig is paused; resume it first");
-      if (h.activeRunId) return fail("busy", `run ${h.activeRunId} is active`);
+      if (h.activeRunId) return refuse("conflict", CLAIMED);
       const runId = startRun(p, s.clickerId, { kind: "agent", prompt: b.prompt, recipeId: null, recipeVersion: null });
-      return json(StartRunResponse, { runId });
+      return json(StartRunResponse, { runId }, 201);
     }),
 
     // ── Frames ──
@@ -319,7 +485,7 @@ export function createMock(db: MockDb = createMockDb(), opts: HandlerOptions = {
         recipe: RecipeSummary.parse({ id, name: b.name, platform: b.platform, activeVersion: null, latestVersion: 1, schedule: null }),
         versions: [RecipeVersion.parse({ recipeId: id, version: 1, status: "draft", createdBy: "user", createdAt: db.now(), recipe: { ...b, id, version: 1 } })],
       });
-      return json(SaveRecipeResponse, { recipeId: id, version: 1 });
+      return json(SaveRecipeResponse, { recipeId: id, version: 1 }, 201);
     }),
     http.get("/api/recipes/:id", ({ params }) => {
       const d = recipe(String(params.id));
@@ -348,7 +514,7 @@ export function createMock(db: MockDb = createMockDb(), opts: HandlerOptions = {
     http.post("/api/recipes/:id/run", async ({ request, params }) => {
       const d = recipe(String(params.id));
       if (!d) return fail("not_found", "recipe");
-      if (d.recipe.activeVersion === null) return fail("bad_request", "recipe has no active version");
+      if (d.recipe.activeVersion === null) return refuse("conflict", NO_VERSION);
       const b = await body(request, RunRecipeRequest);
       if (b instanceof Response) return b;
       const p = b.phoneId ? phone(b.phoneId) : undefined;
@@ -357,9 +523,9 @@ export function createMock(db: MockDb = createMockDb(), opts: HandlerOptions = {
       if (s instanceof Response) return s;
       const h = hub(db, s.clickerId);
       if (h.paused) return fail("paused", "rig is paused; resume it first");
-      if (h.activeRunId) return fail("busy", `run ${h.activeRunId} is active`);
+      if (h.activeRunId) return refuse("conflict", CLAIMED);
       const runId = startRun(p, s.clickerId, { kind: "recipe", prompt: null, recipeId: d.recipe.id, recipeVersion: d.recipe.activeVersion });
-      return json(StartRunResponse, { runId });
+      return json(StartRunResponse, { runId }, 202);
     }),
     http.put("/api/recipes/:id/schedule", async ({ request, params }) => {
       const d = recipe(String(params.id));
@@ -373,7 +539,7 @@ export function createMock(db: MockDb = createMockDb(), opts: HandlerOptions = {
       return json(RecipeSummary, d.recipe);
     }),
     http.post("/api/recipes/:id/webhook-token", ({ params }) =>
-      recipe(String(params.id)) ? json(WebhookTokenResponse, { token: `wh${crypto.randomUUID().replaceAll("-", "")}` }) : fail("not_found", "recipe")),
+      recipe(String(params.id)) ? json(WebhookTokenResponse, { token: `wh${crypto.randomUUID().replaceAll("-", "")}` }, 201) : fail("not_found", "recipe")),
   ];
-  return { db, sim, hubs, handlers };
+  return { db, sim, hubs, usb, handlers };
 }

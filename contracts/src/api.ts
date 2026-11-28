@@ -16,10 +16,25 @@ export const RunEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("approval"), approvalId: z.string(), status: z.enum(["pending", "approved", "denied", "expired"]), summary: z.string() }),
   z.object({ type: z.literal("recipe_step"), index: z.number().int(), ok: z.boolean(), error: ActionError.optional() }),
   z.object({ type: z.literal("done"), outcome: z.enum(["succeeded", "failed", "cancelled"]), summary: z.string() }),
+  /**
+   * The person used the phone themselves from the website (remote control) while this task was running: the command
+   * they sent and whether the Clicker did it. The AI is told on its next request (USER_ACTIONS_HEADER).
+   */
+  z.object({ type: z.literal("user_action"), cmd: DeviceCommand, ok: z.boolean() }),
 ]);
 export const StoredRunEvent = z.object({ runId: z.string(), seq: z.number().int(), ts: z.number().int(), event: RunEvent });
 /** The Clicker's pointer mode for each phone kind: each mode is its own Bluetooth identity with its own bond. */
 export const MODE_FOR_PLATFORM: Record<z.infer<typeof Platform>, z.infer<typeof PointerMode>> = { android: "touch", ios: "abs_mouse" };
+
+/** A phone's screen as its app reports it (PhoneState). Absent / "unknown" = the app doesn't say (iPhone). */
+export const ScreenState = z.enum(["on", "off", "locked"]);
+/**
+ * A bring-up under way on a hub: making a phone usable with nobody there. waking = turning the screen on · unlocking =
+ * typing the unlock code · opening_app = bringing PhoneBridge to the front (iPhone) · starting_share = starting screen
+ * sharing (iPhone) · checking = waiting for a good frame.
+ */
+export const BringUpStep = z.enum(["waking", "unlocking", "opening_app", "starting_share", "checking"]);
+export const BringUp = z.object({ phoneId: z.string(), step: BringUpStep, startedAt: z.number().int() });
 
 /**
  * Status of one hub: a Clicker with the phones attached to it, or (rigId "phone:<phoneId>", clicker null) one phone
@@ -37,12 +52,17 @@ export const RigStatus = z.object({ rigId: z.string(), paused: z.boolean(), acti
   phones: z.array(z.object({ id: z.string(), name: z.string(), platform: Platform, online: z.boolean(), active: z.boolean(),
     lastSeen: z.number().int().nullable(),
     setup: SetupProgress.optional(), attach: z.enum(["pending", "attached"]).nullable().optional(),
-    clickerConnected: z.boolean().optional() })).optional(),
+    clickerConnected: z.boolean().optional(),
+    /** unattended: the screen state from the phone's PhoneState (absent = unknown); passcode = the Clicker holds this
+     *  phone's unlock code; shareLearned = the hub knows where this iPhone's Start Broadcast button is. */
+    screen: ScreenState.optional(), passcode: z.boolean().optional(), shareLearned: z.boolean().optional() })).optional(),
   /** phones-first: the hub's Clicker; null on a phone-only hub. Optional: older hubs omit it. */
   clicker: z.object({ id: z.string(), name: z.string(), fw: z.string().optional(), features: ClickerFeatures,
     hw: ClickerHw.optional() }).nullable().optional(),
   /** Only on /app/* responses: the calling phone's id, so a phone app can tell whether it holds the Clicker. */
-  you: z.string().optional() });
+  you: z.string().optional(),
+  /** unattended: the bring-up running on this hub now, if any. */
+  bringUp: BringUp.nullable().optional() });
 export const CommandInput = z.object({ cmd: DeviceCommand, runId: z.string().optional() });
 /**
  * Runs start BY PHONE: phoneId is the phone the task is for; rigId is the hub (its Clicker) the server resolved when the
@@ -58,6 +78,9 @@ export type RunStatus = z.infer<typeof RunStatus>;
 export type RunEvent = z.infer<typeof RunEvent>;
 export type StoredRunEvent = z.infer<typeof StoredRunEvent>;
 export type RigStatus = z.infer<typeof RigStatus>;
+export type ScreenState = z.infer<typeof ScreenState>;
+export type BringUpStep = z.infer<typeof BringUpStep>;
+export type BringUp = z.infer<typeof BringUp>;
 export type CommandInput = z.infer<typeof CommandInput>;
 export type StartAgentRun = z.infer<typeof StartAgentRun>;
 
@@ -98,6 +121,22 @@ export interface WaitTextResult { hit: boolean; tree: TreeSnapshot }
 //  POST /api/phones/:phoneId/use-clicker → PhoneSummary ("Use it here") · POST /api/phones/:phoneId/detach → PhoneSummary
 //  POST /api/phones/:phoneId/{snapshot|stop|resume|command} → as the /api/rigs/:rigId/* routes, on the phone's hub
 //  GET  /api/clickers → ClickerListResponse
+//  "Unattended" (2026-11-25, contracts/src/http.ts): remote control and phones nobody is holding
+//  POST /api/phones/:phoneId/live-frame LiveFrameRequest → image/jpeg (LIVE_FRAME_HEADERS; nothing stored, nothing recorded)
+//  POST /api/phones/:phoneId/command CommandInput → DeviceAck — the person's own tap/swipe/key. Allowed while a task runs
+//       (recorded in it as RunEvent user_action and told to the AI) and while the AI is stopped ("paused" stops the AI only).
+//  POST /api/phones/:phoneId/wake WakePhoneRequest → PhoneSummary — make the phone usable: screen on, unlocked, sharing
+//  POST /api/phones/:phoneId/unlock → PhoneSummary — type the unlock code now (the person or the AI sees a lock screen)
+//  POST /api/phones/:phoneId/lock → PhoneSummary · PUT /api/phones/:phoneId/passcode SetPasscodeRequest → 204
+//  POST /api/phones/:phoneId/learn-share LearnShareRequest → PhoneSummary (iPhone: find the Start Broadcast button while sharing)
+//  POST /internal/rigs/:rigId/wake {runId?} → RigStatus (the AI's wake_phone tool; also runs by itself, see http.ts)
+//  POST /internal/rigs/:rigId/unlock {runId?} → RigStatus (the AI's unlock_phone tool)
+//  set_secret and type_secret are refused (bad_request) on every generic command route: the unlock code moves only
+//  through …/passcode, …/wake and …/unlock, which never record it and count unlock attempts (UNLOCK_MAX_ATTEMPTS).
+//  Every /internal/rigs/:rigId/* answer to a request that carried runId may carry USER_ACTIONS_HEADER.
+//  "Either side" (2026-11-25, contracts/src/setup.ts WEB_SETUP_ROUTES): set a Clicker up from the computer over USB
+//  POST /api/phones/:phoneId/clickers → AppNewClickerResponse (201) · POST /api/phones/:phoneId/bridge-token → AppBridgeTokenResponse
+//  POST /api/phones/:phoneId/setup-progress WebSetupProgressRequest → 204
 //  POST /api/runs StartRunRequest {phoneId,prompt} → {runId} (409 needs_clicker) · GET /api/runs?phoneId=
 // Legacy table:
 //  WS   /ws/bridge?rig=ID   (Bearer bridgeToken)          → DeviceHub tag "bridge"
@@ -129,6 +168,10 @@ export interface WaitTextResult { hit: boolean; tree: TreeSnapshot }
 //  GET  /internal/approvals/:id?waitMs=25000 → {status}
 //  POST /internal/runs/:runId/events RunEvent → 204
 //  POST /internal/recipes {runId, draft: RecipeDraft, recipeId?} → {recipeId, version}
+//  POST /internal/rigs/:rigId/active-phone SetActivePhoneRequest → RigStatus (as /api/rigs/:rigId/active-phone)
+//  Phones-first mirrors of the /api/* routes, same bodies, INTERNAL_TOKEN instead of Access (automation, cloud/scripts/smoke-live.mjs):
+//  POST /internal/phones · GET/DELETE /internal/phones/:phoneId · POST /internal/phones/:phoneId/{attach|use-clicker|detach}
+//  POST /internal/runs StartRunRequest · GET /internal/clickers
 // Phone pairing URI: phonebridge://pair?u=<urlencoded worker origin>&p=<phoneId>&t=<phoneToken>
 // Pairing link (preferred, one scan with the phone's camera): https://<worker origin>/pair#p=<phoneId>&t=<phoneToken>
 //   The older r=<rigId> form is still accepted everywhere (the server resolves by token; r and p are informational).

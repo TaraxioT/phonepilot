@@ -1,12 +1,13 @@
 // Chat messages (system.md § Messages): your task, the AI's working bubble with live steps and screenshots, the
 // answer, system messages and the typing indicator.
 import type { Run } from "@esp-auto/contracts";
+import { Hand } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useRun } from "../api";
 import { formatWhen } from "../format";
 import { ACTIVE_STATUSES, mergeRunEvents, useLiveEvents } from "../live";
 import type { SystemNote } from "../prefs";
-import { elapsed, type Shot, stepNumber, taskView } from "../timeline";
+import { aiSteps, elapsed, type Shot, stepNumber, taskView } from "../timeline";
 import { ImageBubble, ScreenFrame, ShotViewer } from "./Screen";
 import { Button, ClickerGlyph, Stamp, StatusDot, TypingSquares } from "./ui";
 
@@ -81,7 +82,8 @@ export function TaskReply({ run, onTryAgain, live }: { run: Run; onTryAgain?: (p
   const [showAll, setShowAll] = useState(false);
   const [viewer, setViewer] = useState<number | null>(null);
   const rowActive = ACTIVE_STATUSES.has(run.status);
-  const detail = useRun(rowActive || expanded ? run.id : null);
+  // Kept on once events have streamed: when the task ends, the stored events from before this page opened still count.
+  const detail = useRun(rowActive || expanded || liveEvents.length > 0 ? run.id : null);
   const events = mergeRunEvents(detail.data?.events ?? [], liveEvents);
   const view = taskView(events);
   // The socket can deliver "done" before the run row is refetched: trust the event.
@@ -98,14 +100,15 @@ export function TaskReply({ run, onTryAgain, live }: { run: Run; onTryAgain?: (p
   if (working && view.steps.length === 0 && !view.words && shots.length === 0) return <TypingBubble />;
 
   const steps = view.steps;
+  const count = aiSteps(steps);
   const folded = !working && !expanded;
   const hidden = working && !showAll && steps.length > FOLD_OVER ? steps.length - SHOW_LAST : 0;
   const visible = folded ? [] : steps.slice(hidden);
   const stopped = outcome === "cancelled";
   const header = working
-    ? { stamp: null, text: `Working · ${stepNumber(steps.length + 1)}` }
+    ? { stamp: null, text: `Working · ${stepNumber(count + 1)}` }
     : outcome === "succeeded"
-      ? { stamp: "done" as const, text: `Done${events.length ? ` · ${steps.length} ${steps.length === 1 ? "step" : "steps"}` : ""} · ${took}` }
+      ? { stamp: "done" as const, text: `Done${events.length ? ` · ${count} ${count === 1 ? "step" : "steps"}` : ""} · ${took}` }
       : stopped
         ? { stamp: "skipped" as const, text: "Stopped by you" }
         : { stamp: "failed" as const, text: "Stopped" };
@@ -130,8 +133,8 @@ export function TaskReply({ run, onTryAgain, live }: { run: Run; onTryAgain?: (p
           {visible.length || working ? (
             <ol className="work-steps" aria-label="Steps">
               {visible.map((s) => (
-                <li key={s.seq} className="work-step" data-state={s.state} data-live={seenSteps(String(s.seq)) ? "true" : undefined}>
-                  <Stamp state={s.state} animate={seenSteps(String(s.seq))} />
+                <li key={s.seq} className="work-step" data-state={s.state} data-by={s.by} data-live={seenSteps(String(s.seq)) ? "true" : undefined}>
+                  {s.by ? <span className="you-glyph" aria-hidden><Hand size={14} /></span> : <Stamp state={s.state} animate={seenSteps(String(s.seq))} />}
                   <span className="work-step-text">
                     {s.text}
                     {s.error ? <span className="work-step-error">{s.error}</span> : null}
@@ -146,7 +149,7 @@ export function TaskReply({ run, onTryAgain, live }: { run: Run; onTryAgain?: (p
               {working ? (
                 <li className="work-step current" data-state="current">
                   {/* Re-keyed on every step, so the working stamp flashes once per tap or keystroke (stepCurrent). */}
-                  <Stamp key={steps.length} state="current" flash={steps.length > 0} />
+                  <Stamp key={count} state="current" flash={count > 0} />
                   <span className="work-step-text">{view.words ?? "Looking at the screen"}…</span>
                 </li>
               ) : null}

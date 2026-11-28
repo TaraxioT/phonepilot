@@ -1,7 +1,7 @@
 // The phone model the computer shows: PhoneSummary from GET /api/phones, kept live by the hub status (RigStatus) each
 // phone's UI socket pushes. `summarize` is the cloud's own mapping (cloud/src/phones/service.ts summarize), so a pushed
 // status and a fresh GET agree field for field.
-import { clickerFeatures, type PhoneSummary, type RigStatus, type SetupProgress, type SetupStep } from "@esp-auto/contracts";
+import { type BringUpStep, clickerFeatures, type PhoneSummary, type RigStatus, type SetupProgress, type SetupStep } from "@esp-auto/contracts";
 
 /** The firmware that adds same-kind switching and in-app iPhone attach (cloud UPDATE_TO). */
 export const UPDATE_TO = "0.3.0";
@@ -12,8 +12,8 @@ export type PhoneRow = {
   clickerId: string | null; attachState: "pending" | "attached" | null; setup: SetupProgress;
 };
 
-/** "Clicker" + the last 4 hex digits of the MAC, or just "Clicker" (cloud clickerDisplayName without a name). */
-const FALLBACK_CLICKER_NAME = "Clicker";
+/** "Tappet Keyboard" (cloud clickerDisplayName without a name or MAC). */
+const FALLBACK_CLICKER_NAME = "Tappet Keyboard";
 
 const maxOf = (a: number | null | undefined, b: number | null | undefined): number | null =>
   a == null ? (b ?? null) : b == null ? a : Math.max(a, b);
@@ -42,6 +42,11 @@ export function summarize(p: PhoneRow, st: RigStatus | null, lastActivity: Phone
     onboarding: p.setup.ready?.state !== "done" && !p.clickerId, clicker,
     activeRunId: st && p.clickerId && served?.id === p.id ? st.activeRunId : null, paused: st?.paused ?? false,
     lastActivity,
+    // unattended: the phone's own screen report, what its Clicker can do for it, and a bring-up under way for it.
+    screen: entry?.screen ?? "unknown",
+    unlock: { supported: !!p.clickerId && clicker.features?.unlock === true, saved: entry?.passcode ?? false },
+    autoShare: p.platform === "android" ? "not_needed" : entry?.shareLearned ? "ready" : "needs_learning",
+    bringUp: st?.bringUp && st.bringUp.phoneId === p.id ? st.bringUp : null,
   };
 }
 
@@ -64,7 +69,7 @@ export function applyStatus(phone: PhoneSummary, st: RigStatus): PhoneSummary {
 export type DotState = "offline" | "ready" | "working" | "attaching" | "connecting" | "switching" | "needsYou" | "error";
 
 export const DOT_LABEL: Record<DotState, string> = {
-  offline: "Offline", ready: "Ready", working: "AI is working…", attaching: "Attaching the Clicker", connecting: "Connecting",
+  offline: "Offline", ready: "Ready", working: "AI is working…", attaching: "Attaching the Tappet Keyboard", connecting: "Connecting",
   switching: "Switching phone", needsYou: "Needs you", error: "Something went wrong",
 };
 
@@ -77,8 +82,6 @@ export function dotState(p: PhoneSummary): DotState {
   return "ready";
 }
 
-export const isWorking = (p: PhoneSummary) => !!p.activeRunId;
-
 export function clockTime(ts: number): string {
   return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
@@ -86,18 +89,41 @@ export function clockTime(ts: number): string {
 /** "Clicker on iQOO", "No Clicker", "Clicker F429" … */
 export function clickerLine(p: PhoneSummary): string {
   switch (p.clicker.state) {
-    case "none": return "No Clicker";
+    case "none": return "No Tappet Keyboard";
     case "pending": return "Finish attaching on the phone";
-    case "elsewhere": return `Clicker on ${p.clicker.onPhone?.name ?? "another phone"}`;
-    case "here": return p.clicker.online ? (p.clicker.name ?? "Clicker") : "Clicker offline";
+    case "elsewhere": return `Tappet Keyboard on ${p.clicker.onPhone?.name ?? "another phone"}`;
+    case "here": return p.clicker.online ? (p.clicker.name ?? "Tappet Keyboard") : "Tappet Keyboard offline";
   }
 }
 
-/** The sidebar row's line: working → error → the last task → the Clicker line (system.md § Phone row). */
+/** A bring-up step in plain words: "Waking iQOO…", "Unlocking…" (the live screen's overlay, the header). */
+export function bringUpWords(step: BringUpStep, name: string): string {
+  switch (step) {
+    case "waking": return `Waking ${name}…`;
+    case "unlocking": return "Unlocking…";
+    case "opening_app": return "Opening Tappet…";
+    case "starting_share": return "Starting screen sharing…";
+    case "checking": return "Checking the screen…";
+  }
+}
+
+/** "Asleep" / "Locked" when the phone says so; null when its screen is on or unknown. */
+export function screenWord(p: PhoneSummary): string | null {
+  if (!p.online) return null;
+  return p.screen === "off" ? "Asleep" : p.screen === "locked" ? "Locked" : null;
+}
+
+/**
+ * The sidebar row's line: working → waking → offline → error → asleep / locked → the last task → the Clicker line
+ * (system.md § Phone row).
+ */
 export function rowLine(p: PhoneSummary): { text: string; tone: "working" | "danger" | "muted" } {
   if (p.activeRunId) return { text: "AI is working…", tone: "working" };
+  if (p.bringUp) return { text: "Waking…", tone: "working" };
   if (!p.online && p.lastSeen !== null && p.clicker.state !== "none") return { text: `Offline · seen ${clockTime(p.lastSeen)}`, tone: "muted" };
-  if (p.clicker.state === "here" && !p.clicker.online) return { text: "Clicker offline", tone: "danger" };
+  if (p.clicker.state === "here" && !p.clicker.online) return { text: "Tappet Keyboard offline", tone: "danger" };
+  const asleep = screenWord(p);
+  if (asleep && p.clicker.state === "here") return { text: asleep, tone: "muted" };
   if (p.lastActivity && p.clicker.state === "here") return { text: p.lastActivity.text, tone: "muted" };
   if (p.clicker.state === "none" && !p.setup.linked) return { text: "Waiting for the phone to scan the code", tone: "muted" };
   return { text: clickerLine(p), tone: "muted" };
@@ -106,9 +132,16 @@ export function rowLine(p: PhoneSummary): { text: string; tone: "working" | "dan
 /** The header's status line: "Ready · Clicker F429". */
 export function headerLine(p: PhoneSummary): string {
   const dot = dotState(p);
+  if (p.bringUp && dot !== "working") return `${bringUpWords(p.bringUp.step, p.name)} · ${clickerLine(p)}`;
   if (dot === "offline") return p.lastSeen ? `Offline · seen ${clockTime(p.lastSeen)}` : "Offline";
-  return `${DOT_LABEL[dot]} · ${clickerLine(p)}`;
+  const asleep = dot === "ready" ? screenWord(p) : null;
+  return `${asleep ?? DOT_LABEL[dot]} · ${clickerLine(p)}`;
 }
+
+/** What to do on the phone to finish attaching (the one Bluetooth step only the phone can do). */
+export const finishOnPhone = (platform: PhoneSummary["platform"]): string => platform === "ios"
+  ? "Finish on the iPhone: Settings → Bluetooth, then tap the Tappet Keyboard (listed as Tappet Keyboard…, or Clicker-… if it isn't updated yet)."
+  : "Finish on the phone: tap Pair.";
 
 export const platformName = (p: Pick<PhoneSummary, "platform">) => (p.platform === "ios" ? "iPhone" : "Android");
 
@@ -118,13 +151,13 @@ export const SETUP_STEPS: SetupStep[] = ["linked", "screen", "permissions", "cli
 
 export function stepTitle(step: SetupStep, platform: PhoneSummary["platform"]): string {
   switch (step) {
-    case "linked": return "Linked to esp-auto";
+    case "linked": return "Linked to Tappet";
     case "screen": return "AI can see the screen";
     case "permissions": return platform === "ios" ? "AssistiveTouch on" : "Notifications on";
-    case "clicker_found": return "Clicker found";
-    case "clicker_connected": return "Clicker connected";
-    case "clicker_wifi": return "Clicker on Wi-Fi";
-    case "clicker_online": return "Clicker online";
+    case "clicker_found": return "Tappet Keyboard found";
+    case "clicker_connected": return "Tappet Keyboard connected";
+    case "clicker_wifi": return "Tappet Keyboard on Wi-Fi";
+    case "clicker_online": return "Tappet Keyboard online";
     case "test_tap": return "Test tap";
     case "ready": return "Ready";
   }
@@ -135,7 +168,7 @@ export function stepHint(step: SetupStep, platform: PhoneSummary["platform"]): s
   switch (step) {
     case "linked": return "Scan the code with the phone's camera.";
     case "screen": return platform === "ios" ? "On the iPhone, tap Show screen to the AI." : "On the phone, tap Let the AI see the screen.";
-    case "permissions": return platform === "ios" ? "Turn on AssistiveTouch when PhoneBridge asks." : "Allow notifications when PhoneBridge asks.";
+    case "permissions": return platform === "ios" ? "Turn on AssistiveTouch when Tappet asks." : "Allow notifications when Tappet asks.";
     default: return "";
   }
 }

@@ -142,6 +142,31 @@ static void test_led_base_patterns() {
   TEST_ASSERT_TRUE(l.at(300).b > l.at(50).b);
   TEST_ASSERT_TRUE(l.at(300).r > 0 && l.at(300).b > l.at(300).g);
 }
+// Without a screen the LED is the only indicator: pairing mode and a running task each look different from waiting
+// and ready.
+static void test_led_pairing_and_working_are_distinct() {
+  LedLogic l;
+  // Pairing: blue breathing three times as fast as waiting (1 s period).
+  l.setBase(LedBase::Pairing, 0, 0);
+  const Rgb lo = l.at(0), hi = l.at(LedLogic::kPairBreathMs / 2);
+  TEST_ASSERT_TRUE(hi.b > lo.b && hi.b > hi.r && hi.b > hi.g);
+  TEST_ASSERT_TRUE(l.at(LedLogic::kPairBreathMs) == lo);
+  LedLogic w;
+  w.setBase(LedBase::Waiting, 0, 0);
+  TEST_ASSERT_TRUE(w.at(LedLogic::kPairBreathMs / 2).b < hi.b);  // waiting is still dim at 500 ms
+  // Working: green that breathes (2 s), unlike ready's steady green, and peaks brighter than ready.
+  LedLogic r;
+  r.setBase(LedBase::Ready, 0, 0);
+  l.setBase(LedBase::Working, 0, 0);
+  const Rgb wlo = l.at(0), whi = l.at(LedLogic::kWorkBreathMs / 2);
+  TEST_ASSERT_TRUE(whi.g > wlo.g && whi.g > whi.r && whi.g > whi.b);
+  TEST_ASSERT_TRUE(whi.g > r.at(0).g && wlo.g < r.at(0).g);
+  TEST_ASSERT_TRUE(whi.g <= LedLogic::kCap);
+  // A tap still flashes cyan over it.
+  l.tap(5000);
+  const Rgb c = l.at(5010);
+  TEST_ASSERT_TRUE(c.b > c.r && c.g > c.r && c.b > 0);
+}
 static void test_led_error_blink_codes() {
   LedLogic l;
   for (uint8_t n = 1; n <= 3; n++) {
@@ -195,14 +220,36 @@ static void test_led_overlays() {
     TEST_ASSERT_TRUE(s.r <= LedLogic::kCap && s.g <= LedLogic::kCap && s.b <= LedLogic::kCap);
   }
 }
+/** `t` one millis() wrap (2^32 ms, ~49.7 days) later: the same uint32_t. */
+static uint32_t wrapped(uint32_t t) { return (uint32_t)(t + 0x100000000ull); }
+// A tap / done / typing stamp is cleared once it has run out, so it never flashes again when millis() wraps.
+static void test_led_overlays_never_replay_after_millis_wrap() {
+  LedLogic l;
+  l.setBase(LedBase::Ready, 0, 0);
+  const Rgb ready = l.at(0);
+  l.tap(1000);
+  TEST_ASSERT_TRUE(l.at(1010) != ready);
+  TEST_ASSERT_TRUE(l.at(1000 + LedLogic::kFlashMs) == ready);
+  TEST_ASSERT_TRUE(l.at(wrapped(1010)) == ready);
+  l.done(true, 5000);
+  TEST_ASSERT_TRUE(l.at(5010) != ready);
+  TEST_ASSERT_TRUE(l.at(5000 + 4 * LedLogic::kBlinkMs) == ready);
+  TEST_ASSERT_TRUE(l.at(wrapped(5010)) == ready);
+  l.typing(8000, 300, 30);
+  TEST_ASSERT_TRUE(l.at(8005) != ready);
+  TEST_ASSERT_TRUE(l.at(8300) == ready);
+  TEST_ASSERT_TRUE(l.at(wrapped(8005)) == ready);
+}
 static void test_led_base_for_scenes() {
   TEST_ASSERT_EQUAL((int)LedBase::Waiting, (int)ledBaseFor(Scene::Pair));
-  TEST_ASSERT_EQUAL((int)LedBase::Waiting, (int)ledBaseFor(Scene::Pairing));  // pairing mode: slow breathing blue
+  TEST_ASSERT_EQUAL((int)LedBase::Pairing, (int)ledBaseFor(Scene::Pairing));  // pairing mode: fast breathing blue
   TEST_ASSERT_EQUAL((int)LedBase::Waiting, (int)ledBaseFor(Scene::NotSetUp));
   TEST_ASSERT_EQUAL((int)LedBase::Waiting, (int)ledBaseFor(Scene::Attaching));
   TEST_ASSERT_EQUAL((int)LedBase::Connecting, (int)ledBaseFor(Scene::WifiConn));
   TEST_ASSERT_EQUAL((int)LedBase::Connecting, (int)ledBaseFor(Scene::Updating));
-  TEST_ASSERT_EQUAL((int)LedBase::Ready, (int)ledBaseFor(Scene::Working));
+  TEST_ASSERT_EQUAL((int)LedBase::Working, (int)ledBaseFor(Scene::Working));
+  TEST_ASSERT_EQUAL((int)LedBase::Ready, (int)ledBaseFor(Scene::Ready));
+  TEST_ASSERT_EQUAL((int)LedBase::Ready, (int)ledBaseFor(Scene::Done));
   TEST_ASSERT_EQUAL((int)LedBase::Switching, (int)ledBaseFor(Scene::Switching));
   TEST_ASSERT_EQUAL((int)LedBase::Error, (int)ledBaseFor(Scene::Error));
 }
@@ -213,7 +260,9 @@ void run_ui_tests() {
   RUN_TEST(test_button_hold_is_never_a_click);
   RUN_TEST(test_button_held_through_reset_is_ignored);
   RUN_TEST(test_led_base_patterns);
+  RUN_TEST(test_led_pairing_and_working_are_distinct);
   RUN_TEST(test_led_error_blink_codes);
   RUN_TEST(test_led_overlays);
+  RUN_TEST(test_led_overlays_never_replay_after_millis_wrap);
   RUN_TEST(test_led_base_for_scenes);
 }

@@ -264,6 +264,203 @@ static void test_setup_claim_and_status_phone() {
   TEST_ASSERT_TRUE(statusJson(s).find("phoneId") == std::string::npos);
 }
 
+
+// ── setup over USB serial (fw 0.3.4, F-55) ──────────────────────────────────────────────────────────────────────────
+static SerialLine line(const std::string& l, Command* out = nullptr, bool truncated = false) {
+  Command c;
+  const SerialLine p = parseSerialLine(l, truncated, c);
+  if (out) *out = c;
+  return p;
+}
+// The fixture's JSON re-serialised (ArduinoJson keeps key order), to compare our output byte for byte.
+static std::string compact(const std::string& json) {
+  JsonDocument d;
+  deserializeJson(d, json);
+  std::string out;
+  serializeJson(d, out);
+  return out;
+}
+
+static void test_serial_setup_fixtures_parse() {
+  const auto files = listFixtures("", "SerialSetupCommand.");
+  TEST_ASSERT_TRUE(files.size() >= 5);
+  for (const auto& f : files) {
+    const std::string j = readFixture(f);  // ends with a newline: trailing whitespace is fine
+    Command c;
+    TEST_ASSERT_EQUAL_MESSAGE((int)Parse::Ok, (int)parseSerialCommand(j.data(), j.size(), c), f.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE((int)SerialLine::Ok, (int)line("setup " + compact(j)), f.c_str());
+    // the file name is the op: SerialSetupCommand.<op>.json
+    const std::string op = f.substr(19, f.size() - 19 - 5);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(op.c_str(), opName(c.op), f.c_str());
+    TEST_ASSERT_EQUAL_STRING(("setup-ok " + op).c_str(), serialOkLine(c.op).c_str());
+  }
+  Command c;
+  TEST_ASSERT_EQUAL((int)SerialLine::Ok, (int)line("setup " + compact(readFixture("SerialSetupCommand.set_wifi.json")), &c));
+  TEST_ASSERT_EQUAL((int)Op::SetWifi, (int)c.op);
+  TEST_ASSERT_EQUAL_STRING("Home 2.4", c.ssid.c_str());
+  TEST_ASSERT_EQUAL_STRING("correct horse", c.password.c_str());
+  TEST_ASSERT_EQUAL((int)SerialLine::Ok, (int)line("setup " + compact(readFixture("SerialSetupCommand.set_server.json")), &c));
+  TEST_ASSERT_EQUAL((int)Op::SetServer, (int)c.op);
+  TEST_ASSERT_EQUAL_STRING("https://esp-auto.example.workers.dev", c.origin.c_str());
+  TEST_ASSERT_EQUAL_STRING("01JCLICKER0000000000000000", c.rigId.c_str());
+  TEST_ASSERT_EQUAL_STRING("b_3f9c1e5a7d2b4c6e8f0a1b2c3d4e5f60", c.bridgeToken.c_str());
+  TEST_ASSERT_EQUAL((int)SerialLine::Ok, (int)line("setup {\"op\":\"pair\"}", &c));
+  TEST_ASSERT_EQUAL((int)Op::Pair, (int)c.op);
+  TEST_ASSERT_EQUAL((int)SerialLine::Ok, (int)line("setup {\"op\":\"status\"}", &c));
+  TEST_ASSERT_EQUAL((int)Op::Status, (int)c.op);
+  TEST_ASSERT_EQUAL((int)SerialLine::Ok, (int)line("setup {\"op\":\"reboot\"}", &c));
+  TEST_ASSERT_EQUAL((int)Op::Reboot, (int)c.op);
+  TEST_ASSERT_EQUAL((int)SerialLine::Ok, (int)line("setup {\"op\":\"forget\"}", &c));
+  TEST_ASSERT_EQUAL((int)Op::Forget, (int)c.op);
+  // The Bluetooth SetupCommand fixtures are serial commands too, except claim.
+  for (const auto& f : listFixtures("", "SetupCommand.")) {
+    const SerialLine want = f.find(".claim.") != std::string::npos ? SerialLine::Invalid : SerialLine::Ok;
+    TEST_ASSERT_EQUAL_MESSAGE((int)want, (int)line("setup " + compact(readFixture(f))), f.c_str());
+  }
+  // and the serial-only ops are not Bluetooth commands
+  TEST_ASSERT_EQUAL((int)Parse::Invalid, (int)parse("{\"op\":\"status\"}"));
+  TEST_ASSERT_EQUAL((int)Parse::Invalid, (int)parse("{\"op\":\"pair\"}"));
+}
+
+static void test_serial_setup_rejects() {
+  const auto files = listFixtures("invalid", "SerialSetupCommand.");
+  TEST_ASSERT_TRUE(files.size() >= 1);
+  for (const auto& f : files) {
+    const std::string j = readFixture(f);
+    Command c;
+    TEST_ASSERT_EQUAL_MESSAGE((int)Parse::Invalid, (int)parseSerialCommand(j.data(), j.size(), c), f.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE((int)SerialLine::Invalid, (int)line("setup " + compact(j)), f.c_str());
+  }
+  TEST_ASSERT_EQUAL((int)SerialLine::Invalid, (int)line("setup " + compact(readFixture("invalid/SerialSetupCommand.claim.json"))));
+  // the Bluetooth invalid fixtures are invalid here too
+  for (const auto& f : listFixtures("invalid", "SetupCommand."))
+    TEST_ASSERT_EQUAL_MESSAGE((int)SerialLine::Invalid, (int)line("setup " + compact(readFixture(f))), f.c_str());
+  // not JSON → bad_json
+  TEST_ASSERT_EQUAL((int)SerialLine::BadJson, (int)line("setup"));
+  TEST_ASSERT_EQUAL((int)SerialLine::BadJson, (int)line("setup "));
+  TEST_ASSERT_EQUAL((int)SerialLine::BadJson, (int)line("setup {\"op\":"));
+  TEST_ASSERT_EQUAL((int)SerialLine::BadJson, (int)line("setup status"));
+  TEST_ASSERT_EQUAL((int)SerialLine::BadJson, (int)line("setup {\"op\":\"status\"}x"));
+  TEST_ASSERT_EQUAL((int)SerialLine::BadJson, (int)line("setup {\"op\":\"status\"}{\"op\":\"pair\"}"));
+  TEST_ASSERT_EQUAL((int)SerialLine::BadJson, (int)line("setup {\"op\":\"status\"}", nullptr, true));  // cut at 2048
+  // JSON that is not a SerialSetupCommand → invalid
+  TEST_ASSERT_EQUAL((int)SerialLine::Invalid, (int)line("setup []"));
+  TEST_ASSERT_EQUAL((int)SerialLine::Invalid, (int)line("setup 3"));
+  TEST_ASSERT_EQUAL((int)SerialLine::Invalid, (int)line("setup {}"));
+  TEST_ASSERT_EQUAL((int)SerialLine::Invalid, (int)line("setup {\"op\":\"format\"}"));
+  TEST_ASSERT_EQUAL((int)SerialLine::Invalid, (int)line("setup {\"op\":\"set_wifi\"}"));
+  TEST_ASSERT_EQUAL((int)SerialLine::Invalid,
+                    (int)line("setup {\"op\":\"set_server\",\"origin\":\"http://h.example\",\"rigId\":\"r\",\"bridgeToken\":\"t\"}"));
+  // whitespace around the line is fine (the "\r" of "\r\n" too)
+  TEST_ASSERT_EQUAL((int)SerialLine::Ok, (int)line("  setup   {\"op\":\"status\"}  \r"));
+  TEST_ASSERT_EQUAL((int)SerialLine::Ok, (int)line("setup\t{\"op\":\"status\"}"));
+  // other console lines are left to the other handlers
+  TEST_ASSERT_EQUAL((int)SerialLine::NotSetup, (int)line("info"));
+  TEST_ASSERT_EQUAL((int)SerialLine::NotSetup, (int)line("reboot"));
+  TEST_ASSERT_EQUAL((int)SerialLine::NotSetup, (int)line("srv https://h.example r t"));
+  TEST_ASSERT_EQUAL((int)SerialLine::NotSetup, (int)line("{\"t\":\"cmd\",\"id\":\"1\",\"cmd\":\"status\"}"));
+  TEST_ASSERT_EQUAL((int)SerialLine::NotSetup, (int)line("setupx {}"));
+  TEST_ASSERT_EQUAL((int)SerialLine::NotSetup, (int)line("setup-ok status"));
+  TEST_ASSERT_EQUAL((int)SerialLine::NotSetup, (int)line("", nullptr, true));
+  TEST_ASSERT_EQUAL((int)SerialLine::NotSetup, (int)line("x", nullptr, true));
+  // the error lines
+  TEST_ASSERT_EQUAL_STRING("setup-err bad_json", serialErrLine(SerialLine::BadJson).c_str());
+  TEST_ASSERT_EQUAL_STRING("setup-err invalid", serialErrLine(SerialLine::Invalid).c_str());
+  TEST_ASSERT_EQUAL_STRING("setup-err busy", serialBusyLine().c_str());
+}
+
+static void test_serial_setup_longest_set_server_fits() {
+  // Worst case within the limits: every rigId / token byte escapes to \u00XX, every origin host byte to \".
+  JsonDocument d;
+  d["op"] = "set_server";
+  d["origin"] = "https://" + std::string(112, '"');
+  d["rigId"] = std::string(64, '\x01');
+  d["bridgeToken"] = std::string(128, '\x1f');
+  std::string j;
+  serializeJson(d, j);
+  const std::string l = "setup " + j;
+  TEST_ASSERT_TRUE_MESSAGE(l.size() <= kSerialLineMax, std::to_string(l.size()).c_str());
+  Command c;
+  TEST_ASSERT_EQUAL((int)SerialLine::Ok, (int)line(l, &c));
+  TEST_ASSERT_EQUAL(120, c.origin.size());
+  TEST_ASSERT_EQUAL(64, c.rigId.size());
+  TEST_ASSERT_EQUAL(128, c.bridgeToken.size());
+  // the same line cut short by the console buffer is refused, never half-applied
+  TEST_ASSERT_EQUAL((int)SerialLine::BadJson, (int)line(l.substr(0, l.size() / 2), &c, true));
+}
+
+static Status serialOnline() {
+  Status s;
+  s.fw = "0.3.4"; s.mode = PointerMode::Touch; s.wifi = WifiState::Connected; s.ssid = "Home 2.4";
+  s.ip = "192.168.1.42"; s.hasRssi = true; s.rssi = -51; s.server = ServerState::Online;
+  s.rigId = "01JCLICKER0000000000000000"; s.bleConnected = false;
+  return s;
+}
+
+static void test_serial_setup_status_lines() {
+  Status n;
+  n.fw = "0.3.4"; n.mode = PointerMode::Touch;
+  const std::string newLine = serialStatusLine(n, "Clicker-F429", false);
+  TEST_ASSERT_EQUAL_STRING(("setup-status " + compact(readFixture("SerialSetupStatus.new.json"))).c_str(), newLine.c_str());
+  assertSameJson(readFixture("SerialSetupStatus.new.json"), newLine.substr(13));
+
+  const std::string onLine = serialStatusLine(serialOnline(), "Clicker-F429", true);
+  TEST_ASSERT_EQUAL_STRING(("setup-status " + compact(readFixture("SerialSetupStatus.online.json"))).c_str(), onLine.c_str());
+  assertSameJson(readFixture("SerialSetupStatus.online.json"), onLine.substr(13));
+
+  // change detection key: no rssi, but pairing and name count
+  const std::string k1 = serialStatusJson(serialOnline(), "Clicker-F429", false, false);
+  Status louder = serialOnline();
+  louder.rssi = -70;
+  TEST_ASSERT_EQUAL_STRING(k1.c_str(), serialStatusJson(louder, "Clicker-F429", false, false).c_str());
+  TEST_ASSERT_TRUE(k1 != serialStatusJson(serialOnline(), "Clicker-F429", true, false));
+  TEST_ASSERT_TRUE(k1.find("rssi") == std::string::npos);
+  // the Bluetooth value stays plain SetupStatus
+  TEST_ASSERT_TRUE(statusJson(serialOnline()).find("pairing") == std::string::npos);
+  TEST_ASSERT_TRUE(statusJson(serialOnline()).find("name") == std::string::npos);
+  // name left out when empty or too long; pairing always present
+  const std::string noName = serialStatusJson(n, "", false);
+  TEST_ASSERT_TRUE(noName.find("\"name\"") == std::string::npos);
+  TEST_ASSERT_TRUE(noName.find("\"pairing\":false") != std::string::npos);
+  TEST_ASSERT_TRUE(serialStatusJson(n, std::string(33, 'n'), false).find("\"name\"") == std::string::npos);
+  // one line: no newline inside, even with control characters in the values
+  Status odd = serialOnline();
+  odd.ssid = "a\nb";
+  odd.err = "x\ry";
+  odd.wifi = WifiState::Failed;
+  TEST_ASSERT_TRUE(serialStatusLine(odd, "Clicker-F429", false).find_first_of("\r\n") == std::string::npos);
+}
+
+static void test_serial_setup_never_prints_secrets() {
+  const std::string pw = "s3cret-pass-phrase", tok = "b_tok_0123456789abcdef";
+  Command c;
+  TEST_ASSERT_EQUAL((int)SerialLine::Ok,
+                    (int)line("setup {\"op\":\"set_wifi\",\"ssid\":\"Home 2.4\",\"password\":\"" + pw + "\"}", &c));
+  TEST_ASSERT_EQUAL_STRING("setup-ok set_wifi", serialOkLine(c.op).c_str());
+  TEST_ASSERT_EQUAL((int)SerialLine::Ok, (int)line("setup {\"op\":\"set_server\",\"origin\":\"https://h.example\","
+                                                    "\"rigId\":\"r1\",\"bridgeToken\":\"" + tok + "\"}", &c));
+  TEST_ASSERT_EQUAL_STRING("setup-ok set_server", serialOkLine(c.op).c_str());
+  // The status a computer sees after both: it carries the ssid and rigId only.
+  Status s = serialOnline();
+  s.ssid = "Home 2.4";
+  s.rigId = "r1";
+  for (const std::string& l : {serialStatusLine(s, "Clicker-F429", true), serialStatusJson(s, "Clicker-F429", true, false)}) {
+    TEST_ASSERT_TRUE(l.find(pw) == std::string::npos);
+    TEST_ASSERT_TRUE(l.find(tok) == std::string::npos);
+    TEST_ASSERT_TRUE(l.find("password") == std::string::npos);
+    TEST_ASSERT_TRUE(l.find("bridgeToken") == std::string::npos);
+  }
+}
+
+static void test_serial_setup_networks_line() {
+  std::vector<RawNetwork> scan = {
+      {"Cafe Guest", -80, false}, {"HomeNet", -55, true}, {"", -40, true},
+      {"HomeNet-5G", -61, true},  {"HomeNet", -48, true}, {"Cafe Guest", -85, false}};
+  const std::string l = serialNetworksLine(networksJson(scan));
+  TEST_ASSERT_EQUAL_STRING(("setup-networks " + compact(readFixture("WifiNetworkList.default.json"))).c_str(), l.c_str());
+  TEST_ASSERT_EQUAL_STRING("setup-networks {\"networks\":[]}", serialNetworksLine(networksJson({})).c_str());
+}
+
 void run_setup_tests() {
   RUN_TEST(test_setup_claim_and_status_phone);
   RUN_TEST(test_setup_valid_fixtures_parse);
@@ -280,4 +477,10 @@ void run_setup_tests() {
   RUN_TEST(test_setup_networks_fit_512);
   RUN_TEST(test_setup_err_codes);
   RUN_TEST(test_setup_server_tracker);
+  RUN_TEST(test_serial_setup_fixtures_parse);
+  RUN_TEST(test_serial_setup_rejects);
+  RUN_TEST(test_serial_setup_longest_set_server_fits);
+  RUN_TEST(test_serial_setup_status_lines);
+  RUN_TEST(test_serial_setup_never_prints_secrets);
+  RUN_TEST(test_serial_setup_networks_line);
 }

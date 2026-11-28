@@ -28,6 +28,17 @@ describe("nextCronTime (5-field, UTC)", () => {
     expect(iso(nextCronTime("0 0 * * 7", t("2026-11-12T00:00:00Z")))).toBe("2026-11-15T00:00:00.000Z");
   });
 
+  it("a day field starting with * counts as unrestricted for the OR rule (Vixie cron)", () => {
+    // Plain *: only the other day field decides. 2026-11-12 is a Thursday.
+    expect(iso(nextCronTime("0 0 * * 1", t("2026-11-12T00:00:00Z")))).toBe("2026-11-16T00:00:00.000Z"); // next Monday
+    expect(iso(nextCronTime("0 0 13 * *", t("2026-11-12T00:00:00Z")))).toBe("2026-11-13T00:00:00.000Z");
+    // */2 day-of-month with a weekday: Mondays only, not "odd days OR Mondays" (which would give Friday the 13th).
+    expect(parseCron("0 0 */2 * 1")).toMatchObject({ domAny: true, dowAny: false });
+    expect(iso(nextCronTime("0 0 */2 * 1", t("2026-11-12T00:00:00Z")))).toBe("2026-11-16T00:00:00.000Z");
+    // */2 day-of-week with a day of month: the 20th only, not "the 20th OR Sun/Tue/Thu/Sat" (which would give the 14th).
+    expect(iso(nextCronTime("0 0 20 * */2", t("2026-11-12T00:00:00Z")))).toBe("2026-11-20T00:00:00.000Z");
+  });
+
   it("month and leap day", () => {
     expect(iso(nextCronTime("0 12 29 2 *", t("2026-11-12T00:00:00Z")))).toBe("2028-02-29T12:00:00.000Z");
     expect(iso(nextCronTime("30 6 1 jan *", t("2026-11-12T00:00:00Z")))).toBe("2027-01-01T06:30:00.000Z");

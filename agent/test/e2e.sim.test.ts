@@ -52,14 +52,18 @@ describe.skipIf(!enabled)("agent end-to-end against simulators", () => {
     console.log(JSON.stringify({ origin: h!.origin, out, frames: frameCalls.length, commands: h!.bridge.executed.map((e) => e.cmd),
       agentText: events.filter((e) => e.type === "agent_text") }, null, 1));
 
-    // It looked before acting: a `screen` call (maxSide 1024) or an action's after-screenshot (768). Pointer tools refuse
-    // to run without one, and the model sometimes starts with open_app instead of screen.
+    // It looked before acting: a `screen` call or an action's after-screenshot (both maxSide 1024, the view). Pointer
+    // tools refuse to run without one, and the model sometimes starts with open_app instead of screen.
     expect(frameCalls.length).toBeGreaterThan(0);
     const ops = h!.bridge.executed.map((e) => e.cmd.op);
     expect(ops.some((op) => op === "tap" || op === "key")).toBe(true); // tap_text or open_app reached the bridge
     expect(h!.bridgeLog.length).toBeGreaterThan(0);
     expect(out.outcome).toBe("succeeded");
     expect(events.at(-1)).toMatchObject({ type: "done", outcome: "succeeded" });
+    // Every action the AI took reached the run's timeline as an `action` event, before done.
+    const actions = events.filter((e) => e.type === "action");
+    expect(actions.length).toBeGreaterThan(0);
+    expect(events.findIndex((e) => e.type === "action")).toBeLessThan(events.length - 1);
 
     const rows = await h!.query<{ status: string }>(`SELECT status, summary FROM runs WHERE id = ${sqlStr(runId)}`);
     expect(rows[0]!.status).toBe("succeeded");

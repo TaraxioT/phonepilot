@@ -37,11 +37,23 @@ bool httpsOrigin(const std::string& o) {
 
 int clampRssi(int r) { return std::max(-127, std::min(0, r)); }
 
-}  // namespace
+// Reads a char buffer and counts what the JSON parser consumed, so trailing text can be refused.
+struct CountingReader {
+  const char* p;
+  const char* end;
+  size_t used = 0;
+  int read() {
+    if (p + used >= end) return -1;
+    return (unsigned char)p[used++];
+  }
+  size_t readBytes(char* buf, size_t n) {
+    size_t k = 0;
+    while (k < n && p + used < end) buf[k++] = p[used++];
+    return k;
+  }
+};
 
-Parse parseCommand(const char* json, size_t len, Command& out) {
-  JsonDocument d;
-  if (len == 0 || deserializeJson(d, json, len)) return Parse::BadJson;
+Parse parseObject(const JsonDocument& d, bool serial, Command& out) {
   if (!d.is<JsonObjectConst>()) return Parse::Invalid;
   JsonObjectConst o = d.as<JsonObjectConst>();
   if (!o["op"].is<const char*>()) return Parse::Invalid;
@@ -61,17 +73,77 @@ Parse parseCommand(const char* json, size_t len, Command& out) {
     c.op = Op::SetServer;
     if (!str(o["origin"], 1, 120, c.origin) || !httpsOrigin(c.origin)) return Parse::Invalid;
     if (!str(o["rigId"], 1, 64, c.rigId) || !str(o["bridgeToken"], 1, 128, c.bridgeToken)) return Parse::Invalid;
-  } else if (op == "claim") {
+  } else if (op == "claim" && !serial) {  // Bluetooth only: it names the Bluetooth peer
     c.op = Op::Claim;
     if (!o["phoneId"].is<const char*>()) return Parse::Invalid;
     c.phoneId = o["phoneId"].as<const char*>();
     if (!bonds::validPhoneId(c.phoneId)) return Parse::Invalid;
+  } else if (op == "status" && serial) {
+    c.op = Op::Status;
+  } else if (op == "pair" && serial) {
+    c.op = Op::Pair;
   } else {
     return Parse::Invalid;
   }
   out = c;
   return Parse::Ok;
 }
+
+bool isSpace(char ch) { return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n'; }
+
+}  // namespace
+
+const char* opName(Op op) {
+  switch (op) {
+    case Op::ScanWifi: return "scan_wifi";
+    case Op::SetWifi: return "set_wifi";
+    case Op::SetServer: return "set_server";
+    case Op::Reboot: return "reboot";
+    case Op::Forget: return "forget";
+    case Op::Claim: return "claim";
+    case Op::Status: return "status";
+    case Op::Pair: return "pair";
+  }
+  return "";
+}
+
+Parse parseCommand(const char* json, size_t len, Command& out) {
+  JsonDocument d;
+  if (len == 0 || deserializeJson(d, json, len)) return Parse::BadJson;
+  return parseObject(d, false, out);
+}
+
+Parse parseSerialCommand(const char* json, size_t len, Command& out) {
+  JsonDocument d;
+  CountingReader r{json, json + len};
+  if (len == 0 || deserializeJson(d, r)) return Parse::BadJson;
+  for (size_t i = r.used; i < len; i++)
+    if (!isSpace(json[i])) return Parse::BadJson;  // e.g. `{"op":"status"}x` or two values on one line
+  return parseObject(d, true, out);
+}
+
+SerialLine parseSerialLine(const std::string& line, bool truncated, Command& out) {
+  static const char kWord[] = "setup";
+  size_t b = 0;
+  while (b < line.size() && isSpace(line[b])) b++;
+  if (line.compare(b, sizeof kWord - 1, kWord) != 0) return SerialLine::NotSetup;
+  const size_t after = b + sizeof kWord - 1;
+  if (after < line.size() && !isSpace(line[after])) return SerialLine::NotSetup;  // e.g. "setupx", "setup-ok"
+  if (truncated) return SerialLine::BadJson;  // the JSON was cut at kSerialLineMax
+  const size_t j = after < line.size() ? after + 1 : after;
+  switch (parseSerialCommand(line.data() + j, line.size() - j, out)) {
+    case Parse::Ok: return SerialLine::Ok;
+    case Parse::Invalid: return SerialLine::Invalid;
+    default: return SerialLine::BadJson;
+  }
+}
+
+std::string serialOkLine(Op op) { return std::string("setup-ok ") + opName(op); }
+std::string serialErrLine(SerialLine why) {
+  return why == SerialLine::Invalid ? "setup-err invalid" : "setup-err bad_json";
+}
+std::string serialBusyLine() { return "setup-err busy"; }
+std::string serialNetworksLine(const std::string& networksJson) { return "setup-networks " + networksJson; }
 
 const char* wifiStateName(WifiState s) {
   switch (s) {
@@ -117,8 +189,7 @@ bool validUtf8(const std::string& s) {
   return true;
 }
 
-std::string statusJson(const Status& s, bool withRssi) {
-  JsonDocument d;
+static void fillStatus(JsonDocument& d, const Status& s, bool withRssi) {
   d["fw"] = s.fw;
   d["mode"] = modeName(s.mode);
   d["wifi"] = wifiStateName(s.wifi);
@@ -130,9 +201,28 @@ std::string statusJson(const Status& s, bool withRssi) {
   if (!s.err.empty()) d["err"] = s.err;
   d["bleConnected"] = s.bleConnected;
   if (!s.phoneId.empty()) d["phoneId"] = s.phoneId;
+}
+
+std::string statusJson(const Status& s, bool withRssi) {
+  JsonDocument d;
+  fillStatus(d, s, withRssi);
   std::string out;
   serializeJson(d, out);
   return out;
+}
+
+std::string serialStatusJson(const Status& s, const std::string& name, bool pairing, bool withRssi) {
+  JsonDocument d;
+  fillStatus(d, s, withRssi);
+  if (!name.empty() && name.size() <= 32 && validUtf8(name)) d["name"] = name;
+  d["pairing"] = pairing;
+  std::string out;
+  serializeJson(d, out);
+  return out;
+}
+
+std::string serialStatusLine(const Status& s, const std::string& name, bool pairing) {
+  return "setup-status " + serialStatusJson(s, name, pairing);
 }
 
 std::string networksJson(std::vector<RawNetwork> scan) {

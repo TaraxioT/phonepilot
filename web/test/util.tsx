@@ -12,7 +12,8 @@ export type Call = { method: string; path: string; body: unknown };
 /** Installs fresh handlers over a fresh db (a scenario name or a db) and records every /api request. */
 export function mock(dbOrScenario: MockDb | Scenario = "two-phones") {
   const db = typeof dbOrScenario === "string" ? createMockDb(dbOrScenario) : dbOrScenario;
-  const m = createMock(db, { autoplay: false });
+  db.bringUpStepMs = 5;
+  const m = createMock(db, { autoplay: false, usbSpeed: 0.02 });
   const calls: Call[] = [];
   server.use(...m.handlers);
   server.events.removeAllListeners("request:start");

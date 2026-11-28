@@ -3,15 +3,16 @@ import { HubError, type RigStatus, type RunEvent, type StartAgentRun } from "@es
 import { FakeHub } from "@esp-auto/core/testing";
 import { describe, expect, it } from "vitest";
 import { promptText } from "../src/prompt.js";
-import { agentEffort, agentFallbackModel, agentModel, approvalsEnabled, DEFAULT_WORKSPACE, placementNote, pointerModeFor, type QueryFn, RunStop,
-  runAgent, sdkEnv, statusForPhone, usageLine, usesClaudeLogin, workspaceDir } from "../src/runner.js";
+import { agentEffort, agentFallbackModel, agentModel, approvalsEnabled, DEFAULT_WORKSPACE, IDLE_LIMIT_MS, MAX_TURNS, placementNote, pointerModeFor,
+  type QueryFn, RUN_LIMIT_MS, RunStop, runAgent, sdkEnv, statusForPhone, usageLine, usesClaudeLogin, workspaceDir } from "../src/runner.js";
 import { RunState } from "../src/tools/state.js";
 
 const input: StartAgentRun = { runId: "run_01", rigId: "rig_01", kind: "agent", prompt: "Open Settings", platform: "ios" };
 
 const assistant = (text: string) => ({ type: "assistant", message: { content: [{ type: "text", text }] }, parent_tool_use_id: null }) as unknown as SDKMessage;
-const result = (subtype: "success" | "error_max_turns", text = "done", total_cost_usd = 0.0123) =>
-  ({ type: "result", subtype, result: text, is_error: subtype !== "success", num_turns: 1, errors: [], total_cost_usd }) as unknown as SDKMessage;
+const result = (subtype: "success" | "error_max_turns" | "error_during_execution" | "error_max_budget_usd", text = "done", total_cost_usd = 0.0123,
+  errors: string[] = []) =>
+  ({ type: "result", subtype, result: text, is_error: subtype !== "success", num_turns: 1, errors, total_cost_usd }) as unknown as SDKMessage;
 
 /** The system prompt a query got, as the model reads it. */
 const sys = (o: Options) => promptText(o.systemPrompt as string[]);
@@ -29,6 +30,69 @@ function collect() {
   const events: RunEvent[] = [];
   return { events, sink: async (ev: RunEvent) => void events.push(ev) };
 }
+
+/** Calls a phone tool the way the SDK would, through the run's in-process MCP server. */
+async function callTool(o: Options, name: string, args: Record<string, unknown> = {}): Promise<unknown> {
+  const tools = (o.mcpServers!.phone as unknown as { instance: { _registeredTools: Record<string, { handler: (a: unknown, e: unknown) => Promise<unknown> }> } })
+    .instance._registeredTools;
+  return tools[name]!.handler(args, {});
+}
+
+describe("budgets", () => {
+  it("are runaway guards well above any real task: 300 turns, 3 hours; the idle limit stays at 5 min", () => {
+    expect(MAX_TURNS).toBe(300);
+    expect(RUN_LIMIT_MS).toBe(3 * 60 * 60_000);
+    expect(IDLE_LIMIT_MS).toBe(5 * 60_000);
+  });
+});
+
+describe("runAgent posts the AI's actions", () => {
+  it("each action reaches the events as `action`, in order, before done; the action does not wait for the post", async () => {
+    const posted: RunEvent[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let tapReturned = false;
+    const { q } = fakeQuery(async function* (opts) {
+      await callTool(opts, "screen");
+      await callTool(opts, "tap", { x: 100, y: 100 });
+      tapReturned = true;
+      await callTool(opts, "system", { action: "home" });
+      release();
+      yield result("success");
+    });
+    const hub = new FakeHub([{ w: 512, h: 1024 }]);
+    const out = await runAgent(input, { hub, signal: new AbortController().signal, queryImpl: q,
+      events: async (ev) => {
+        // The first action post hangs until the run is nearly over: the tool calls must not wait for it.
+        if (ev.type === "action" && !posted.some((e) => e.type === "action")) await gate;
+        posted.push(ev);
+      } });
+    expect(tapReturned).toBe(true);
+    expect(out.outcome).toBe("succeeded");
+    expect(posted.filter((e) => e.type === "action")).toEqual([
+      { type: "action", action: { op: "tap", x: 100 / 512, y: 100 / 1024 }, ok: true },
+      { type: "action", action: { op: "system", action: "home" }, ok: true },
+    ]);
+    expect(posted.at(-1)).toMatchObject({ type: "done", outcome: "succeeded" });
+  });
+
+  it("a failed post is logged and ignored", async () => {
+    const { q } = fakeQuery(async function* (opts) {
+      await callTool(opts, "screen");
+      const r = await callTool(opts, "tap", { x: 10, y: 10 }) as { isError?: boolean };
+      expect(r.isError).toBeFalsy();
+      yield result("success");
+    });
+    const kinds: string[] = [];
+    const out = await runAgent(input, { hub: new FakeHub([{ w: 512, h: 1024 }]), signal: new AbortController().signal, queryImpl: q,
+      events: async (ev) => {
+        kinds.push(ev.type);
+        if (ev.type === "action") throw new Error("worker down");
+      } });
+    expect(out.outcome).toBe("succeeded");
+    expect(kinds.at(-1)).toBe("done");
+  });
+});
 
 describe("runAgent", () => {
   it("emits status running then done, and forwards assistant text as agent_text", async () => {
@@ -53,9 +117,9 @@ describe("runAgent", () => {
     await runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal, queryImpl: q });
     const o = seen[0]!.options;
     expect(o.model).toBe("claude-sonnet-5-5");
-    expect(o.tools).toEqual([]);
+    expect(o.tools).toEqual(["WebSearch", "WebFetch"]);
     expect(Object.keys(o.mcpServers ?? {})).toEqual(["phone"]);
-    expect(o.allowedTools).toEqual(["mcp__phone__*"]);
+    expect(o.allowedTools).toEqual(["mcp__phone__*", "WebSearch", "WebFetch"]);
     expect(o.skills).toEqual(["recipes"]);
     expect(o.strictMcpConfig).toBe(true);
     expect(o.settings).toMatchObject({ disableClaudeAiConnectors: true, autoMemoryEnabled: false, disableBundledSkills: true });
@@ -63,7 +127,7 @@ describe("runAgent", () => {
     expect(o.cwd).toBe(workspaceDir());
     expect(o.env).not.toHaveProperty("ANTHROPIC_API_KEY");
     expect(o.settingSources).toEqual(["project"]);
-    expect(o.maxTurns).toBe(60);
+    expect(o.maxTurns).toBe(300);
     expect(o.abortController).toBeInstanceOf(AbortController);
     expect(seen[0]!.prompt).toContain("Open Settings");
     expect(sys(o)).toContain("iOS");
@@ -154,7 +218,7 @@ describe("runAgent", () => {
     });
     const { events, sink } = collect();
     const out = await runAgent(input, { hub, events: sink, signal: new AbortController().signal, queryImpl: q });
-    const plain = "The Clicker isn't attached to this phone any more. Attach it and try again.";
+    const plain = "The Tappet Keyboard isn't attached to this phone any more. Attach it and try again.";
     expect(out).toMatchObject({ outcome: "failed", summary: plain });
     expect(events.at(-1)).toEqual({ type: "done", outcome: "failed", summary: plain });
     expect(events).not.toContainEqual({ type: "agent_text", text: "I will try again." });
@@ -170,7 +234,7 @@ describe("runAgent", () => {
     const p = runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: ctl.signal, queryImpl: q });
     await new Promise((r) => setTimeout(r, 5));
     ctl.abort(new RunStop("clicker"));
-    expect(await p).toMatchObject({ outcome: "failed", summary: "The Clicker can't reach this phone any more, so the task was stopped. Check the Clicker, then try again." });
+    expect(await p).toMatchObject({ outcome: "failed", summary: "The Tappet Keyboard can't reach this phone any more, so the task was stopped. Check the Keyboard, then try again." });
   });
 
   it("an error result → done failed", async () => {
@@ -181,6 +245,28 @@ describe("runAgent", () => {
     const out = await runAgent(input, { hub: new FakeHub(), events: sink, signal: new AbortController().signal, queryImpl: q });
     expect(out.outcome).toBe("failed");
     expect(events.at(-1)).toMatchObject({ type: "done", outcome: "failed" });
+  });
+
+  it("running out of turns says so in a plain sentence, never the raw result code", async () => {
+    const { q } = fakeQuery(async function* () {
+      yield result("error_max_turns");
+    });
+    const { events, sink } = collect();
+    const out = await runAgent(input, { hub: new FakeHub(), events: sink, signal: new AbortController().signal, queryImpl: q });
+    const sentence = `The AI used all ${MAX_TURNS} steps it gets for one task and stopped. Send it again to carry on from where it stopped.`;
+    expect(sentence).toContain("300 steps");
+    expect(out).toMatchObject({ outcome: "failed", summary: sentence });
+    expect(events.at(-1)).toMatchObject({ type: "done", outcome: "failed", summary: sentence });
+  });
+
+  it("every other failed result gets a sentence too; an execution error keeps the SDK's message in brackets", async () => {
+    const summaryOf = async (m: SDKMessage) => (await runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal,
+      queryImpl: fakeQuery(async function* () { yield m; }).q })).summary;
+    expect(await summaryOf(result("error_during_execution", "", 0, ["boom"]))).toBe("The AI ran into an error and stopped (boom). Try again.");
+    expect(await summaryOf(result("error_during_execution", "", 0, []))).toBe("The AI ran into an error and stopped. Try again.");
+    expect(await summaryOf(result("error_max_budget_usd", "", 0, ["$5"])))
+      .toBe("The task reached its spending limit and was stopped. Send it again to carry on from where it stopped.");
+    for (const s of ["error_during_execution", "error_max_budget_usd"] as const) expect(await summaryOf(result(s, "", 0, ["x"]))).not.toMatch(/^error_/);
   });
 
   it("a thrown error → done failed with the message", async () => {
@@ -207,6 +293,19 @@ describe("runAgent", () => {
     const out = await p;
     expect(out.outcome).toBe("cancelled");
     expect(events.at(-1)).toMatchObject({ type: "done", outcome: "cancelled" });
+  });
+
+  it("a cancel that came before the run started ends it cancelled without starting the SDK query", async () => {
+    const { q, seen } = fakeQuery(async function* () {
+      yield result("success", "should not run");
+    });
+    const ctl = new AbortController();
+    ctl.abort();
+    const { events, sink } = collect();
+    const out = await runAgent(input, { hub: new FakeHub(), events: sink, signal: ctl.signal, queryImpl: q });
+    expect(seen).toHaveLength(0);
+    expect(out).toMatchObject({ outcome: "cancelled", summary: "You stopped this task." });
+    expect(events.at(-1)).toEqual({ type: "done", outcome: "cancelled", summary: "You stopped this task." });
   });
 
   it("still finishes when posting an event fails", async () => {
@@ -341,6 +440,33 @@ describe("runAgent", () => {
     expect(pre![0]!.onFailure).toBe("block");
     expect(phoneTools(o)).toContain("request_approval");
     expect(sys(o)).toContain("request_approval");
+  });
+
+  it("a runner stop (watchdog) ends a pending approval wait, not only the user's cancel", async () => {
+    let polls = 0;
+    const signals: (AbortSignal | undefined)[] = [];
+    const api = {
+      saveRecipe: async () => { throw new Error("unused"); },
+      createApproval: async () => ({ approvalId: "ap_1" }),
+      // Never decided; gives up as "denied" after many polls so a broken wait fails the test instead of hanging it.
+      waitApproval: async (_id: string, _ms: number, signal?: AbortSignal) => {
+        signals.push(signal);
+        await new Promise((r) => setTimeout(r, 5));
+        return { status: ++polls >= 60 ? "denied" as const : "pending" as const };
+      },
+    };
+    let approval: unknown;
+    const { q } = fakeQuery(async function* (opts) {
+      approval = await callTool(opts, "request_approval", { summary: "Send 'hello' to Mom" });
+      yield result("success", "Done.");
+    });
+    const out = await withApprovalsEnv("1", () => runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: new AbortController().signal,
+      queryImpl: q, api, watchdog: { limitMs: 40, everyMs: 10 } }));
+    expect(approval).toMatchObject({ isError: true, content: [{ type: "text", text: "approval_denied: the run was cancelled" }] });
+    expect(polls).toBeLessThan(60);
+    expect(signals[0]?.reason).toBeInstanceOf(RunStop);
+    expect(out).toMatchObject({ outcome: "failed" });
+    expect(out.summary).toMatch(/limit/);
   });
 
   it("sdkEnv passes what Claude Code needs to find the user's login, never API keys, tokens, base URLs or the internal token", () => {

@@ -45,7 +45,7 @@ struct PairView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("PhoneBridge")
+        .navigationTitle("Tappet")
         .navigationBarTitleDisplayMode(.large)
     }
 
@@ -58,7 +58,7 @@ struct PairView: View {
             .accessibilityElement(children: .combine)
             Text(model.removed ? "Link this iPhone again" : "Link this iPhone").neo(.title).foregroundStyle(Neo.ink)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("On the computer, open esp-auto and choose Add phone. Point this iPhone's Camera at the code, then tap Open in PhoneBridge.")
+            Text("On the computer, open Tappet and choose Add phone. Point this iPhone's Camera at the code, then tap Open in Tappet.")
                 .neo(.body).foregroundStyle(Neo.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }

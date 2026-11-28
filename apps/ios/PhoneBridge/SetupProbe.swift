@@ -11,7 +11,6 @@ final class SetupProbe {
     enum Sharing: Equatable { case off, starting, live, error(String) }
 
     private(set) var assistiveTouch = UIAccessibility.isAssistiveTouchRunning
-    private(set) var stats: BroadcastStats?
     private(set) var sharing: Sharing = .off
 
     /// Set by the user: iOS doesn't always report AssistiveTouch to apps (isAssistiveTouchRunning can stay false).
@@ -53,9 +52,7 @@ final class SetupProbe {
 
     func refresh() {
         assistiveTouch = UIAccessibility.isAssistiveTouchRunning
-        let s = BroadcastStats.load(from: defaults)
-        if s != stats { stats = s }
-        let next = Self.sharing(from: s)
+        let next = Self.sharing(from: BroadcastStats.load(from: defaults))
         if next != sharing { sharing = next }
     }
 

@@ -84,10 +84,6 @@ bool LinkTable::disconnected(uint16_t h) {
   return wasHid;
 }
 
-void LinkTable::dropping(uint16_t h) {
-  if (Link* l = get(h)) setRole(*l, Role::Dropping);
-}
-
 Reconciled LinkTable::reconcile(const LinkPolicy& p) {
   Reconciled r;
   for (Link& l : links_) {

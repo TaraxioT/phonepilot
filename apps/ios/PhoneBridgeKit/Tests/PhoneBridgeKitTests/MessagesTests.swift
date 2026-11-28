@@ -48,7 +48,7 @@ final class MessagesTests: XCTestCase {
         let r = try JSONDecoder().decode(FrameRequest.self, from: Data(#"{"t":"frame_req","id":"a"}"#.utf8))
         XCTAssertEqual(r, FrameRequest(id: "a"))
         XCTAssertEqual(r.maxSide, 1024); XCTAssertEqual(r.quality, 0.7); XCTAssertTrue(r.ocr)
-        XCTAssertFalse(r.a11y); XCTAssertEqual(r.settleMs, 300); XCTAssertNil(r.findPointer)
+        XCTAssertTrue(r.a11y); XCTAssertEqual(r.settleMs, 300)  // contracts FrameOptions: a11y defaults to true; XCTAssertNil(r.findPointer)
     }
 
     func testFrameRequestRequiresId() {
@@ -64,6 +64,46 @@ final class MessagesTests: XCTestCase {
         XCTAssertFalse(try json(.none).contains("pointer"))
         XCTAssertTrue(try json(.some(nil)).contains(#""pointer":null"#))
         XCTAssertTrue(try json(.some(NormPoint(x: 0.5, y: 0.25))).contains(#""pointer":{"#))
+    }
+
+    func testFrameResponseOptionalContractFieldsRoundTrip() throws {
+        // contracts/src/phone.ts: A11yNode.checked/selected/focused/disabled and FrameResponse.fg/hidden.
+        let json = #"""
+        {"t":"frame","id":"f1","ts":1731600000000,"w":1080,"h":2400,"jpegB64":"","ocr":[],
+         "a11y":[{"id":"n1","cls":"android.widget.Switch","clickable":true,"editable":false,"x":0.1,"y":0.2,"w":0.3,"h":0.05,
+                  "checked":true,"selected":false,"focused":true,"disabled":false},
+                 {"id":"n2","text":"OK","cls":"android.widget.Button","clickable":true,"editable":false,"x":0,"y":0,"w":1,"h":1}],
+         "fg":"com.example.bank","hidden":true}
+        """#
+        let data = Data(json.utf8)
+        let r = try JSONDecoder().decode(FrameResponse.self, from: data)
+        XCTAssertEqual(r.fg, "com.example.bank")
+        XCTAssertEqual(r.hidden, true)
+        let n1 = try XCTUnwrap(r.a11y?.first)
+        XCTAssertEqual(n1.checked, true); XCTAssertEqual(n1.selected, false)
+        XCTAssertEqual(n1.focused, true); XCTAssertEqual(n1.disabled, false)
+        let n2 = try XCTUnwrap(r.a11y?.last)
+        XCTAssertNil(n2.checked); XCTAssertNil(n2.selected); XCTAssertNil(n2.focused); XCTAssertNil(n2.disabled)
+        let a = try JSONSerialization.jsonObject(with: data) as! NSDictionary
+        let b = try JSONSerialization.jsonObject(with: JSONEncoder().encode(r)) as! NSDictionary
+        XCTAssertEqual(a, b)
+    }
+
+    func testFrameResponseOmitsAbsentOptionalFields() throws {
+        let r = FrameResponse(id: "a", ts: 1, w: 1, h: 1, jpegB64: "", ocr: [],
+                              a11y: [A11yNode(id: "n", cls: "c", clickable: false, editable: false, x: 0, y: 0, w: 1, h: 1)])
+        let text = String(data: try JSONEncoder().encode(r), encoding: .utf8)!
+        for key in ["fg", "hidden", "checked", "selected", "focused", "disabled"] {
+            XCTAssertFalse(text.contains("\"\(key)\""), key)
+        }
+    }
+
+    func testFrameResponseFgLimit() throws {
+        func frame(_ fg: String) -> Data {
+            Data(#"{"t":"frame","id":"a","ts":1,"w":1,"h":1,"jpegB64":"","ocr":[],"fg":"\#(fg)"}"#.utf8)
+        }
+        XCTAssertNoThrow(try JSONDecoder().decode(FrameResponse.self, from: frame(String(repeating: "a", count: 200))))
+        XCTAssertThrowsError(try JSONDecoder().decode(FrameResponse.self, from: frame(String(repeating: "a", count: 201))))
     }
 
     func testIncomingDispatch() {

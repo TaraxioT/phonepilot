@@ -15,8 +15,8 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 5_000, refetchOnWindowFocus: true, retry: 1 } },
 });
 
-// Dev server only (off with VITE_MOCKS=0, e.g. when proxying to `wrangler dev`). Production builds drop this branch,
-// and with it the simulator and its panel.
+// Dev server only. VITE_MOCKS=0 turns it off, and the dev server then proxies /api to `wrangler dev` on :8787
+// (vite.config.ts). Production builds drop this branch, and with it the simulator and its panel.
 if (import.meta.env.DEV && import.meta.env.VITE_MOCKS !== "0") {
   const { enableMocks } = await import("./mocks/browser");
   await enableMocks();

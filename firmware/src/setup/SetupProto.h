@@ -1,5 +1,6 @@
 // Bluetooth setup service, host-testable part: SetupCommand parsing, SetupStatus / WifiNetworkList JSON, error codes
 // and the bridge-socket state the status reports. Contract: contracts/src/setup.ts (values are JSON, ≤ 512 bytes).
+// fw 0.3.4: setup over USB serial (SerialSetupCommand lines in, setup-ok / -err / -status / -networks lines out; F-55).
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -12,7 +13,10 @@ namespace bridgesetup {
 constexpr size_t kMaxValueBytes = 512;  // SETUP_MAX_VALUE_BYTES
 constexpr size_t kMaxNetworks = 7;      // SETUP_MAX_NETWORKS
 
-enum class Op { ScanWifi, SetWifi, SetServer, Reboot, Forget, Claim };
+// Status and Pair come only from the serial port (SerialSetupCommand); Claim only from Bluetooth.
+enum class Op { ScanWifi, SetWifi, SetServer, Reboot, Forget, Claim, Status, Pair };
+/** The contract's op name ("scan_wifi", …, "status", "pair"). */
+const char* opName(Op op);
 struct Command {
   Op op = Op::ScanWifi;
   std::string ssid, password;               // set_wifi
@@ -22,6 +26,9 @@ struct Command {
 enum class Parse { Ok, BadJson, Invalid };
 /** Parses and validates a SetupCommand exactly as the contract's zod schema does (unknown keys are ignored). */
 Parse parseCommand(const char* json, size_t len, Command& out);
+/** The same for a SerialSetupCommand: adds `status` and `pair`, refuses `claim`. Stricter than the Bluetooth parse
+ *  about the text: anything but whitespace after the JSON value is BadJson (as JSON.parse would say). */
+Parse parseSerialCommand(const char* json, size_t len, Command& out);
 
 enum class WifiState { Unset, Connecting, Connected, Failed };
 enum class ServerState { Unset, Connecting, Online, AuthFailed, Unreachable };
@@ -51,6 +58,25 @@ struct RawNetwork {
 /** WifiNetworkList JSON: hidden (empty) and non-UTF-8 SSIDs dropped, one entry per SSID (strongest), strongest first,
  *  at most 7, trimmed further until the value fits in 512 bytes. */
 std::string networksJson(std::vector<RawNetwork> scan);
+
+// ── setup over USB serial (fw 0.3.4) ──────────────────────────────────────────────────────────────────────────────
+/** Longest serial input line kept (characters, without the line ending). A longer line is cut and marked truncated. */
+constexpr size_t kSerialLineMax = 2048;
+enum class SerialLine { NotSetup, Ok, BadJson, Invalid };
+/** One console line (line ending already removed; surrounding whitespace allowed). NotSetup = not a `setup` line,
+ *  for the other console commands. A `setup` line that was cut at kSerialLineMax is BadJson whatever it holds. */
+SerialLine parseSerialLine(const std::string& line, bool truncated, Command& out);
+/** "setup-ok <op>" */
+std::string serialOkLine(Op op);
+/** "setup-err bad_json|invalid|busy" (busy = the command queue is full). */
+std::string serialErrLine(SerialLine why);
+std::string serialBusyLine();
+/** SerialSetupStatus JSON = SetupStatus + name (omitted when empty or > 32 bytes) + pairing. */
+std::string serialStatusJson(const Status& s, const std::string& name, bool pairing, bool withRssi = true);
+/** "setup-status <SerialSetupStatus JSON>" */
+std::string serialStatusLine(const Status& s, const std::string& name, bool pairing);
+/** "setup-networks <WifiNetworkList JSON>" (the JSON from networksJson). */
+std::string serialNetworksLine(const std::string& networksJson);
 
 /** Short err code for an ESP-IDF wifi_err_reason_t (e.g. 15 → "wrong_password", 201 → "no_ap"). */
 std::string wifiReasonErr(uint8_t reason);

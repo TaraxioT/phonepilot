@@ -58,10 +58,10 @@ describe("DELETE /api/rigs/:rigId", () => {
     const rig = await createRig("ios");
     const bridge = await openBridge(rig.rigId, rig.bridgeToken);
     await waitFor(async () => (await hubFor(env, rig.rigId).status()).bridge.online);
-    await expectConflict(await api(`/api/rigs/${rig.rigId}`, { method: "DELETE" }), /Clicker has connected/);
+    await expectConflict(await api(`/api/rigs/${rig.rigId}`, { method: "DELETE" }), /Tappet Keyboard has connected/);
     bridge.ws.close(1000, "bye");
     await waitFor(async () => !(await hubFor(env, rig.rigId).status()).bridge.online);
-    await expectConflict(await api(`/api/rigs/${rig.rigId}`, { method: "DELETE" }), /Clicker has connected/);
+    await expectConflict(await api(`/api/rigs/${rig.rigId}`, { method: "DELETE" }), /Tappet Keyboard has connected/);
     expect(await count("SELECT COUNT(*) AS c FROM rigs WHERE id = ?", rig.rigId)).toBe(1);
     expect((await hubFor(env, rig.rigId).status()).bridge.lastSeen).not.toBeNull();
   });
@@ -112,16 +112,27 @@ describe("DELETE /api/rigs/:rigId/phones/:phoneId", () => {
   it("409 for the active phone and for the board's last phone; 404 for a phone of another rig", async () => {
     const rig = await createRig("ios", "board");
     const firstId = `ph_${rig.rigId}`;
-    await expectConflict(await api(`/api/rigs/${rig.rigId}/phones/${firstId}`, { method: "DELETE" }), /has the Clicker/);
+    await expectConflict(await api(`/api/rigs/${rig.rigId}/phones/${firstId}`, { method: "DELETE" }), /has the Tappet Keyboard/);
 
     const second = await addPhone(rig.rigId);
-    await expectConflict(await api(`/api/rigs/${rig.rigId}/phones/${firstId}`, { method: "DELETE" }), /has the Clicker/);
+    await expectConflict(await api(`/api/rigs/${rig.rigId}/phones/${firstId}`, { method: "DELETE" }), /has the Tappet Keyboard/);
     expect((await api(`/api/rigs/${rig.rigId}/phones/${second.phoneId}`, { method: "DELETE" })).status).toBe(204);
     expect(await count("SELECT COUNT(*) AS c FROM phones WHERE clicker_id = ?", rig.rigId)).toBe(1);
 
     const other = await createRig("ios");
     expect((await api(`/api/rigs/${rig.rigId}/phones/ph_${other.rigId}`, { method: "DELETE" })).status).toBe(404);
     expect((await api(`/api/rigs/no-such-rig/phones/${firstId}`, { method: "DELETE" })).status).toBe(404);
+  });
+
+  it("also deletes a backfilled phone's legacy rig_phones row, so a rollback can't revive its token", async () => {
+    const rig = await createRig("ios", "board");
+    const second = await addPhone(rig.rigId, "Old phone");
+    // A phone paired before phones-first: 0004 copied it from rig_phones, which the previous Worker still reads.
+    await env.DB.prepare("INSERT INTO rig_phones (id, rig_id, name, platform, token_hash, created_at) VALUES (?, ?, 'Old phone', 'android', 'h', 0)")
+      .bind(second.phoneId, rig.rigId).run();
+    expect((await api(`/api/rigs/${rig.rigId}/phones/${second.phoneId}`, { method: "DELETE" })).status).toBe(204);
+    expect(await count("SELECT COUNT(*) AS c FROM rig_phones WHERE id = ?", second.phoneId)).toBe(0);
+    expect(await count("SELECT COUNT(*) AS c FROM phones WHERE id = ?", second.phoneId)).toBe(0);
   });
 
   it("the board's last phone that isn't active (no active phone in D1) → 409", async () => {

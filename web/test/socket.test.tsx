@@ -39,7 +39,7 @@ describe("UI sockets", () => {
     });
     // At once: well inside the first backoff step (500 ms).
     await waitFor(() => expect(opened.n).toBe(1), { timeout: 300 });
-    await waitFor(() => expect(screen.getByRole("region", { name: "Composer" })).toHaveTextContent("Attach a Clicker so the AI can work on this phone"));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Composer" })).toHaveTextContent("Attach a Tappet Keyboard so the AI can work on this phone"));
   });
 
   it("backs off on other closes, never retries after 4004 (removed)", () => {
@@ -63,6 +63,21 @@ describe("UI sockets", () => {
     await waitFor(() => expect(screen.queryByRole("link", { name: /^iPhone/ })).not.toBeInTheDocument());
     await new Promise((r) => setTimeout(r, 700));
     expect(opened.n).toBe(0);
+  });
+
+  it("a phone leaving the list doesn't reopen the other phones' sockets", async () => {
+    const { db, hubs } = mock();
+    const iqoo = countConnections("ph_iqoo");
+    renderApp("/phones/ph_iqoo");
+    await screen.findByRole("link", { name: /^iPhone/ });
+    await waitFor(() => expect(iqoo.n).toBe(1));
+    act(() => {
+      db.phones = db.phones.filter((p) => p.id !== "ph_iphone");
+      hubs.closePhone("ph_iphone", HUB_CLOSE.removed);
+    });
+    await waitFor(() => expect(screen.queryByRole("link", { name: /^iPhone/ })).not.toBeInTheDocument());
+    await new Promise((r) => setTimeout(r, 100));
+    expect(iqoo.n).toBe(1);
   });
 
   it("ignores pong and anything that isn't a UiMessage", () => {

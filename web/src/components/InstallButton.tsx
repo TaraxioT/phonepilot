@@ -26,7 +26,7 @@ export function InstallButton() {
       await offer.userChoice;
       setOffer(null);
     }}>
-      Install esp-auto as an app
+      Install Tappet as an app
     </Button>
   );
 }

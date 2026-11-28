@@ -11,8 +11,9 @@ import { describe, expect, it } from "vitest";
 import { composerBlock } from "../src/components/Composer";
 import { clickerNote, countUnread } from "../src/live";
 import { createMockDb, hubStatus, phoneSummary } from "../src/mocks/db";
-import { applyStatus, dotState, headerLine, rowLine } from "../src/phones";
+import { applyStatus, dotState, finishOnPhone, headerLine, rowLine } from "../src/phones";
 import { describeAction, taskView } from "../src/timeline";
+import { BANNED } from "./util";
 
 const list = PhoneListResponse.parse(phoneList).phones;
 const iqoo = list[0]!;
@@ -35,6 +36,11 @@ describe("phones", () => {
     expect(lone.onboarding).toBe(true);
   });
 
+  it("the iPhone's finish step names both Bluetooth names a Keyboard can have", () => {
+    expect(finishOnPhone("ios")).toBe("Finish on the iPhone: Settings → Bluetooth, then tap the Tappet Keyboard (listed as Tappet Keyboard…, or Clicker-… if it isn't updated yet).");
+    expect(finishOnPhone("android")).toBe("Finish on the phone: tap Pair.");
+  });
+
   it("a status that doesn't list the phone leaves it alone (it moved; the list is refetched)", () => {
     expect(applyStatus(iqoo, RigStatus.parse(phoneOnly))).toBe(iqoo);
   });
@@ -53,16 +59,16 @@ describe("phones", () => {
     expect(dotState({ ...iqoo, online: false })).toBe("offline");
     expect(rowLine({ ...iqoo, activeRunId: "run_9" })).toEqual({ text: "AI is working…", tone: "working" });
     expect(rowLine(iqoo).text).toBe("Sent the photo to Mum");
-    expect(rowLine({ ...iphone, online: true }).text).toBe("Clicker on iQOO");
+    expect(rowLine({ ...iphone, online: true }).text).toBe("Tappet Keyboard on iQOO");
     expect(headerLine(iqoo)).toBe("Ready · Clicker F429");
   });
 
   it("the composer's banner: no Clicker, Clicker elsewhere (with an update when needed), offline", () => {
-    expect(composerBlock(PhoneSummary.parse(noClicker), true)?.text).toBe("Attach a Clicker so the AI can tap");
-    expect(composerBlock(PhoneSummary.parse(noClicker), false)?.text).toBe("Attach a Clicker so the AI can work on this phone");
-    expect(composerBlock({ ...iphone, clicker: { ...iphone.clicker, updateTo: undefined } }, false)).toEqual({ kind: "use", text: "Clicker on iQOO" });
-    expect(composerBlock(iphone, false)).toEqual({ kind: "use", text: "Clicker on iQOO", update: "Update the Clicker to 0.3.0 to switch between two iPhones." });
-    expect(composerBlock({ ...iqoo, online: false }, false)).toEqual({ kind: "offline", text: "iQOO is offline. Open PhoneBridge on it." });
+    expect(composerBlock(PhoneSummary.parse(noClicker), true)?.text).toBe("Attach a Tappet Keyboard so the AI can tap");
+    expect(composerBlock(PhoneSummary.parse(noClicker), false)?.text).toBe("Attach a Tappet Keyboard so the AI can work on this phone");
+    expect(composerBlock({ ...iphone, clicker: { ...iphone.clicker, updateTo: undefined } }, false)).toEqual({ kind: "use", text: "Tappet Keyboard on iQOO" });
+    expect(composerBlock(iphone, false)).toEqual({ kind: "use", text: "Tappet Keyboard on iQOO", update: "Update the Tappet Keyboard to 0.3.0 to switch between two iPhones." });
+    expect(composerBlock({ ...iqoo, online: false }, false)).toEqual({ kind: "offline", text: "iQOO is offline. Open Tappet on it." });
     expect(composerBlock(iqoo, false)).toBeNull();
   });
 
@@ -137,5 +143,13 @@ describe("Neo tokens", () => {
 
   it("every animation has a reduced-motion variant", () => {
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
+  });
+});
+
+describe("install manifest", () => {
+  it("says what esp-auto does in UI words (the browser shows it when installing)", () => {
+    const manifest = JSON.parse(readFileSync(resolve(__dirname, "../public/manifest.webmanifest"), "utf8")) as { description: string };
+    expect(manifest.description).not.toMatch(BANNED);
+    expect(manifest.description).not.toMatch(/\b(ESP32|HID)\b/);
   });
 });

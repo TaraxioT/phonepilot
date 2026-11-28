@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include "ota/OtaVerify.h"
+#include "ota/Rollback.h"
 #include "ota/Sha256.h"
 
 namespace {
@@ -92,6 +93,32 @@ static void test_ota_progress_steps() {
   TEST_ASSERT_EQUAL(10, seen.front()); TEST_ASSERT_EQUAL(100, seen.back());
 }
 
+// F-24: an OTA image pending verification is kept on the first WebSocket open, rolled back after 5 minutes without one.
+static void test_rollback_marks_valid_on_first_open() {
+  ota::RollbackGuard g;
+  g.begin(true);
+  TEST_ASSERT_EQUAL((int)ota::RollbackStep::None, (int)g.step(false, 1000));
+  TEST_ASSERT_EQUAL((int)ota::RollbackStep::MarkValid, (int)g.step(true, 60000));
+  TEST_ASSERT_FALSE(g.pending());
+  // decided once: a later drop and the deadline change nothing
+  TEST_ASSERT_EQUAL((int)ota::RollbackStep::None, (int)g.step(false, ota::RollbackGuard::kDeadlineMs + 1));
+  TEST_ASSERT_EQUAL((int)ota::RollbackStep::None, (int)g.step(true, ota::RollbackGuard::kDeadlineMs + 2));
+}
+static void test_rollback_after_deadline_without_open() {
+  ota::RollbackGuard g;
+  g.begin(true);
+  TEST_ASSERT_EQUAL((int)ota::RollbackStep::None, (int)g.step(false, ota::RollbackGuard::kDeadlineMs - 1));
+  TEST_ASSERT_EQUAL((int)ota::RollbackStep::RollBack, (int)g.step(false, ota::RollbackGuard::kDeadlineMs));
+  TEST_ASSERT_EQUAL((int)ota::RollbackStep::None, (int)g.step(true, ota::RollbackGuard::kDeadlineMs + 1));
+  TEST_ASSERT_EQUAL(300000u, ota::RollbackGuard::kDeadlineMs);
+}
+static void test_rollback_ignores_usb_images() {
+  ota::RollbackGuard g;
+  g.begin(false);  // any state but PENDING_VERIFY
+  TEST_ASSERT_EQUAL((int)ota::RollbackStep::None, (int)g.step(false, ota::RollbackGuard::kDeadlineMs * 10));
+  TEST_ASSERT_EQUAL((int)ota::RollbackStep::None, (int)g.step(true, 1000));
+}
+
 void run_ota_tests() {
   RUN_TEST(test_sha256_known_vectors);
   RUN_TEST(test_ota_rejects_sha_mismatch);
@@ -101,4 +128,7 @@ void run_ota_tests() {
   RUN_TEST(test_ota_write_error_aborts);
   RUN_TEST(test_ota_unknown_length_still_verified);
   RUN_TEST(test_ota_progress_steps);
+  RUN_TEST(test_rollback_marks_valid_on_first_open);
+  RUN_TEST(test_rollback_after_deadline_without_open);
+  RUN_TEST(test_rollback_ignores_usb_images);
 }

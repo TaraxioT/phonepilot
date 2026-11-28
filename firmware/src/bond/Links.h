@@ -108,8 +108,6 @@ class LinkTable {
   Verdict encrypted(uint16_t h, const std::string& peer, const Addr& id, const LinkPolicy& p, uint32_t now);
   /** The connection is gone. True when it was the HID peer. */
   bool disconnected(uint16_t h);
-  /** Marks a link as being dropped (no longer the HID peer). */
-  void dropping(uint16_t h);
   /**
    * After a policy change or a disconnect: an HID peer the policy no longer admits is dropped; then, if no link is
    * the HID peer, an admitted setup link becomes it. Setup links the policy does not admit stay until they time out

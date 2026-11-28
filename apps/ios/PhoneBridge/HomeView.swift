@@ -12,18 +12,25 @@ struct ThisPhoneCard: View {
         let probe = model.probe
         Card(label: "This phone") {
             VStack(alignment: .leading, spacing: Space.s4) {
-                row(.done, "Linked to esp-auto", model.status?.me.map { "As \($0.name)" })
+                row(.done, "Linked to Tappet", model.status?.me.map { "As \($0.name)" })
                 CardRule()
                 switch probe.sharing {
                 case .live:
                     row(.done, "AI can see the screen", nil)
+                    // The computer finds this button by its text in the shared screen (it learns where iOS's sheet puts
+                    // Start Sharing from the Stop Sharing button in the same place). Keep the title exactly
+                    // "Stop sharing", large and ink on white, and the phrase nowhere else on this screen.
+                    BroadcastButton(style: NeoButtonStyle(kind: .secondary)) {
+                        Text("Stop sharing").neo(.title)
+                    }
+                    .padding(.top, Space.s2)
                 case .starting:
-                    row(.current, "AI can see the screen", "Connecting to esp-auto…")
+                    row(.current, "AI can see the screen", "Connecting to Tappet…")
                 case .error(let e):
                     row(.failed, "AI can see the screen", "Screen sharing stopped (\(e)). Start it again.")
                     BroadcastButton(title: "Show screen to the AI", style: NeoButtonStyle(kind: .primary))
                 case .off:
-                    row(.needsYou, "Show screen to the AI", "Tap below, then Start Broadcast. PhoneBridge only sends the screen when the AI asks for it.")
+                    row(.needsYou, "Show screen to the AI", "Tap below, then Start Sharing. Tappet only sends the screen when the AI asks for it.")
                     BroadcastButton(title: "Show screen to the AI", style: NeoButtonStyle(kind: .primary))
                 }
                 CardRule()
@@ -31,7 +38,7 @@ struct ThisPhoneCard: View {
                     row(.done, "AssistiveTouch on", nil)
                 } else {
                     row(.needsYou, "Turn on AssistiveTouch",
-                        "The Clicker needs it. Settings → Accessibility → Touch → AssistiveTouch → On. Then turn off Always Show Menu so the round button stays hidden.")
+                        "The Tappet Keyboard needs it. Settings → Accessibility → Touch → AssistiveTouch → On. Then turn off Always Show Menu so the round button stays hidden.")
                     HStack(spacing: Space.s3) {
                         Button("Open Settings") { Haptics.primary(); SystemSettings.open() }.buttonStyle(.secondarySmall)
                         // iOS doesn't always tell apps that AssistiveTouch is on.
@@ -62,20 +69,20 @@ struct ClickerCardView: View {
 
     var body: some View {
         let card = model.clickerCard
-        Card(label: "Clicker") {
+        Card(label: "Tappet Keyboard") {
             VStack(alignment: .leading, spacing: Space.s4) {
                 HStack(alignment: .center, spacing: Space.s4) {
                     ClickerGlyph(state: glyph(card), size: Size.glyphCard)
                         .foregroundStyle(card == .none ? Neo.inkSubtle : Neo.ink)
                     VStack(alignment: .leading, spacing: Space.s1) {
-                        Text(card.name ?? "No Clicker").neo(.heading).foregroundStyle(Neo.ink)
+                        Text(card.name ?? "No Tappet Keyboard").neo(.heading).foregroundStyle(Neo.ink)
                         if card != .none {
                             HStack(spacing: Space.s3) {
                                 StatusDot(state: dot(card))
                                 Text(card.line).neo(.small).foregroundStyle(Neo.inkMuted).fixedSize(horizontal: false, vertical: true)
                             }
                         } else {
-                            Text("Attach a Clicker so the AI can tap on this iPhone.").neo(.small).foregroundStyle(Neo.inkMuted)
+                            Text("Attach a Tappet Keyboard so the AI can tap and type on this phone.").neo(.small).foregroundStyle(Neo.inkMuted)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -90,7 +97,7 @@ struct ClickerCardView: View {
                 switch card.action {
                 case .attach:
                     Button { Haptics.primary(); attach = AttachRequest(entry: .attach) } label: {
-                        Label { Text("Attach Clicker") } icon: { ClickerGlyph(state: .base, size: 20) }
+                        Label { Text("Attach Tappet Keyboard") } icon: { ClickerGlyph(state: .base, size: 20) }
                     }
                     .buttonStyle(.primary)
                 case .finish:
@@ -189,13 +196,17 @@ struct HomeView: View {
                 Group {
                     if large {
                         HStack(alignment: .top, spacing: Space.gutterLarge) {
-                            VStack(spacing: Space.s5) { ThisPhoneCard(); ClickerCardView(attach: $attach) }.frame(maxWidth: 560)
+                            VStack(spacing: Space.s5) {
+                                if model.status?.bringingMeUp == true { bringingUp }
+                                ThisPhoneCard(); ClickerCardView(attach: $attach)
+                            }.frame(maxWidth: 560)
                             VStack(spacing: Space.s5) { ActivityCard(); detailsCard }.frame(maxWidth: 560)
                         }
                         .padding(Space.gutterLarge)
                     } else {
                         VStack(spacing: Space.s5) {
                             if let e = model.statusError { offline(e) }
+                            if model.status?.bringingMeUp == true { bringingUp }
                             ThisPhoneCard()
                             ClickerCardView(attach: $attach)
                             ActivityCard()
@@ -208,27 +219,37 @@ struct HomeView: View {
             }
             .refreshable { await model.refreshStatus(); await model.refreshActivity() }
         }
-        .navigationTitle("PhoneBridge")
+        .navigationTitle("Tappet")
         .navigationBarTitleDisplayMode(.large)
         .onAppear { model.activityVisible = true }
         .onDisappear { model.activityVisible = false }
         .sheet(item: $attach) { AttachSheet(request: $0) }
-        // Attach started from the computer: one prompt to finish the Bluetooth part.
+        // Attach started from the computer: one prompt to finish attaching here (Bluetooth, and whatever the Clicker lacks).
         .onChange(of: model.clickerCard, initial: true) { _, card in
             guard case .finishing(_, true) = card, let id = model.status?.clicker?.id, promptedFor != id, attach == nil else { return }
             promptedFor = id
             attach = AttachRequest(entry: .finish)
         }
-        .confirmationDialog("Detach the Clicker from this iPhone?", isPresented: $confirmDetach, titleVisibility: .visible) {
-            Button("Detach Clicker", role: .destructive) { Task { await model.detach() } }
+        .confirmationDialog("Detach the Tappet Keyboard?", isPresented: $confirmDetach, titleVisibility: .visible) {
+            Button("Detach Tappet Keyboard", role: .destructive) { Task { await model.detach() } }
         } message: {
-            Text("The AI can't work on this iPhone until a Clicker is attached again.")
+            Text("The AI can't tap on this phone until you attach a Tappet Keyboard again. The Keyboard stays paired, so that's quick.")
         }
         .confirmationDialog("Unlink this iPhone?", isPresented: $confirmUnlink, titleVisibility: .visible) {
             Button("Unlink", role: .destructive) { model.unlink() }
         } message: {
-            Text("esp-auto stops seeing this iPhone. To use it again, scan a new code from the computer.")
+            Text("Tappet stops seeing this iPhone. To use it again, scan a new code from the computer.")
         }
+    }
+
+    /// The computer is bringing this iPhone up (waking it, unlocking it, opening PhoneBridge, starting the sharing).
+    private var bringingUp: some View {
+        HStack(alignment: .top, spacing: Space.s3) {
+            StatusDot(state: .working)
+            Text("The computer is waking this iPhone…").neo(.small).foregroundStyle(Neo.inkMuted).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private func offline(_ text: String) -> some View {
@@ -243,19 +264,21 @@ struct HomeView: View {
         Card {
             DisclosureGroup(isExpanded: $details) {
                 VStack(alignment: .leading, spacing: Space.s3) {
+                    autoShareSwitch
+                    CardRule()
                     if let c = model.status?.clicker {
-                        detail("Clicker", c.name)
-                        detail("Clicker version", c.fw ?? "Not seen yet")
+                        detail("Tappet Keyboard", c.name)
+                        detail("Tappet Keyboard version", c.fw ?? "Not seen yet")
                         if let fw = c.fw, !fwAtLeast(fw, ClickerFirmware.features) {
-                            Text("Update the Clicker to \(ClickerFirmware.features)").neo(.small).foregroundStyle(Neo.warningText)
+                            Text("Update the Tappet Keyboard to \(ClickerFirmware.features)").neo(.small).foregroundStyle(Neo.warningText)
                         }
                     }
-                    if let p = model.pairing { detail("Server", p.origin.host() ?? p.origin.absoluteString) }
+                    if let p = model.pairing { detail("Tappet", p.origin.host() ?? p.origin.absoluteString) }
                     detail("App version", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–")
                     NavigationLink { SetupView(revisiting: true).neoScreen() } label: { Text("Setup steps") }
                         .buttonStyle(.secondary)
                     if model.status?.clicker != nil {
-                        Button("Detach Clicker") { confirmDetach = true }.buttonStyle(.secondary).disabled(model.acting)
+                        Button("Detach Tappet Keyboard") { confirmDetach = true }.buttonStyle(.secondary).disabled(model.acting)
                     }
                     Button("Unlink this iPhone") { confirmUnlink = true }.buttonStyle(.danger)
                 }
@@ -264,6 +287,24 @@ struct HomeView: View {
                 Text("Details").neo(.heading).foregroundStyle(Neo.ink)
             }
             .tint(Neo.ink)
+        }
+    }
+
+    /// On by default: PhoneBridge brings up iOS's Start Sharing screen whenever it opens with sharing off, so the
+    /// Clicker can start sharing on an iPhone nobody is holding.
+    private var autoShareSwitch: some View {
+        @Bindable var model = model
+        return VStack(alignment: .leading, spacing: Space.s2) {
+            Toggle(isOn: $model.autoShare) {
+                VStack(alignment: .leading, spacing: Space.s1) {
+                    Text("Start sharing when Tappet opens").neo(.bodyStrong).foregroundStyle(Neo.ink)
+                    Text("The Start Sharing screen comes up by itself, so the Tappet Keyboard can show the screen to the AI while you're away.")
+                        .neo(.small).foregroundStyle(Neo.inkMuted).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .tint(Neo.accent)
+            Text("For an iPhone left at home: keep it on the charger and set Settings → Display & Brightness → Auto-Lock to Never.")
+                .neo(.small).foregroundStyle(Neo.inkMuted).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -301,7 +342,7 @@ struct SetupView: View {
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
         }
-        .navigationTitle(revisiting ? "Setup steps" : "PhoneBridge")
+        .navigationTitle(revisiting ? "Setup steps" : "Tappet")
         .navigationBarTitleDisplayMode(revisiting ? .inline : .large)
         .safeAreaInset(edge: .bottom) {
             if !revisiting {
@@ -340,20 +381,20 @@ struct SetupView: View {
         }
         let screenDetail: String? = switch probe.sharing {
         case .live: nil
-        case .starting: "Connecting to esp-auto…"
+        case .starting: "Connecting to Tappet…"
         case .error: "Screen sharing stopped. Start it again."
-        case .off: "Tap below, then Start Broadcast. PhoneBridge only sends the screen when the AI asks for it."
+        case .off: "Tap below, then Start Sharing. Tappet only sends the screen when the AI asks for it."
         }
         let clicker: StampState = model.clickerConnected ? .done : .needsYou
         return [
-            StepRow(id: "linked", title: "Linked to esp-auto", detail: model.status?.me.map { "Linked as \($0.name)" }, state: .done),
+            StepRow(id: "linked", title: "Linked to Tappet", detail: model.status?.me.map { "Linked as \($0.name)" }, state: .done),
             StepRow(id: "screen", title: "AI can see the screen", detail: screenDetail, state: screen),
             StepRow(id: "permissions", title: "AssistiveTouch on",
                     detail: probe.assistiveReady ? nil
-                        : "The Clicker needs it. Settings → Accessibility → Touch → AssistiveTouch → On. Then turn off Always Show Menu so the round button stays hidden.",
+                        : "The Tappet Keyboard needs it. Settings → Accessibility → Touch → AssistiveTouch → On. Then turn off Always Show Menu so the round button stays hidden.",
                     state: probe.assistiveReady ? .done : .needsYou),
-            StepRow(id: "clicker", title: "Clicker attached",
-                    detail: model.clickerConnected ? card.name : (card == .none ? "Attach a Clicker so the AI can tap on this iPhone." : card.line),
+            StepRow(id: "clicker", title: "Tappet Keyboard attached",
+                    detail: model.clickerConnected ? card.name : (card == .none ? "Attach a Tappet Keyboard so the AI can tap and type on this phone." : card.line),
                     state: clicker),
         ]
     }
@@ -371,7 +412,7 @@ struct SetupView: View {
                 .padding(.top, Space.s2)
             case "clicker":
                 switch model.clickerCard.action {
-                case .attach: Button("Attach Clicker") { Haptics.primary(); attach = AttachRequest(entry: .attach) }.buttonStyle(.primary)
+                case .attach: Button("Attach Tappet Keyboard") { Haptics.primary(); attach = AttachRequest(entry: .attach) }.buttonStyle(.primary)
                 case .finish: Button("Finish") { Haptics.primary(); attach = AttachRequest(entry: .finish) }.buttonStyle(.primary)
                 case .useHere: Button("Use it here") { Task { await model.useHere() } }.buttonStyle(.primary).disabled(model.acting)
                 case nil: EmptyView()

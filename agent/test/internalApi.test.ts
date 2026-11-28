@@ -55,4 +55,17 @@ describe("InternalApi", () => {
     const err = await new InternalApi("https://hub.test", "tok", hang, 50).call("POST", "/internal/rigs/r/frame", {}).catch((e: unknown) => e);
     expect((err as Error).message).toBe("internal: POST /internal/rigs/r/frame got no answer within 0.05 s");
   });
+
+  it("a caller's signal (the run's cancel) ends an approval long-poll at once, well before its timeout", async () => {
+    const hang = ((_: unknown, init?: RequestInit) => new Promise<Response>((_r, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+    })) as typeof fetch;
+    const ctl = new AbortController();
+    const started = Date.now();
+    const p = new InternalApi("https://hub.test", "tok", hang).waitApproval("ap_1", 25_000, ctl.signal).catch((e: unknown) => e);
+    setTimeout(() => ctl.abort(), 10);
+    const err = await p;
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect((err as Error).message).toBe("internal: GET /internal/approvals/ap_1 was cancelled");
+  });
 });

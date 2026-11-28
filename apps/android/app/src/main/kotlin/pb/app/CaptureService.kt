@@ -1,17 +1,21 @@
 package pb.app
 
 import android.app.Activity
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.ClipData
+import android.content.BroadcastReceiver
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Point
 import android.hardware.display.DisplayManager
@@ -25,6 +29,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
@@ -34,6 +39,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pb.core.Caps
 import pb.core.FrameErrorCode
@@ -52,7 +59,12 @@ import pb.core.SaveImageErrorCode
 import pb.core.SaveImageResult
 import pb.core.Screen
 import pb.core.ScreenshotName
+import pb.core.ScreenFacts
+import pb.core.ScreenReport
 import pb.core.Shot
+import pb.core.Wake
+import pb.core.WakeOutcome
+import pb.core.Messages
 import pb.core.TreeRead
 import pb.core.TreeSource
 
@@ -64,6 +76,12 @@ import pb.core.TreeSource
  * fallback, only on Android 10 or with the accessibility service off: then the screen is mirrored into an
  * ImageReader that keeps only the newest image, and the service also has the mediaProjection type. With no source
  * left the service stops and the phone goes offline.
+ *
+ * Unattended use (caps.wake): it reports the screen (`state`: on, locked, PIN set) after each hello and on every
+ * change (screen on/off and user-present broadcasts, registered here because this service lives as long as the socket,
+ * plus a slow re-read for locks that happen with no broadcast), and answers wake_req through [TreeService] and
+ * [WakeActivity]. START_STICKY, so Android brings it back after killing the process; [StartReceiver] does after a
+ * restart or an update.
  */
 class CaptureService : Service(), PhoneProtocol.Port {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -78,6 +96,14 @@ class CaptureService : Service(), PhoneProtocol.Port {
     private var size = Point()
     /** Set when the user stopped sharing on purpose, so no "tap to resume" notification. */
     private var userStopped = false
+    private val report = ScreenReport()
+    private val screenEvents = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            pushState()
+            // The lock often engages a moment after the screen goes off: read again shortly.
+            main.postDelayed({ pushState() }, STATE_RECHECK_MS)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -87,19 +113,31 @@ class CaptureService : Service(), PhoneProtocol.Port {
         handler = Handler(thread.looper)
         instance = this
         PhoneState.update { it.copy(online = true) }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT)
+        }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenEvents, filter, RECEIVER_NOT_EXPORTED) else registerReceiver(screenEvents, filter)
+        // Locks after a delay (screen already off) and PIN changes send no broadcast.
+        scope.launch { while (isActive) { delay(STATE_POLL_MS); pushState() } }
     }
 
+    /**
+     * START_STICKY while it runs: the phone is meant to stay reachable with nobody there, so if Android kills the
+     * process it restarts the service (intent = null). Stopping on purpose (stopSelf: unlinked, or no frame source
+     * left) is never undone by that.
+     */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        if (intent == null) return restarted()
+        when (intent.action) {
             ACTION_STOP -> { userStopped = true; stopSelf(); return START_NOT_STICKY }
-            ACTION_STOP_SHARING -> { userStopped = true; goForeground(); stopProjection(); return START_NOT_STICKY }
-            ACTION_RECONNECT -> { restartHub(); return START_NOT_STICKY }
+            ACTION_STOP_SHARING -> { userStopped = true; goForeground(); stopProjection(); return START_STICKY }
+            ACTION_RECONNECT -> { restartHub(); return START_STICKY }
             ACTION_RUN -> {
                 // Every startForegroundService must reach startForeground, even when it then stops.
                 goForeground()
                 if (!hasSource()) { stopSelf(); return START_NOT_STICKY }
                 if (hub == null) restartHub()
-                return START_NOT_STICKY
+                return START_STICKY
             }
         }
         val code = intent?.getIntExtra(EXTRA_CODE, Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
@@ -108,8 +146,8 @@ class CaptureService : Service(), PhoneProtocol.Port {
         if (projection != null || code != Activity.RESULT_OK || data == null) {
             // Already capturing, or no consent: satisfy this startForegroundService call and keep what runs.
             goForeground()
-            if (!hasSource()) stopSelf() else if (hub == null) restartHub()
-            return START_NOT_STICKY
+            if (!hasSource()) { stopSelf(); return START_NOT_STICKY } else if (hub == null) restartHub()
+            return START_STICKY
         }
 
         // Android 14+: startForeground with the mediaProjection type must come before getMediaProjection.
@@ -133,11 +171,27 @@ class CaptureService : Service(), PhoneProtocol.Port {
         PhoneState.update { it.copy(capturing = true) }
         getSystemService(NotificationManager::class.java).cancel(NOTIF_STOPPED)
         if (hub == null) restartHub()
-        return START_NOT_STICKY
+        return START_STICKY
+    }
+
+    /**
+     * Android restarted the service after killing the process. Screen sharing is gone with the process; the
+     * accessibility service is rebound by the system, maybe a moment after this. Wait for it up to
+     * [RESTART_SOURCE_WAIT_MS] ([checkSources] runs again when it connects) before giving up.
+     */
+    private fun restarted(): Int {
+        val fg = runCatching { goForeground() }.onFailure { Log.w(TAG, "restart: can't go foreground now: ${it.message}") }.isSuccess
+        if (!fg) { stopSelf(); return START_NOT_STICKY }
+        Log.i(TAG, "restarted by Android (source now: ${hasSource()})")
+        if (hasSource()) { if (hub == null) restartHub() }
+        else main.postDelayed({ checkSources() }, RESTART_SOURCE_WAIT_MS)
+        return START_STICKY
     }
 
     override fun onDestroy() {
         if (instance === this) instance = null
+        runCatching { unregisterReceiver(screenEvents) }
+        main.removeCallbacksAndMessages(null)
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
         hub?.stop()
         display?.release()
@@ -197,6 +251,7 @@ class CaptureService : Service(), PhoneProtocol.Port {
     /** The accessibility service came or went. */
     private fun checkSources() {
         if (!hasSource()) { Log.i(TAG, "no frame source left: going offline"); stopSelf() }
+        else if (hub == null) restartHub()
     }
 
     private fun restartHub() {
@@ -207,6 +262,8 @@ class CaptureService : Service(), PhoneProtocol.Port {
         hub = HubClient(this, scope, pairing, ::hello, protocol,
             onMoved = { main.post { app.controller.onMoved() } },
             onRemoved = { main.post { app.controller.onRemoved(); stopSelf() } },
+            // Right after every hello: the hub knows nothing about the screen yet.
+            onOpened = { client -> synchronized(report) { report.reset(); pushState(client) } },
         ).also { it.start() }
     }
 
@@ -217,9 +274,74 @@ class CaptureService : Service(), PhoneProtocol.Port {
         screen = realSize().let { Screen(it.x, it.y) },
         // events/saveImage/launch: always on in this app version. tree_req/wait_req answer tree_err no_tree while the
         // accessibility service is off, so the caps don't need to track it.
+        // wake: only through the accessibility service (activity start from the background, keep-awake overlay).
         caps = Caps(ocr = true, a11y = TreeService.instance != null, findPointer = false, clipboard = true, events = true, saveImage = true,
-            launch = true),
+            launch = true, wake = TreeService.instance != null),
     )
+
+    // ---- screen state and waking ----
+
+    private fun screenFacts(): ScreenFacts {
+        val km = getSystemService(KeyguardManager::class.java)
+        return ScreenFacts(getSystemService(PowerManager::class.java).isInteractive, km.isKeyguardLocked, km.isDeviceSecure)
+    }
+
+    /** Sends `state` when the screen changed since the last one this socket got. Any thread. */
+    private fun pushState(client: HubClient? = hub) {
+        val c = client ?: return
+        synchronized(report) {
+            val msg = runCatching { report.next(screenFacts()) }.getOrNull() ?: return
+            if (!c.send(Messages.encode(msg))) report.reset() // not sent: the next read (or hello) tries again
+            else Log.i(TAG, "state screenOn=${msg.screenOn} locked=${msg.locked} secure=${msg.secure}")
+        }
+    }
+
+    override fun screen(): ScreenFacts = screenFacts()
+
+    /**
+     * wake_req, as [Wake.plan] decides. The keep-awake deadline is set first (for a dark screen it also turns the screen
+     * on through the overlay's flag), then [WakeActivity] turns the screen on and asks for the unlock prompt when the
+     * screen is off or locked, unless a prompt it asked for earlier is still up (the Clicker may be typing into it).
+     * Answers when [Wake.settle] says so: unlocked, or the PIN prompt up for [Wake.PROMPT_SETTLE_MS]; ok = false after
+     * [Wake.TIMEOUT_MS] or without the accessibility service. [wake] false (keep-awake only): just the deadline moves,
+     * the screen is not turned on, no prompt is asked for, and the answer is the screen as it is, at once.
+     */
+    override suspend fun wake(keepAwakeS: Int, wake: Boolean): WakeOutcome {
+        val before = screenFacts()
+        val svc = TreeService.instance ?: return WakeOutcome(ok = false, screenOn = before.screenOn, locked = before.locked)
+        val t0 = SystemClock.elapsedRealtime()
+        val plan = Wake.plan(wake, before, WakeActivity.prompt.pending)
+        withContext(Dispatchers.Main) {
+            svc.keepAwake(keepAwakeS, turnOn = plan.turnOn)
+            if (plan.startActivity) svc.startWake()
+        }
+        if (!plan.settle) {
+            val out = Wake.keptAwake(before)
+            Log.i(TAG, "keep-awake only before=$before keepAwakeS=$keepAwakeS")
+            return out
+        }
+        val out = Wake.settle(::screenFacts, { WakeActivity.prompt.askedSince(t0) }, SystemClock::elapsedRealtime)
+        Log.i(TAG, "wake before=$before plan=$plan after=$out keepAwakeS=$keepAwakeS ${SystemClock.elapsedRealtime() - t0}ms")
+        pushState()
+        return out
+    }
+
+    /**
+     * A frame while the screen is off: a black image at the screen's size (there is nothing to see, and a capture of a
+     * dark display can fail or show stale content), no OCR, no tree. The `state` message says why.
+     */
+    private fun darkFrame(req: FrameRequest): FrameResult {
+        pushState()
+        val s = realSize()
+        val (w, h) = pb.core.JpegFit.scaledSize(s.x, s.y, req.maxSide)
+        val bitmap = androidx.core.graphics.createBitmap(w, h).apply { eraseColor(Color.BLACK) }
+        val jpeg = FrameEncoder.encode(bitmap, req.maxSide, req.quality) ?: run { bitmap.recycle(); return FrameResult.Err(FrameErrorCode.internal) }
+        if (jpeg.scaled !== bitmap) jpeg.scaled.recycle()
+        bitmap.recycle()
+        Log.i(TAG, "frame ${req.id} screen off: black ${jpeg.w}x${jpeg.h}")
+        return FrameResult.Ok(FrameResponse(id = req.id, ts = System.currentTimeMillis(), w = jpeg.w, h = jpeg.h,
+            jpegB64 = Base64.encodeToString(jpeg.bytes, Base64.NO_WRAP), ocr = emptyList()))
+    }
 
     // ---- capture ----
 
@@ -274,6 +396,7 @@ class CaptureService : Service(), PhoneProtocol.Port {
         val t0 = SystemClock.elapsedRealtime()
         val src = FrameSources.pick(Build.VERSION.SDK_INT, TreeService.instance != null, projection != null)
             ?: return FrameResult.Err(FrameErrorCode.not_broadcasting)
+        if (!getSystemService(PowerManager::class.java).isInteractive) return darkFrame(req)
         // Event-driven settle when asked for and the accessibility service runs; else the fixed settleMs.
         val settle = if (req.quietMs > 0 && TreeService.instance != null) {
             if (TreeService.activity.awaitQuiet(req.quietMs.toLong(), req.maxSettleMs.toLong())) "quiet" else "max"
@@ -392,7 +515,7 @@ class CaptureService : Service(), PhoneProtocol.Port {
 
     override suspend fun setClipboard(text: String): Boolean = withContext(Dispatchers.Main) {
         runCatching {
-            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("PhoneBridge", text))
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Tappet", text))
         }.onFailure { Log.w(TAG, "clipboard refused", it) }.isSuccess
     }
 
@@ -426,11 +549,11 @@ class CaptureService : Service(), PhoneProtocol.Port {
             .setOngoing(true)
         if (projecting) {
             val stop = PendingIntent.getService(this, 1, Intent(this, CaptureService::class.java).setAction(ACTION_STOP_SHARING), PendingIntent.FLAG_IMMUTABLE)
-            b.setContentTitle("PhoneBridge is sharing your screen")
+            b.setContentTitle("Tappet is sharing your screen")
                 .setContentText("The AI sees the screen only while it works on a task")
                 .addAction(Notification.Action.Builder(null, "Stop sharing", stop).build())
         } else {
-            b.setContentTitle("PhoneBridge is linked to esp-auto")
+            b.setContentTitle("This phone is linked to Tappet")
                 .setContentText("The AI sees the screen only while it works on a task")
         }
         return b.build()
@@ -451,6 +574,12 @@ class CaptureService : Service(), PhoneProtocol.Port {
         private const val ACTION_RECONNECT = "pb.app.RECONNECT"
         private const val ACTION_RUN = "pb.app.RUN"
 
+        /** Slow re-read of the screen state (locks that come with no broadcast). */
+        private const val STATE_POLL_MS = 5_000L
+        private const val STATE_RECHECK_MS = 800L
+        /** After a restart by Android: how long to wait for the accessibility service to come back. */
+        private const val RESTART_SOURCE_WAIT_MS = 15_000L
+
         @Volatile private var instance: CaptureService? = null
 
         /** Screen sharing consent came back: start (or add) the projection. */
@@ -463,17 +592,12 @@ class CaptureService : Service(), PhoneProtocol.Port {
             if (instance != null) ctx.startService(Intent(ctx, CaptureService::class.java).setAction(ACTION_STOP))
         }
 
-        /** Ends screen sharing only; the phone stays online when accessibility screenshots remain. */
-        fun stopSharing(ctx: Context) {
-            if (instance != null) ctx.startService(Intent(ctx, CaptureService::class.java).setAction(ACTION_STOP_SHARING))
-        }
-
         /**
          * Starts the service without screen sharing when it should run: paired, Android 11+, accessibility service on.
          * Safe to call often. Android may refuse a start from the background; the next call from the app retries.
          */
         fun sync(ctx: Context) {
-            if (instance != null) return
+            if (instance != null) { sourcesChanged(); return }
             val c = ctx.applicationContext
             if (!FrameSources.shouldRun(c.app.pairing.load() != null, Build.VERSION.SDK_INT, TreeService.instance != null, projecting = false)) return
             try {

@@ -1,5 +1,8 @@
 # Spike results
 
+Superseded 2026-11-14: the agent runs as a local runner on the Mac (docs/local-runner.md), not in a Cloudflare
+Container. S2 below is history, and its spike (`spikes/s2-agent-container/`) has been deleted.
+
 ## S2 — Agent SDK in a Cloudflare Container (lane A) — PASS
 
 **Setup.** Worker `esp-auto-s2-spike` (`spikes/s2-agent-container/`) → `SpikeContainer` (`@cloudflare/containers`

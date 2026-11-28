@@ -10,19 +10,30 @@ import {
   PhoneAck, PhoneHello, type Platform, PointerMode, RigStatus, RunEvent, type SetupProgress, type StoredRunEvent, type UiMessage,
   type ApprovalState, type CreateApprovalRequest, LaunchRequest, LaunchResponse, SaveImageRequest, SaveImageResponse, TreeError, TreeOptions,
   TreeRequest, TreeResponse, type TreeSnapshot, WaitRequest, WaitResponse, type WaitTextResult,
+  type BringUp, type BringUpStep, type DeviceCommand, type DeviceCommandInput, fwAtLeast, LiveFrameRequest, MAX_JPEG_BYTES, type OcrBox,
+  PhoneState, UNLOCK_FW, type UserAction, type UserActions, WakeRequest, WakeResponse,
 } from "@esp-auto/contracts";
+import {
+  BRING_UP_TIMING, GO_HOME, KEEP_AWAKE, LOCK, needsEnter, openAppSequence, runSequence, type Sequence, SHARE_TEXT, SHEET_OUTSIDE_TAP,
+  SHEET_SWIPE_DOWN, UNLOCK_STOP_AFTER,
+} from "@esp-auto/core";
 import { DurableObject } from "cloudflare:workers";
 import { ulid } from "ulid";
 import {
   type AttachState, clearActivePhoneIf, decideApprovalRow, getClicker, getPhone, getRun, insertApproval, insertRunEvent, isTerminal,
-  listClickerPhones, markAttached, phoneIdOfHub, runTaskText, setActivePhoneRow, setClickerHello, setPhonePlatform, setRigPlatform,
-  setRunStatusIf,
+  listClickerPhones, markAttached, phoneIdOfHub, type PhoneRow, runTaskText, setActivePhoneRow, setClickerHello, setPhonePlatform, setPhoneSharePoint,
+  setPhoneUnlockEnter, setRigPlatform, setRunStatusIf,
 } from "../db.js";
 import { ApprovalBook, DEFAULT_WAIT_MS, MAX_WAIT_MS } from "./approvals.js";
 import type { Env } from "../env.js";
-import { FRAME_BASE_MS, storeFrame } from "./frames.js";
+import { type BringUpHost, type BringUpOptions, type BringUpTiming, runBringUp, runUnlock, type WakeAnswer } from "./bringUp.js";
+import { decodeBase64, FRAME_BASE_MS, storeFrame } from "./frames.js";
 import { ACK_BASE_MS, ackTimeoutMs, Pending } from "./pending.js";
 import { clickerDisplayName, IDLE_RUN, nameFromHello, nextUiRun, type UiCommand, uiCommand, type UiRunState, UiThrottle } from "./ui.js";
+import {
+  centreOf, findText, isSecretCommand, minutesUntilNextTry, pushUserAction, recentTries, type ScreenInfo, screenInfo, screenOf, sheetStop, TEXT,
+  userAction,
+} from "./unattended.js";
 
 export type SocketRole = "bridge" | "phone" | "ui";
 export const ROLE_HEADER = "X-Hub-Role";
@@ -46,8 +57,14 @@ export const CLOSE_REMOVED = HUB_CLOSE.removed;
 export const CLOSE_MOVED = HUB_CLOSE.moved;
 /** The phone apps ping every 10 s and the firmware every 20 s; a socket silent this long is treated as gone. */
 export const IDLE_MS = 30_000;
-/** Commands per second per Clicker. */
+/** Commands per second per Clicker from the AI (and routines); the person has a budget of their own. */
 export const RATE_LIMIT = 10;
+/** Commands per second per Clicker from the person (remote control on the website, the phone's test tap). */
+export const PERSON_RATE_LIMIT = 10;
+/** A live frame (remote control) that takes longer fails timeout; the phone socket stays open. */
+export const LIVE_FRAME_MS = 4_000;
+/** Where a command comes from: the AI or a routine (paused applies), the person, or the hub itself (bring-up, mode sync). */
+export type CommandSource = "ai" | "person" | "hub";
 /** How long the phone gets to save a screenshot to its gallery. */
 export const SAVE_IMAGE_MS = 15_000;
 /** How long the phone gets to open an app by name. */
@@ -55,7 +72,7 @@ export const LAUNCH_MS = 10_000;
 /** The cached roster is reloaded from D1 at least this often. */
 export const ROSTER_TTL_MS = 30_000;
 /** "Use it here" between two phones of the same kind needs select_phone (fw ≥ 0.3.0). */
-export const SAME_KIND_TEXT = "Update the Clicker to 0.3.0 to switch between two iPhones (or two Android phones).";
+export const SAME_KIND_TEXT = "Update the Tappet Keyboard to 0.3.0 to switch between two iPhones (or two Android phones).";
 
 /** WaitRequest without the envelope: what waitText accepts (plus runId), with the contract defaults. */
 export const WaitOptions = WaitRequest.omit({ t: true, id: true });
@@ -63,17 +80,22 @@ export const WaitOptions = WaitRequest.omit({ t: true, id: true });
 export { MODE_FOR_PLATFORM };
 
 /** Phone capabilities from its hello that change what the hub may ask of it (absent = false, e.g. iOS). */
-interface PhoneCaps { events: boolean; saveImage: boolean; launch: boolean }
+interface PhoneCaps { events: boolean; saveImage: boolean; launch: boolean; wake?: boolean }
 
-/** What one phone's hello said, and when it was last heard from. */
-interface PhoneInfo { platform?: Platform; screen?: { w: number; h: number }; appVer?: string; caps?: PhoneCaps; lastSeen: number | null }
+/**
+ * What one phone's hello said, and when it was last heard from. state = its last PhoneState / wake answer (caps.wake);
+ * it is dropped when the phone's socket goes, so an offline phone's screen is unknown.
+ */
+interface PhoneInfo { platform?: Platform; screen?: { w: number; h: number }; appVer?: string; caps?: PhoneCaps; lastSeen: number | null;
+  state?: ScreenInfo }
 
-/** One of the hub's phones as D1 knows it (phones). */
-interface RosterPhone { id: string; name: string; platform: Platform; attach: AttachState | null; setup: SetupProgress }
+/** One of the hub's phones as D1 knows it (phones). unlockEnter / sharePoint: migrations/0005 (never the code itself). */
+interface RosterPhone { id: string; name: string; platform: Platform; attach: AttachState | null; setup: SetupProgress;
+  unlockEnter?: boolean | null; sharePoint?: { x: number; y: number } | null }
 
-/** What the Clicker's last hello and events said. */
+/** What the Clicker's last hello and events said. secrets (fw ≥ UNLOCK_FW): the phones it holds an unlock code for. */
 interface BridgeState { fw?: string; mode?: PointerMode; bleConnected: boolean; lastSeen: number | null; mac?: string;
-  hw?: ClickerHw; activePhone?: string | null; peerPhone?: string | null; phones?: string[] }
+  hw?: ClickerHw; activePhone?: string | null; peerPhone?: string | null; phones?: string[]; secrets?: string[] }
 
 interface HubState {
   rigId: string | null;
@@ -94,15 +116,55 @@ interface HubState {
   modeOverride: PointerMode | null;
   /** What the Clicker's screen shows for the run this hub holds (or held last). */
   ui: UiRunState;
+  /** Per run: what the person did on the phone since the AI's last request (USER_ACTIONS_HEADER), oldest first. */
+  userActions: Record<string, UserAction[]>;
+  /** Per phone: when the unlock code was typed (UNLOCK_MAX_ATTEMPTS per UNLOCK_WINDOW_MS, whoever asked). */
+  unlockTries: Record<string, number[]>;
+  /**
+   * Per phone: unlock tries in a row not followed by evidence that the phone opened (the stop after failures,
+   * UNLOCK_STOP_AFTER; bringUp.ts says what counts). Absent = 0. Cleared by saving (or forgetting) the code, by the phone
+   * reporting locked:false, or by its socket coming online after being offline (a phone without caps.wake).
+   */
+  unlockFails: Record<string, number>;
+  /** Per phone: when the automatic bring-up last ran (at most once per BRING_UP_TIMING.autoCooldownMs). */
+  autoBringUpAt: Record<string, number>;
+  /**
+   * Per phone: the owner locked it (POST …/lock), so no keep-awake is sent until the owner acts on it again (a command,
+   * Wake, Unlock) or a task other than `runId` (the one running when it was locked) uses it.
+   */
+  keepAwakeOff: Record<string, { runId: string | null }>;
+}
+
+/**
+ * A bring-up or an explicit unlock running on a hub (one at a time). While it runs the person's commands are refused
+ * (busy) and the AI's wait, so nothing lands between the prompt keys and the code.
+ */
+interface UnattendedOp {
+  kind: "bring_up" | "unlock";
+  phoneId: string;
+  phoneName: string;
+  startedAt: number;
+  done: Promise<void>;
+  /** Set by stop() (paused) or once past the deadline (timeout): the op throws it at its next step. */
+  abort: HubError | null;
+  /** RigStatus.bringUp (bring-ups only), shown from the first step on. */
+  info: BringUp | null;
+  shown: boolean;
 }
 
 /** Stored on the bridge socket: what the hub already asked this connection for (each at most once per target). */
 interface BridgeAttachment { modeSent?: PointerMode; selectSent?: string }
 
+/** A live frame: the JPEG bytes and what the headers say. Nothing of it is stored. */
+export interface LiveFrame { jpeg: Uint8Array; w: number; h: number; ts: number }
+
 const initialState = (): HubState => ({ rigId: null, paused: false, activeRunId: null, bridge: { bleConnected: false, lastSeen: null },
-  phones: {}, roster: null, rosterAt: null, activePhoneId: null, clicker: null, modeOverride: null, ui: { ...IDLE_RUN } });
+  phones: {}, roster: null, rosterAt: null, activePhoneId: null, clicker: null, modeOverride: null, ui: { ...IDLE_RUN }, userActions: {},
+  unlockTries: {}, unlockFails: {}, autoBringUpAt: {}, keepAwakeOff: {} });
 
 const phoneTag = (phoneId: string): string => `phone:${phoneId}`;
+const rosterPhone = (p: PhoneRow): RosterPhone => ({ id: p.id, name: p.name, platform: p.platform, attach: p.attachState, setup: p.setup,
+  unlockEnter: p.unlockEnter, sharePoint: p.sharePoint });
 const uiTag = (phoneId: string): string => `ui-phone:${phoneId}`;
 
 export class DeviceHub extends DurableObject<Env> {
@@ -119,9 +181,33 @@ export class DeviceHub extends DurableObject<Env> {
   bridgeIdleMs = IDLE_MS;
   /** Roster cache lifetime; tests lower it. */
   rosterTtlMs = ROSTER_TTL_MS;
+  /** Live frame soft timeout; tests lower it. */
+  liveFrameMs = LIVE_FRAME_MS;
+  /** Bring-up timings; tests lower them. */
+  bringUpTiming: BringUpTiming = { ...BRING_UP_TIMING };
+  /** Multiplies the pauses inside key sequences (tests use a small value). */
+  sequenceScale = 1;
   protected readonly pending = new Pending();
   private queue: Promise<unknown> = Promise.resolve();
+  /** Every command to the Clicker goes through this chain (one at a time), the AI's after its place in `queue`. */
+  private clickerChain: Promise<unknown> = Promise.resolve();
   private recentSends: number[] = [];
+  private personSends: number[] = [];
+  /** Per phone: the live frame on its way (callers in the meantime share it). */
+  private readonly liveInFlight = new Map<string, Promise<LiveFrame>>();
+  /** The bring-up or explicit unlock running now (one per hub). */
+  private op: UnattendedOp | null = null;
+  /** Per phone: the iPhone app's last share-prompt report. */
+  private readonly sharePrompts = new Map<string, { state: "shown" | "stopped"; at: number }>();
+  /**
+   * Phones whose socket just opened with no other socket of theirs open (they came online after being offline); taken
+   * by their hello. In memory: a hibernation in between only loses evidence for the stop after failures (safe side).
+   */
+  private readonly cameOnline = new Set<string>();
+  /** Per phone: when wake_req keep-awake was last sent. */
+  private readonly keptAwakeAt = new Map<string, number>();
+  /** Wakes everyone waiting for something a phone says (hello, state, wake, share prompt) or a socket going away. */
+  private readonly signals = new Set<() => void>();
   protected approvals: ApprovalBook;
   private readonly uiThrottle = new UiThrottle();
   private uiTimer: ReturnType<typeof setTimeout> | null = null;
@@ -147,6 +233,11 @@ export class DeviceHub extends DurableObject<Env> {
     const { phone: _p, platform: _pl, ...stored } = JSON.parse(row.v) as Partial<HubState> & { phone?: unknown; platform?: unknown };
     const s = { ...initialState(), ...stored };
     s.roster = s.roster?.map((r) => ({ ...r, attach: r.attach ?? null, setup: r.setup ?? {} })) ?? null;
+    s.userActions ??= {};
+    s.unlockTries ??= {};
+    s.unlockFails ??= {};
+    s.autoBringUpAt ??= {};
+    s.keepAwakeOff ??= {};
     return s;
   }
 
@@ -200,7 +291,7 @@ export class DeviceHub extends DurableObject<Env> {
       const phone = await getPhone(this.env.DB, own);
       const mine = phone && phone.clickerId === null ? [phone] : [];
       next = this.update((st) => {
-        st.roster = mine.map((p) => ({ id: p.id, name: p.name, platform: p.platform, attach: p.attachState, setup: p.setup }));
+        st.roster = mine.map(rosterPhone);
         st.rosterAt = now;
         st.activePhoneId = mine[0]?.id ?? null;
         st.clicker = null;
@@ -209,7 +300,7 @@ export class DeviceHub extends DurableObject<Env> {
       const rigId = this.rigId();
       const [phones, clicker] = await Promise.all([listClickerPhones(this.env.DB, rigId), getClicker(this.env.DB, rigId)]);
       next = this.update((st) => {
-        st.roster = phones.map((p) => ({ id: p.id, name: p.name, platform: p.platform, attach: p.attachState, setup: p.setup }));
+        st.roster = phones.map(rosterPhone);
         st.rosterAt = now;
         const active = clicker?.activePhoneId ?? null;
         st.activePhoneId = active && phones.some((p) => p.id === active) ? active : null;
@@ -325,14 +416,21 @@ export class DeviceHub extends DurableObject<Env> {
         bleConnected: bridgeOnline && s.bridge.bleConnected, lastSeen: clickerHub ? this.lastSeen("bridge", s.bridge.lastSeen) : null },
       phone: { online: active ? this.socket(phoneTag(active)) !== null : false, platform: info?.platform ?? s.roster?.find((p) => p.id === active)?.platform,
         screen: info?.screen, appVer: info?.appVer, lastSeen: active ? phoneLastSeen(active) : null },
-      phones: s.roster?.map((p) => ({ id: p.id, name: p.name, platform: p.platform, online: this.socket(phoneTag(p.id)) !== null,
-        // On a phone-only hub no Clicker serves the phone, so it is never "active".
-        active: clickerHub && p.id === active, lastSeen: phoneLastSeen(p.id), setup: p.setup, attach: p.attach,
-        clickerConnected: this.clickerConnected(s, p) })),
+      phones: s.roster?.map((p) => {
+        const online = this.socket(phoneTag(p.id)) !== null;
+        // unattended: screen only while its socket is open (absent = unknown); passcode from the Clicker's hello.
+        const screen = online ? screenOf(s.phones[p.id]?.state) : undefined;
+        return { id: p.id, name: p.name, platform: p.platform, online,
+          // On a phone-only hub no Clicker serves the phone, so it is never "active".
+          active: clickerHub && p.id === active, lastSeen: phoneLastSeen(p.id), setup: p.setup, attach: p.attach,
+          clickerConnected: this.clickerConnected(s, p), ...(screen ? { screen } : {}),
+          passcode: clickerHub && (s.bridge.secrets ?? []).includes(p.id), shareLearned: !!p.sharePoint };
+      }),
       clicker: clickerHub && s.clicker
         ? { id: this.rigId(), name: clickerDisplayName(s.clicker.name, s.bridge.mac), fw, features: clickerFeatures(fw),
           ...(s.bridge.hw ?? s.clicker.hw ? { hw: s.bridge.hw ?? s.clicker.hw } : {}) }
         : null,
+      bringUp: this.op?.kind === "bring_up" && this.op.shown ? this.op.info : null,
     });
   }
 
@@ -379,6 +477,10 @@ export class DeviceHub extends DurableObject<Env> {
     }
     // A new socket replaces only an older socket of the same device: the bridge, or this one phone.
     const tag = phoneId && role === "phone" ? phoneTag(phoneId) : role;
+    if (role === "phone" && phoneId) {
+      if (this.ctx.getWebSockets(tag).length === 0) this.cameOnline.add(phoneId);
+      else this.cameOnline.delete(phoneId);
+    }
     for (const old of this.ctx.getWebSockets(tag)) {
       this.socketGone(old, role);
       try { old.close(CLOSE_REPLACED, "replaced by a newer connection"); } catch { /* already closed */ }
@@ -430,7 +532,7 @@ export class DeviceHub extends DurableObject<Env> {
       await this.tryRoster();
       const s = this.update((st) => {
         st.bridge = { fw: h.fw, mode: h.mode, bleConnected: h.bleConnected, lastSeen: now, mac: h.mac, hw: h.hw,
-          activePhone: h.activePhone, peerPhone: h.peerPhone, phones: h.phones };
+          activePhone: h.activePhone, peerPhone: h.peerPhone, phones: h.phones, secrets: h.secrets };
       });
       await this.storeHello(s, h);
       if (await this.syncMode()) await this.syncSelection();
@@ -487,15 +589,53 @@ export class DeviceHub extends DurableObject<Env> {
       else if (typeof id === "string") this.pending.reject(id, new HubError("internal", `invalid ${t} from phone`));
       return;
     }
+    if (t === "state" || t === "wake") {
+      // unattended: the screen as the app reports it. A wake answer nobody waits for (keep-awake) still updates it.
+      const parsed = t === "state" ? PhoneState.safeParse(msg) : WakeResponse.safeParse(msg);
+      if (!parsed.success) return;
+      if (parsed.data.t === "wake") this.pending.resolve(parsed.data.id, parsed.data);
+      const d = parsed.data;
+      this.update((s) => {
+        const info = s.phones[phoneId] ?? { lastSeen: Date.now() };
+        info.state = screenInfo({ screenOn: d.screenOn, locked: d.locked, ...("secure" in d && d.secure !== undefined ? { secure: d.secure } : {}) },
+          Date.now(), info.state);
+        s.phones[phoneId] = info;
+        // Evidence that the phone opened: the stop after failures starts over.
+        if (!d.locked) delete s.unlockFails[phoneId];
+      });
+      this.signal();
+      return;
+    }
     const hello = PhoneHello.safeParse(msg);
     if (hello.success) {
       const h = hello.data;
+      const cameOnline = this.cameOnline.delete(phoneId);
       this.update((s) => {
         s.phones[phoneId] = { platform: h.platform, screen: h.screen, appVer: h.appVer,
-          caps: { events: h.caps.events, saveImage: h.caps.saveImage, launch: h.caps.launch }, lastSeen: Date.now() };
+          caps: { events: h.caps.events, saveImage: h.caps.saveImage, launch: h.caps.launch, wake: h.caps.wake }, lastSeen: Date.now() };
+        // Came online after being offline: evidence that it opened (an iPhone that started sharing, an Android app that
+        // reconnected), for the stop after failures. A phone with caps.wake reports its lock state: only locked:false counts.
+        if (cameOnline && !h.caps.wake) delete s.unlockFails[phoneId];
       });
+      this.signal();
       await this.adoptPhonePlatform(phoneId, h.platform);
     }
+  }
+
+  /** Wakes every waitFor (something a phone said, or a socket went away). */
+  private signal(): void {
+    for (const f of [...this.signals]) f();
+  }
+
+  /** Resolves true once cond() holds (checked now and on every signal), false after ms. */
+  private waitFor(cond: () => boolean, ms: number): Promise<boolean> {
+    if (cond()) return Promise.resolve(true);
+    return new Promise<boolean>((resolve) => {
+      const done = (v: boolean) => { clearTimeout(timer); this.signals.delete(check); resolve(v); };
+      const check = () => { if (cond()) done(true); };
+      const timer = setTimeout(() => done(cond()), Math.max(0, ms));
+      this.signals.add(check);
+    });
   }
 
   /**
@@ -548,7 +688,7 @@ export class DeviceHub extends DurableObject<Env> {
     const sent = (ws.deserializeAttachment() ?? {}) as BridgeAttachment;
     if (sent.modeSent === want) return false;
     ws.serializeAttachment({ ...sent, modeSent: want } satisfies BridgeAttachment);
-    this.command({ cmd: { op: "set_mode", mode: want } }, true).catch((e: unknown) => {
+    this.command({ cmd: { op: "set_mode", mode: want } }, "ai", true).catch((e: unknown) => {
       console.warn(`clicker ${this.rigId()}: set_mode ${want} failed`, e);
       try { ws.serializeAttachment({ ...(ws.deserializeAttachment() ?? {}), modeSent: undefined } satisfies BridgeAttachment); } catch { /* socket gone */ }
     });
@@ -576,7 +716,7 @@ export class DeviceHub extends DurableObject<Env> {
     const sent = (ws.deserializeAttachment() ?? {}) as BridgeAttachment;
     if (sent.selectSent === key) return;
     ws.serializeAttachment({ ...sent, selectSent: key } satisfies BridgeAttachment);
-    this.command({ cmd: { op: "select_phone", phoneId: want, keep } }, true).catch((e: unknown) => {
+    this.command({ cmd: { op: "select_phone", phoneId: want, keep } }, "ai", true).catch((e: unknown) => {
       console.warn(`clicker ${this.rigId()}: select_phone ${want ?? "none"} failed`, e);
       try { ws.serializeAttachment({ ...(ws.deserializeAttachment() ?? {}), selectSent: undefined } satisfies BridgeAttachment); } catch { /* socket gone */ }
     });
@@ -628,22 +768,22 @@ export class DeviceHub extends DurableObject<Env> {
    * `attach` (a phone being attached right now) skips the last two: the phone is setting up Bluetooth anyway.
    */
   async useClicker(phoneId: string, opts: { attach?: boolean } = {}): Promise<{ ok: true; status: RigStatus } | { ok: false; conflict: string }> {
-    if (!this.isClickerHub()) throw new HubError("needs_clicker", "Attach a Clicker so the AI can work on this phone.");
+    if (!this.isClickerHub()) throw new HubError("needs_clicker", "Attach a Tappet Keyboard so the AI can work on this phone.");
     const s = await this.ensureRoster(true);
     const phone = s.roster?.find((p) => p.id === phoneId);
     if (!phone) throw new HubError("not_found", "That phone isn't in your account any more.");
-    if (await this.runHolds()) throw new HubError("busy", "A task is using this Clicker. Stop it or wait for it to finish.");
+    if (await this.runHolds()) throw new HubError("busy", "A task is using this Tappet Keyboard. Stop it or wait for it to finish.");
     const current = s.roster?.find((p) => p.id === s.activePhoneId) ?? null;
     if (!opts.attach && current?.id !== phone.id) {
       if (!s.phones[phone.id]) {
-        throw new HubError("bad_request", `${phone.name} hasn't connected yet. Open PhoneBridge on it (on an iPhone, start `
+        throw new HubError("bad_request", `${phone.name} hasn't connected yet. Open Tappet on it (on an iPhone, start `
           + "sharing the screen), then try again.");
       }
       if (current && current.platform === phone.platform && !clickerFeatures(this.fw(s)).selectPhone) {
         return { ok: false, conflict: SAME_KIND_TEXT };
       }
     }
-    if (!(await setActivePhoneRow(this.env.DB, this.rigId(), phone.id, phone.platform))) throw new HubError("not_found", "Clicker");
+    if (!(await setActivePhoneRow(this.env.DB, this.rigId(), phone.id, phone.platform))) throw new HubError("not_found", "Tappet Keyboard");
     this.update((st) => { st.activePhoneId = phone.id; st.modeOverride = null; });
     if (await this.syncMode()) await this.syncSelection();
     await this.promoteAttached();
@@ -684,7 +824,7 @@ export class DeviceHub extends DurableObject<Env> {
 
   /**
    * Legacy DELETE /api/rigs/:rigId/phones/:phoneId: removes one of the Clicker's phones, never the served phone, never
-   * the last one. Deletes its phones row, closes its sockets (CLOSE_REMOVED) and pushes the new status. `conflict`
+   * the last one. Deletes its phones (and legacy rig_phones) row, closes its sockets (CLOSE_REMOVED) and pushes the new status. `conflict`
    * carries the reason for a 409; not_found for a phone of another Clicker.
    */
   async removePhone(phoneId: string): Promise<{ ok: true } | { ok: false; conflict: string }> {
@@ -692,10 +832,14 @@ export class DeviceHub extends DurableObject<Env> {
     const phone = s.roster?.find((p) => p.id === phoneId);
     if (!phone) throw new HubError("not_found", "That phone isn't in your account any more.");
     if (phone.id === this.activeId(s)) {
-      return { ok: false, conflict: `${phone.name} has the Clicker. Tap Use it here on another phone first, then remove this one.` };
+      return { ok: false, conflict: `${phone.name} has the Tappet Keyboard. Tap Use it here on another phone first, then remove this one.` };
     }
-    if ((s.roster?.length ?? 0) <= 1) return { ok: false, conflict: `${phone.name} is the only phone on this Clicker.` };
-    await this.env.DB.prepare("DELETE FROM phones WHERE id = ? AND clicker_id = ?").bind(phone.id, this.rigId()).run();
+    if ((s.roster?.length ?? 0) <= 1) return { ok: false, conflict: `${phone.name} is the only phone on this Tappet Keyboard.` };
+    // Its legacy rig_phones row goes too (as in db.deletePhoneRow), so a rollback to the previous Worker can't bring its token back.
+    await this.env.DB.batch([
+      this.env.DB.prepare("DELETE FROM phones WHERE id = ? AND clicker_id = ?").bind(phone.id, this.rigId()),
+      this.env.DB.prepare("DELETE FROM rig_phones WHERE id = ? AND rig_id = ?").bind(phone.id, this.rigId()),
+    ]);
     await this.phoneLeft(phone.id, CLOSE_REMOVED);
     return { ok: true };
   }
@@ -774,7 +918,14 @@ export class DeviceHub extends DurableObject<Env> {
 
   private socketGone(ws: WebSocket, role: "bridge" | "phone"): void {
     const code = role === "bridge" ? "bridge_offline" : "phone_offline";
-    this.pending.rejectSocket(ws, () => new HubError(code, role === "phone" ? "The phone isn't connected. Open PhoneBridge on it." : "The Clicker is offline. Check that it is plugged in and on Wi-Fi."));
+    this.pending.rejectSocket(ws, () => new HubError(code, role === "phone" ? "The phone isn't connected. Open Tappet on it." : "The Tappet Keyboard is offline. Check that it is plugged in and on Wi-Fi."));
+    if (role === "phone") {
+      // Its screen state goes with it: an offline phone's screen is unknown.
+      const id = this.phoneIdOf(ws);
+      if (id && this.state().phones[id]?.state) this.update((s) => { if (s.phones[id]) delete s.phones[id].state; }, false);
+      if (id) this.keptAwakeAt.delete(id);
+    }
+    this.signal();
   }
 
   // ── the Clicker's screen (ui, fw ≥ 0.3.0) ─────────────────────────────────
@@ -814,7 +965,7 @@ export class DeviceHub extends DurableObject<Env> {
       ws.send(JSON.stringify(env));
       console.log(`clicker ${this.rigId()}: ui ${JSON.stringify(cmd)}`);
     } catch (e) {
-      this.pending.reject(env.id, new HubError("bridge_offline", "The Clicker went offline. Check that it is plugged in and on Wi-Fi."));
+      this.pending.reject(env.id, new HubError("bridge_offline", "The Tappet Keyboard went offline. Check that it is plugged in and on Wi-Fi."));
       console.warn(`clicker ${this.rigId()}: ui not sent`, e);
     }
   }
@@ -839,54 +990,134 @@ export class DeviceHub extends DurableObject<Env> {
     return run;
   }
 
-  private takeRateSlot(): void {
+  /** One rate budget per source (the AI and the person can't starve each other); the hub's own commands take none. */
+  private takeRateSlot(source: CommandSource): void {
+    if (source === "hub") return;
     const now = Date.now();
-    this.recentSends = this.recentSends.filter((t) => now - t < 1000);
-    if (this.recentSends.length >= RATE_LIMIT) throw new HubError("busy", "Too many actions at once. Wait a moment, then try again.");
-    this.recentSends.push(now);
+    const recent = (source === "person" ? this.personSends : this.recentSends).filter((t) => now - t < 1000);
+    if (source === "person") this.personSends = recent;
+    else this.recentSends = recent;
+    if (recent.length >= (source === "person" ? PERSON_RATE_LIMIT : RATE_LIMIT)) {
+      throw new HubError("busy", "Too many actions at once. Wait a moment, then try again.");
+    }
+    recent.push(now);
   }
 
+  /** Runs `task` when every Clicker command before it has been acked (one command on the Clicker at a time). */
+  private withClicker<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.clickerChain.then(task, task);
+    this.clickerChain = run.catch(() => undefined);
+    return run;
+  }
+
+  /** The AI's (or a routine's) command: refused while paused, in order with its frames, trees and waits. */
   async sendCommand(input: unknown): Promise<DeviceAck> {
-    return this.command(input, false);
+    return this.command(input, "ai");
   }
 
-  /** `internal`: the hub's own set_mode (syncMode), which doesn't count as a hand-set mode override. */
-  private async command(input: unknown, internal: boolean): Promise<DeviceAck> {
+  /**
+   * The person's own command (remote control on the website, the phone's test tap). Not refused while paused (Stop stops
+   * the AI, not the owner); its own rate budget; it does not wait behind the AI's frames or phone-side waits, only behind
+   * the Clicker command in flight. While a task holds the hub it is recorded in it (RunEvent user_action) and the AI is
+   * told on its next request (USER_ACTIONS_HEADER). A runId in the input is ignored.
+   */
+  async personCommand(input: unknown): Promise<DeviceAck> {
+    const parsed = CommandInput.safeParse(input);
+    if (!parsed.success) throw new HubError("bad_request", parsed.error.issues.map((i) => i.message).join("; "));
+    const { cmd } = parsed.data;
+    const active = this.activeId(this.state());
+    // On a phone that says its lock screen is up, a tap, key or text may be the PIN itself (PIN-pad taps give the code
+    // away by position): it is sent, but not recorded, not pushed to viewers and not told to the AI. An iPhone reports
+    // no lock state, so there this can't be told apart.
+    // A pattern lock is drawn with a swipe; a long press can be part of a PIN too.
+    const onLockScreen = active !== null && this.phoneWs(active) !== null && this.state().phones[active]?.state?.locked === true
+      && (cmd.op === "tap" || cmd.op === "type" || cmd.op === "key" || cmd.op === "swipe" || cmd.op === "long_press");
+    const ack = await this.command({ cmd }, "person");
+    const runId = this.state().activeRunId;
+    if (active) {
+      this.keepAwakeOn(active);
+      this.keepAwake(active);
+    }
+    if (onLockScreen) return ack;
+    if (runId && (await this.runHolds().catch(() => false))) {
+      this.update((s) => { s.userActions[runId] = pushUserAction(s.userActions[runId], userAction(cmd, ack.ok, Date.now())); }, false);
+      await this.appendRunEvent(runId, { type: "user_action", cmd, ok: ack.ok })
+        .catch((e: unknown) => console.warn(`hub ${this.rigId()}: user_action not recorded`, e));
+    }
+    return ack;
+  }
+
+  /**
+   * What the person did during `runId` since the last call (USER_ACTIONS_HEADER), and forgets it; null when nothing.
+   * Called by the /internal/rigs/:rigId/* routes for every request that carried runId.
+   */
+  async takeUserActions(runId: string): Promise<UserActions | null> {
+    const list = this.state().userActions[runId];
+    if (!list?.length) return null;
+    this.update((s) => { delete s.userActions[runId]; }, false);
+    return { actions: list };
+  }
+
+  /**
+   * `source` "hub": the hub's own commands (set_mode / select_phone sync, bring-up keys, the unlock code); these may send
+   * set_secret / type_secret. Generic routes never reach that source. `sync`: the hub's set_mode / select_phone, sent
+   * like the AI's (refused while paused, retried on resume) but not a hand-set mode override.
+   */
+  private async command(input: unknown, source: CommandSource, sync = false): Promise<DeviceAck> {
     const parsed = CommandInput.safeParse(input);
     if (!parsed.success) throw new HubError("bad_request", parsed.error.issues.map((i) => i.message).join("; "));
     const { cmd, runId } = parsed.data;
-    if (this.state().paused) throw new HubError("paused", "The AI was stopped on this phone. Send the task again to carry on.");
-    if (!this.isClickerHub()) throw new HubError("bridge_offline", "Attach a Clicker so the AI can work on this phone.");
+    if (source !== "hub" && isSecretCommand(cmd)) throw new HubError("bad_request", TEXT.secretAsCommand);
+    if (source === "ai" && this.state().paused) throw new HubError("paused", TEXT.aiStopped);
+    // The person's input never lands in the middle of a bring-up or an unlock (the AI's waits for it, below).
+    if (source === "person" && this.op) throw new HubError("busy", TEXT.busyWaking(this.op.phoneName));
+    if (!this.isClickerHub()) throw new HubError("bridge_offline", "Attach a Tappet Keyboard so the AI can work on this phone.");
     const fwNeeded = cmd.op === "select_phone" || cmd.op === "ui" || cmd.op === "set_hw";
     if (fwNeeded && !clickerFeatures(this.fw()).selectPhone) {
-      throw new HubError("unsupported_on_platform", "Update the Clicker to use this.");
+      throw new HubError("unsupported_on_platform", "Update the Tappet Keyboard to use this.");
     }
-    this.takeRateSlot();
+    const unlockNeeded = isSecretCommand(cmd) || (cmd.op === "consumer" && cmd.usage === "POWER");
+    if (unlockNeeded && !fwAtLeast(this.fw(), UNLOCK_FW)) throw new HubError("unsupported_on_platform", TEXT.updateForUnlock);
+    this.takeRateSlot(source);
+    if (source !== "ai") return this.withClicker(() => this.sendToClicker(cmd, undefined, source, false));
+    if (runId) await this.prepareForTask(runId, false);
     return this.enqueue(async () => {
-      if (this.state().paused) throw new HubError("paused", "The AI was stopped on this phone. Send the task again to carry on.");
-      const ws = this.socket("bridge");
-      if (!ws) throw new HubError("bridge_offline", "The Clicker is offline. Check that it is plugged in and on Wi-Fi, then try again.");
-      const env = CmdEnvelope.parse({ t: "cmd", id: ulid(), cmd });
-      const reply = this.pending.wait<DeviceAck>(env.id, ws, ackTimeoutMs(env.cmd, this.ackBaseMs), "timeout", `no ack for ${env.cmd.op}`,
-        () => this.dropSocket(ws, "bridge", CLOSE_NO_REPLY, "ack timeout"));
-      ws.send(JSON.stringify(env));
-      const ack = await reply;
-      const sent = env.cmd;
-      if (sent.op === "set_mode" && ack.ok) {
-        // The Clicker restarts and its next hello confirms; until then status shows the mode it accepted.
-        this.update((s) => { s.bridge.mode = sent.mode; if (!internal) s.modeOverride = sent.mode; });
-      }
-      if (sent.op === "select_phone" && ack.ok) {
-        // It drops other connections; which phone reconnects is known again from its next event or hello.
-        this.update((s) => {
-          s.bridge.activePhone = sent.phoneId;
-          s.bridge.peerPhone = undefined;
-          if (sent.keep && s.bridge.phones) s.bridge.phones = s.bridge.phones.filter((id) => sent.keep!.includes(id));
-        });
-      }
-      if (runId) await this.appendRunEvent(runId, { type: "command", cmd: env.cmd, ack });
-      return ack;
+      // A bring-up or unlock in progress keeps the Clicker to itself (bounded by its deadline). The check and the place in
+      // the Clicker chain are taken in one go, so no command of the AI's can slip between its prompt keys and the code.
+      await this.opsSettled();
+      return this.withClicker(async () => {
+        if (this.state().paused) throw new HubError("paused", TEXT.aiStopped);
+        return this.sendToClicker(cmd, runId, source, sync);
+      });
     });
+  }
+
+  /** Sends one command and waits for its ack (no ack in time drops the Clicker socket as half-open). */
+  private async sendToClicker(cmd: DeviceCommand, runId: string | undefined, source: CommandSource, sync: boolean): Promise<DeviceAck> {
+    const internal = source === "hub" || sync;
+    const ws = this.socket("bridge");
+    if (!ws) throw new HubError("bridge_offline", "The Tappet Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again.");
+    const env = CmdEnvelope.parse({ t: "cmd", id: ulid(), cmd });
+    const reply = this.pending.wait<DeviceAck>(env.id, ws, ackTimeoutMs(env.cmd, this.ackBaseMs), "timeout", `no ack for ${env.cmd.op}`,
+      () => this.dropSocket(ws, "bridge", CLOSE_NO_REPLY, "ack timeout"));
+    ws.send(JSON.stringify(env));
+    const ack = await reply;
+    const sent = env.cmd;
+    if (sent.op === "set_mode" && ack.ok) {
+      // The Clicker restarts and its next hello confirms; until then status shows the mode it accepted.
+      this.update((s) => { s.bridge.mode = sent.mode; if (!internal) s.modeOverride = sent.mode; });
+    }
+    if (sent.op === "select_phone" && ack.ok) {
+      // It drops other connections; which phone reconnects is known again from its next event or hello.
+      this.update((s) => {
+        s.bridge.activePhone = sent.phoneId;
+        s.bridge.peerPhone = undefined;
+        if (sent.keep && s.bridge.phones) s.bridge.phones = s.bridge.phones.filter((id) => sent.keep!.includes(id));
+      });
+    }
+    // Never recorded for the unlock code: only the AI's own commands (with a runId) become "command" events.
+    if (runId && source === "ai") await this.appendRunEvent(runId, { type: "command", cmd: env.cmd, ack });
+    return ack;
   }
 
   /** Closes the bridge socket after its token was rotated; its in-flight commands reject bridge_offline. */
@@ -901,6 +1132,12 @@ export class DeviceHub extends DurableObject<Env> {
   /** Kill switch: pauses the rig and sends release_all immediately (not queued behind other commands). */
   async stop(): Promise<RigStatus> {
     this.update((s) => { s.paused = true; });
+    // A bring-up or unlock in flight ends at its next step (paused), and its waits wake up now.
+    const op = this.op;
+    if (op && !op.abort) {
+      op.abort = new HubError("paused", op.kind === "unlock" ? TEXT.unlockStopped(op.phoneName) : TEXT.bringUpStopped(op.phoneName));
+      this.signal();
+    }
     const ws = this.socket("bridge");
     if (ws) {
       const env = CmdEnvelope.parse({ t: "cmd", id: ulid(), cmd: { op: "release_all" } });
@@ -959,16 +1196,17 @@ export class DeviceHub extends DurableObject<Env> {
     const parsed = FrameOptions.safeParse(rest);
     if (!parsed.success) throw new HubError("bad_request", parsed.error.issues.map((i) => i.message).join("; "));
     const opts = parsed.data;
+    if (runId) await this.prepareForTask(runId);
     return this.enqueue(async () => {
       const ws = (await this.activePhoneSocket(phoneId))?.ws;
-      if (!ws) throw new HubError("phone_offline", "The phone isn't connected. Open PhoneBridge on it.");
+      if (!ws) throw new HubError("phone_offline", "The phone isn't connected. Open Tappet on it.");
       const req = FrameRequest.parse({ ...opts, t: "frame_req", id: ulid() });
       const reply = this.pending.wait<FrameResponse | FrameError>(req.id, ws, this.frameBaseMs + opts.settleMs, "phone_offline",
         `no frame within ${this.frameBaseMs + opts.settleMs} ms`, () => this.dropSocket(ws, "phone", CLOSE_NO_REPLY, "frame timeout"));
       ws.send(JSON.stringify(req));
       const msg = await reply;
       if (msg.t === "frame_err") {
-        throw msg.err === "not_broadcasting" ? new HubError("phone_offline", "The phone isn't sharing its screen. Open PhoneBridge and tap Show screen to the AI.") : new HubError("internal", `frame_err ${msg.err}`);
+        throw msg.err === "not_broadcasting" ? new HubError("phone_offline", "The phone isn't sharing its screen. Open Tappet and tap Show screen to the AI.") : new HubError("internal", `frame_err ${msg.err}`);
       }
       const frame = await storeFrame(this.env.FRAMES, this.rigId(), msg);
       if (runId) await this.appendRunEvent(runId, { type: "frame", frameKey: frame.frameKey, w: frame.w, h: frame.h });
@@ -983,7 +1221,7 @@ export class DeviceHub extends DurableObject<Env> {
     if ((await this.platform()) === "ios") throw new HubError("unsupported_on_platform", "Only Android phones can do this.");
     return this.enqueue(async () => {
       const ws = (await this.activePhoneSocket())?.ws;
-      if (!ws) throw new HubError("phone_offline", "The phone isn't connected. Open PhoneBridge on it.");
+      if (!ws) throw new HubError("phone_offline", "The phone isn't connected. Open Tappet on it.");
       const msg = ClipboardSet.parse({ t: "clipboard_set", id: ulid(), text: parsed.data.text });
       const reply = this.pending.wait<PhoneAck>(msg.id, ws, this.frameBaseMs, "timeout", "no clipboard ack");
       ws.send(JSON.stringify(msg));
@@ -996,13 +1234,13 @@ export class DeviceHub extends DurableObject<Env> {
   /** The active phone's open socket, or phone_offline; unsupported_on_platform when it lacks `cap` (iOS, older apps). */
   private async phoneWith(cap: keyof PhoneCaps, why: string): Promise<WebSocket> {
     const phone = await this.activePhoneSocket();
-    if (!phone) throw new HubError("phone_offline", "The phone isn't connected. Open PhoneBridge on it.");
+    if (!phone) throw new HubError("phone_offline", "The phone isn't connected. Open Tappet on it.");
     if (!phone.info?.caps?.[cap]) throw new HubError("unsupported_on_platform", why);
     return phone.ws;
   }
 
   private static treeFailure(err: TreeError["err"]): HubError {
-    return err === "no_tree" ? new HubError("unsupported_on_platform", "PhoneBridge can't see this screen. Turn on Let the AI see the screen in PhoneBridge.")
+    return err === "no_tree" ? new HubError("unsupported_on_platform", "Tappet can't see this screen. Turn on Let the AI see the screen in Tappet.")
       : new HubError("internal", `tree_err ${err}`);
   }
 
@@ -1019,10 +1257,11 @@ export class DeviceHub extends DurableObject<Env> {
    * timeout (no reply within maxSettleMs + frameBaseMs).
    */
   async getTree(input: (Partial<TreeOptions> & { runId?: string }) | undefined = {}): Promise<TreeSnapshot> {
-    const { runId: _runId, ...rest } = input ?? {};
+    const { runId, ...rest } = input ?? {};
     const parsed = TreeOptions.safeParse(rest);
     if (!parsed.success) throw new HubError("bad_request", parsed.error.issues.map((i) => i.message).join("; "));
     const opts = parsed.data;
+    if (runId) await this.prepareForTask(runId);
     return this.enqueue(async () => {
       const ws = await this.phoneWith("events", "this phone app can't send its layout without a screenshot");
       const req = TreeRequest.parse({ ...opts, t: "tree_req", id: ulid() });
@@ -1041,10 +1280,11 @@ export class DeviceHub extends DurableObject<Env> {
    * Same errors as getTree; a phone that disconnects mid-wait rejects phone_offline.
    */
   async waitText(input: unknown): Promise<WaitTextResult> {
-    const { runId: _runId, ...rest } = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
+    const { runId, ...rest } = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
     const parsed = WaitOptions.safeParse(rest);
     if (!parsed.success) throw new HubError("bad_request", parsed.error.issues.map((i) => `${i.path.map(String).join(".")}: ${i.message}`).join("; "));
     const opts = parsed.data;
+    if (typeof runId === "string") await this.prepareForTask(runId);
     return this.enqueue(async () => {
       const ws = await this.phoneWith("events", "this phone app can't wait for text on the phone");
       const req = WaitRequest.parse({ ...opts, t: "wait_req", id: ulid() });
@@ -1062,7 +1302,8 @@ export class DeviceHub extends DurableObject<Env> {
    * unsupported_on_platform without caps.saveImage, phone_offline when there is no phone or screen capture is off,
    * timeout after saveImageMs.
    */
-  async saveScreenshot(_input: { runId?: string } | undefined = {}): Promise<{ name: string }> {
+  async saveScreenshot(input: { runId?: string } | undefined = {}): Promise<{ name: string }> {
+    if (input?.runId) await this.prepareForTask(input.runId);
     return this.enqueue(async () => {
       const ws = await this.phoneWith("saveImage", "this phone app can't save screenshots to its gallery");
       const req = SaveImageRequest.parse({ t: "save_image_req", id: ulid() });
@@ -1070,7 +1311,7 @@ export class DeviceHub extends DurableObject<Env> {
       ws.send(JSON.stringify(req));
       const msg = await reply;
       if (!msg.ok) {
-        throw msg.err === "not_broadcasting" ? new HubError("phone_offline", "The phone isn't sharing its screen. Open PhoneBridge and tap Show screen to the AI.")
+        throw msg.err === "not_broadcasting" ? new HubError("phone_offline", "The phone isn't sharing its screen. Open Tappet and tap Show screen to the AI.")
           : new HubError("internal", `save_image failed${msg.err ? `: ${msg.err}` : ""}`);
       }
       return { name: msg.name ?? "screenshot" };
@@ -1083,10 +1324,11 @@ export class DeviceHub extends DurableObject<Env> {
    * bad_request when several match equally well (the detail lists them as "Label (pkg)"), timeout after launchMs.
    */
   async launchApp(input: unknown): Promise<{ pkg: string; label: string }> {
-    const { runId: _runId, ...rest } = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
+    const { runId, ...rest } = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
     const parsed = LaunchRequest.pick({ name: true }).safeParse(rest);
     if (!parsed.success) throw new HubError("bad_request", parsed.error.issues.map((i) => `${i.path.map(String).join(".")}: ${i.message}`).join("; "));
     const { name } = parsed.data;
+    if (typeof runId === "string") await this.prepareForTask(runId);
     return this.enqueue(async () => {
       const ws = await this.phoneWith("launch", "this phone app can't open apps by name; open it from the home screen instead");
       const req = LaunchRequest.parse({ t: "launch_req", id: ulid(), name });
@@ -1101,6 +1343,476 @@ export class DeviceHub extends DurableObject<Env> {
       }
       throw new HubError("internal", `launch failed${msg.err ? `: ${msg.err}` : ""}`);
     });
+  }
+
+  // ── unattended: live frames, keep-awake, unlock code, bring-up, learn-share ──
+  /** Sleeps `ms` × sequenceScale (key sequence pauses and the waits between bring-up steps that aren't event-driven). */
+  private pause(ms: number): Promise<void> {
+    return new Promise((r) => setTimeout(r, ms * this.sequenceScale));
+  }
+
+  private phoneWs(phoneId: string): WebSocket | null {
+    return this.socket(phoneTag(phoneId));
+  }
+
+  /**
+   * A small, fast frame for remote control (POST /api/phones/:phoneId/live-frame): no OCR, no layout, no settle; nothing
+   * is stored (no R2 object, no run event, no D1 write). It is sent outside the command queue (the phone apps answer
+   * frame_req by id, independently of tree reads and waits), so it never waits behind the AI's phone-side wait. At most
+   * one is on its way per phone; callers in the meantime get the same frame. A slow phone fails only this request
+   * (timeout after liveFrameMs); its socket stays open and the AI's own request in flight carries on. phoneId: any phone
+   * of this hub (default: the served one).
+   */
+  async liveFrame(input: { phoneId?: string; maxSide?: number; quality?: number } | undefined = {}): Promise<LiveFrame> {
+    const { phoneId: wanted, ...rest } = input ?? {};
+    const parsed = LiveFrameRequest.safeParse(rest);
+    if (!parsed.success) throw new HubError("bad_request", parsed.error.issues.map((i) => `${i.path.map(String).join(".")}: ${i.message}`).join("; "));
+    const s = await this.ensureRoster().catch(() => this.state());
+    const phoneId = wanted ? (s.roster?.some((p) => p.id === wanted) ? wanted : null) : this.activeId(s);
+    if (!phoneId) throw new HubError("phone_offline", TEXT.phoneOffline);
+    const inFlight = this.liveInFlight.get(phoneId);
+    if (inFlight) return inFlight;
+    const p = this.askLiveFrame(phoneId, parsed.data).finally(() => this.liveInFlight.delete(phoneId));
+    this.liveInFlight.set(phoneId, p);
+    return p;
+  }
+
+  private async askLiveFrame(phoneId: string, opts: LiveFrameRequest): Promise<LiveFrame> {
+    const ws = this.phoneWs(phoneId);
+    if (!ws) throw new HubError("phone_offline", TEXT.phoneOffline);
+    this.keepAwake(phoneId);
+    const msg = await this.askFrame(ws, { maxSide: opts.maxSide, quality: opts.quality, ocr: false, a11y: false, settleMs: 0, quietMs: 0 },
+      this.liveFrameMs, TEXT.liveTimeout);
+    const jpeg = decodeBase64(msg.jpegB64);
+    if (jpeg.byteLength > MAX_JPEG_BYTES) throw new HubError("internal", `frame is ${jpeg.byteLength} bytes (max ${MAX_JPEG_BYTES})`);
+    return { jpeg, w: msg.w, h: msg.h, ts: msg.ts };
+  }
+
+  /** frame_req outside the queue; a timeout fails only this request (`timeout`), the socket stays open. Nothing is stored. */
+  private async askFrame(ws: WebSocket, opts: Partial<FrameOptions>, ms: number, timeoutText: string): Promise<FrameResponse> {
+    const req = FrameRequest.parse({ ...opts, t: "frame_req", id: ulid() });
+    const reply = this.pending.wait<FrameResponse | FrameError>(req.id, ws, ms, "timeout", timeoutText);
+    ws.send(JSON.stringify(req));
+    const msg = await reply;
+    if (msg.t === "frame_err") {
+      throw msg.err === "not_broadcasting" ? new HubError("phone_offline", TEXT.notSharing) : new HubError("internal", `frame_err ${msg.err}`);
+    }
+    return msg;
+  }
+
+  /**
+   * Keep-awake: while a phone with caps.wake is being used (a live frame, a command for it, a task on it), wake_req with
+   * wake:false and keepAwakeS at most once per KEEP_AWAKE.everyMs, without waiting for the answer. wake:false only moves
+   * the deadline: it never turns a dark screen on nor brings up the unlock prompt. Not sent to a phone that reports itself
+   * locked or dark (watching a lock screen must not keep it lit), nor after the owner locked it (keepAwakeOff).
+   */
+  private keepAwake(phoneId: string): void {
+    const s = this.state();
+    const info = s.phones[phoneId];
+    if (!info?.caps?.wake || s.keepAwakeOff[phoneId]) return;
+    if (info.state && (!info.state.screenOn || info.state.locked)) return;
+    const ws = this.phoneWs(phoneId);
+    if (!ws) return;
+    const now = Date.now();
+    const last = this.keptAwakeAt.get(phoneId);
+    if (last !== undefined && now - last < KEEP_AWAKE.everyMs) return;
+    this.keptAwakeAt.set(phoneId, now);
+    try {
+      ws.send(JSON.stringify(WakeRequest.parse({ t: "wake_req", id: ulid(), keepAwakeS: KEEP_AWAKE.keepAwakeS, wake: false })));
+    } catch { /* closing */ }
+  }
+
+  /** The owner (or a new task) acts on the phone again: keep-awake may be sent again. */
+  private keepAwakeOn(phoneId: string): void {
+    if (this.state().keepAwakeOff[phoneId]) this.update((s) => { delete s.keepAwakeOff[phoneId]; }, false);
+  }
+
+  /** A real wake (wake:true: screen on, unlock prompt when locked); the phone's answer, or null when none came within ms. */
+  private async wakeReq(phoneId: string, ms: number): Promise<WakeAnswer | null> {
+    const ws = this.phoneWs(phoneId);
+    if (!ws) return null;
+    const req = WakeRequest.parse({ t: "wake_req", id: ulid(), keepAwakeS: KEEP_AWAKE.keepAwakeS, wake: true });
+    this.keptAwakeAt.set(phoneId, Date.now());
+    const reply = this.pending.wait<WakeResponse>(req.id, ws, ms, "timeout", "no wake answer");
+    try {
+      ws.send(JSON.stringify(req));
+      const a = await reply;
+      return { ok: a.ok, screenOn: a.screenOn, locked: a.locked };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Before a request of a task or routine (it carries a runId): when the served phone is offline, or reports its screen
+   * off or locked, run a bring-up first (at most once per phone per autoCooldownMs, and only when the Clicker can reach
+   * the phone now); a bring-up that fails answers the request with its error. Then keep the phone awake.
+   * A bring-up or unlock already running (the website's) is waited for, at most until its deadline.
+   * `needsSocket` false (a Clicker command): the command itself doesn't need the phone's socket, so only a phone that
+   * says its screen is off or locked triggers it; an offline phone gets its command as before (the AI's next frame,
+   * tree or wait triggers the bring-up).
+   * While the AI is stopped (paused) none of this happens: the request behaves as it did before unattended phones.
+   */
+  private async prepareForTask(runId: string, needsSocket = true): Promise<void> {
+    if (!this.isClickerHub() || this.state().paused) return;
+    const s = await this.ensureRoster().catch(() => this.state());
+    const id = this.activeId(s);
+    const phone = id ? s.roster?.find((p) => p.id === id) : undefined;
+    if (!phone) return;
+    const off = this.state().keepAwakeOff[phone.id];
+    if (off && off.runId !== runId) this.keepAwakeOn(phone.id);
+    await this.opsSettled();
+    if (this.state().paused) return;
+    const online = this.phoneWs(phone.id) !== null;
+    const screen = online ? screenOf(this.state().phones[phone.id]?.state) : undefined;
+    if ((needsSocket && !online) || screen === "off" || screen === "locked") {
+      const last = this.state().autoBringUpAt[phone.id];
+      const cooling = last !== undefined && Date.now() - last < this.bringUpTiming.autoCooldownMs;
+      if (!cooling && this.socket("bridge") && this.clickerConnected(this.state(), phone)) {
+        this.update((st) => { st.autoBringUpAt[phone.id] = Date.now(); }, false);
+        await this.bringUp(phone.id, { unlock: true });
+      }
+    }
+    this.keepAwake(phone.id);
+  }
+
+  /** The phone (of this hub) the Clicker serves now, online and connected to it over Bluetooth; else the reason, in words. */
+  private async readyClicker(phoneId: string): Promise<RosterPhone> {
+    if (!this.isClickerHub()) throw new HubError("needs_clicker", TEXT.needsClicker);
+    const s = await this.ensureRoster();
+    const phone = s.roster?.find((p) => p.id === phoneId);
+    if (!phone) throw new HubError("not_found", "That phone isn't in your account any more.");
+    if (s.activePhoneId !== phone.id) throw new HubError("needs_clicker", TEXT.otherPhone(phone.name));
+    if (!this.socket("bridge")) throw new HubError("bridge_offline", TEXT.clickerOffline);
+    if (!this.clickerConnected(s, phone)) throw new HubError("bridge_offline", TEXT.notConnected(phone.name));
+    return phone;
+  }
+
+  /** The hub's own command (bring-up keys, the unlock code): a refused ack becomes an error in words. */
+  private async hubSend(cmd: DeviceCommandInput, phoneName: string): Promise<void> {
+    const ack = await this.command({ cmd }, "hub");
+    if (ack.ok) return;
+    if (ack.err === "ble_disconnected") throw new HubError("bridge_offline", TEXT.notConnected(phoneName));
+    throw new HubError("internal", "The Tappet Keyboard couldn't do that. Try again.");
+  }
+
+  private runSeq(seq: Sequence, phoneName: string): Promise<void> {
+    return runSequence(seq, (c) => this.hubSend(c, phoneName), (ms) => this.pause(ms));
+  }
+
+  /**
+   * Types the stored unlock code once, counted as a try of the stop after failures (refused once UNLOCK_STOP_AFTER tries
+   * in a row had no evidence the phone opened) and against UNLOCK_MAX_ATTEMPTS per UNLOCK_WINDOW_MS (every caller). The
+   * Clicker refuses (bad_command) both when it holds no code and when it is connected to another phone than this one:
+   * when the hub knows a code is saved for this phone, it is the second.
+   */
+  private async typeSecret(phone: RosterPhone, enter: boolean): Promise<void> {
+    const now = Date.now();
+    if (this.unlockStopped(phone.id)) throw new HubError("phone_locked", TEXT.stoppedTrying(phone.name));
+    const minutes = minutesUntilNextTry(this.state().unlockTries[phone.id], now);
+    if (minutes !== null) throw new HubError("phone_locked", TEXT.tooManyTries(phone.name, minutes));
+    // Counted before it is sent: a code that went out without an ack may still have been typed.
+    this.update((s) => {
+      s.unlockTries[phone.id] = [...recentTries(s.unlockTries[phone.id], now), now];
+      s.unlockFails[phone.id] = (s.unlockFails[phone.id] ?? 0) + 1;
+    }, false);
+    const ack = await this.command({ cmd: { op: "type_secret", phoneId: phone.id, enter } }, "hub");
+    if (ack.ok) return;
+    if (ack.err === "bad_command") {
+      throw new HubError("phone_locked", this.codeSaved(phone.id) ? TEXT.keyboardOnOtherPhone(phone.name) : TEXT.noCode(phone.name));
+    }
+    if (ack.err === "ble_disconnected") throw new HubError("bridge_offline", TEXT.notConnected(phone.name));
+    throw new HubError("internal", "The Tappet Keyboard couldn't type the unlock code. Try again.");
+  }
+
+  /** The stop after failures holds for this phone: UNLOCK_STOP_AFTER tries in a row without evidence it opened. */
+  private unlockStopped(phoneId: string): boolean {
+    return (this.state().unlockFails[phoneId] ?? 0) >= UNLOCK_STOP_AFTER;
+  }
+
+  /** Counts a try that typed no code (the blind app-opening on an offline iPhone) toward the stop after failures. */
+  private countTry(phoneId: string): void {
+    this.update((s) => { s.unlockFails[phoneId] = (s.unlockFails[phoneId] ?? 0) + 1; }, false);
+  }
+
+  private codeSaved(phoneId: string): boolean {
+    return (this.state().bridge.secrets ?? []).includes(phoneId);
+  }
+
+  /** The phone's socket is open, it answers wake_req and it has said what its screen shows. */
+  private reportsState(phoneId: string): boolean {
+    return this.phoneWs(phoneId) !== null && !!this.state().phones[phoneId]?.caps?.wake && !!this.state().phones[phoneId]?.state;
+  }
+
+  /**
+   * PUT /api/phones/:phoneId/passcode: hands the code to the Clicker (set_secret) and waits for its ack. The server keeps
+   * no code: only whether ENTER must follow it (phones.unlock_enter). "" forgets it. Never logged, never in a run.
+   * Saving (or forgetting) it is also how the owner says "try again": the stop after failures starts over.
+   */
+  async setPasscode(phoneId: string, passcode: string): Promise<void> {
+    if (!this.isClickerHub()) throw new HubError("needs_clicker", TEXT.needsClicker);
+    const s = await this.ensureRoster();
+    if (!s.roster?.some((p) => p.id === phoneId)) throw new HubError("not_found", "That phone isn't in your account any more.");
+    if (!this.socket("bridge")) throw new HubError("bridge_offline", TEXT.clickerOffline);
+    if (!fwAtLeast(this.fw(s), UNLOCK_FW)) throw new HubError("unsupported_on_platform", TEXT.updateForUnlock);
+    const ack = await this.command({ cmd: { op: "set_secret", phoneId, text: passcode } }, "hub");
+    if (!ack.ok) throw new HubError("internal", TEXT.codeNotSaved);
+    const enter = passcode === "" ? null : needsEnter(passcode);
+    await setPhoneUnlockEnter(this.env.DB, phoneId, enter);
+    // The Clicker sends a fresh hello with its secrets; until then status follows what it accepted.
+    this.update((st) => {
+      const p = st.roster?.find((r) => r.id === phoneId);
+      if (p) p.unlockEnter = enter;
+      const rest = (st.bridge.secrets ?? []).filter((x) => x !== phoneId);
+      st.bridge.secrets = passcode === "" ? rest : [...rest, phoneId];
+      delete st.unlockFails[phoneId];
+    });
+  }
+
+  /**
+   * POST …/unlock (the owner's) and /internal/rigs/:rigId/unlock (the AI's, `source` "ai": refused while paused). Runs
+   * runUnlock as this hub's one unattended op: a phone that reports state gets the code only while it says lit and
+   * locked, and nothing at all when it isn't locked after the wake; a phone sharing without state gets it on the
+   * caller's word; an offline phone only a code that needs no ENTER. phone_locked when the Clicker holds no code, when
+   * the stop after failures holds (before any key, whatever the phone reports), or when the attempt limit is used up
+   * (checked before any key when the phone doesn't report state).
+   */
+  async unlockPhone(phoneId?: string, source: "ai" | "person" = "person"): Promise<RigStatus> {
+    if (source === "ai" && this.state().paused) throw new HubError("paused", TEXT.aiStopped);
+    const s = await this.ensureRoster().catch(() => this.state());
+    const id = phoneId ?? this.activeId(s);
+    if (!id) throw new HubError("needs_clicker", "No phone is using this Tappet Keyboard. Tap Use it here on a phone first.");
+    await this.exclusive("unlock", id, null, async (op) => {
+      const phone = await this.readyClicker(id);
+      if (!fwAtLeast(this.fw(), UNLOCK_FW)) throw new HubError("unsupported_on_platform", TEXT.updateForUnlock);
+      if (!this.codeSaved(id)) throw new HubError("phone_locked", TEXT.noCode(phone.name));
+      if (this.unlockStopped(id)) throw new HubError("phone_locked", TEXT.stoppedTrying(phone.name));
+      if (!this.reportsState(id)) {
+        const minutes = minutesUntilNextTry(this.state().unlockTries[id], Date.now());
+        if (minutes !== null) throw new HubError("phone_locked", TEXT.tooManyTries(phone.name, minutes));
+      }
+      this.keepAwakeOn(id);
+      await runUnlock(this.unattendedHost(phone, op), this.bringUpTiming);
+    });
+    return this.currentStatus();
+  }
+
+  /**
+   * POST …/lock: the power key when the screen is on or unknown; nothing when the app says it is off. fw ≥ UNLOCK_FW.
+   * First the app's keep-awake is released (wake_req keepAwakeS 0, wake:false) and no more is sent until the owner acts on
+   * the phone again or another task uses it, so watching it from the website doesn't turn it back on.
+   */
+  async lockPhone(phoneId: string): Promise<RigStatus> {
+    const phone = await this.readyClicker(phoneId);
+    if (!fwAtLeast(this.fw(), UNLOCK_FW)) throw new HubError("unsupported_on_platform", "Update the Tappet Keyboard to 0.3.5 so it can lock this phone.");
+    if (this.op) throw new HubError("busy", TEXT.busyWaking(this.op.phoneName));
+    this.update((s) => { s.keepAwakeOff[phoneId] = { runId: s.activeRunId }; }, false);
+    const ws = this.phoneWs(phoneId);
+    if (ws && this.state().phones[phoneId]?.caps?.wake) {
+      try { ws.send(JSON.stringify(WakeRequest.parse({ t: "wake_req", id: ulid(), keepAwakeS: 0, wake: false }))); } catch { /* closing */ }
+    }
+    const screen = ws ? screenOf(this.state().phones[phoneId]?.state) : undefined;
+    if (screen !== "off") await this.runSeq(LOCK[phone.platform], phone.name);
+    return this.currentStatus();
+  }
+
+  /**
+   * POST …/wake (the owner's) and /internal/rigs/:rigId/wake (the AI's, `source` "ai": refused while paused): a bring-up
+   * for `phoneId` (default: the served phone) → the new status.
+   */
+  async wakePhone(phoneId?: string, input?: { unlock?: boolean }, source: "ai" | "person" = "person"): Promise<RigStatus> {
+    if (source === "ai" && this.state().paused) throw new HubError("paused", TEXT.aiStopped);
+    const id = phoneId ?? this.activeId(await this.ensureRoster().catch(() => this.state()));
+    if (!id) throw new HubError("needs_clicker", "No phone is using this Tappet Keyboard. Tap Use it here on a phone first.");
+    this.keepAwakeOn(id);
+    await this.bringUp(id, { unlock: input?.unlock ?? true });
+    return this.currentStatus();
+  }
+
+  /**
+   * One bring-up at a time per hub; a caller for the same phone joins the one in progress (and gets its outcome).
+   * RigStatus.bringUp follows every step (pushed to the UI sockets) and is cleared at the end.
+   */
+  private async bringUp(phoneId: string, opts: BringUpOptions): Promise<void> {
+    await this.ensureRoster().catch(() => undefined);
+    await this.exclusive("bring_up", phoneId, { phoneId, step: "waking", startedAt: Date.now() }, async (op) => {
+      const phone = await this.readyClicker(phoneId);
+      await runBringUp(this.unattendedHost(phone, op), opts, this.bringUpTiming);
+    });
+  }
+
+  /**
+   * Runs `fn` as the hub's one unattended op, after the one running now (a bring-up for the same phone is joined
+   * instead). Every wait for an op ends at its deadline: an op still running then answers busy.
+   */
+  private async exclusive(kind: UnattendedOp["kind"], phoneId: string, info: BringUp | null, fn: (op: UnattendedOp) => Promise<void>): Promise<void> {
+    for (;;) {
+      const cur = this.op;
+      if (!cur) break;
+      if (kind === "bring_up" && cur.kind === "bring_up" && cur.phoneId === phoneId) return this.awaitOp(cur, true);
+      await this.awaitOp(cur, false);
+      if (this.op === cur) throw new HubError("busy", TEXT.busyWaking(cur.phoneName));
+    }
+    const phoneName = this.state().roster?.find((p) => p.id === phoneId)?.name ?? "the phone";
+    if (info) info.startedAt = Date.now();
+    const op: UnattendedOp = { kind, phoneId, phoneName, startedAt: Date.now(), done: Promise.resolve(), abort: null, info, shown: false };
+    this.op = op;
+    op.done = (async () => {
+      try {
+        await fn(op);
+      } finally {
+        if (this.op === op) this.op = null;
+        this.broadcastStatus();
+      }
+    })();
+    op.done.catch(() => undefined); // its callers get the error; this keeps it from counting as unhandled
+    return this.awaitOp(op, true);
+  }
+
+  /**
+   * Waits for `op` at most until its deadline (startedAt + deadlineMs). `rethrow`: its error is the caller's, and an op
+   * still running at its deadline answers timeout; otherwise both are ignored.
+   */
+  private async awaitOp(op: UnattendedOp, rethrow: boolean): Promise<void> {
+    const rest = Math.max(0, op.startedAt + this.bringUpTiming.deadlineMs - Date.now());
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<"late">((r) => { timer = setTimeout(() => r("late"), rest); });
+    try {
+      const ended = op.done.then(() => "done" as const, (e: unknown) => { if (rethrow) throw e; return "done" as const; });
+      if ((await Promise.race([ended, late])) === "late" && rethrow) throw new HubError("timeout", TEXT.tookTooLong(op.phoneName));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Waits until no bring-up or unlock runs on this hub (each at most until its deadline); their errors aren't the caller's. */
+  private async opsSettled(): Promise<void> {
+    while (this.op) {
+      const cur = this.op;
+      await this.awaitOp(cur, false);
+      if (this.op === cur) return; // past its deadline: it stops at its next step
+    }
+  }
+
+  /** Throws the op's abort (Stop → paused; past its deadline → timeout); called around every step of a bring-up or unlock. */
+  private opGuard(op: UnattendedOp): void {
+    if (!op.abort && Date.now() - op.startedAt > this.bringUpTiming.deadlineMs) op.abort = new HubError("timeout", TEXT.tookTooLong(op.phoneName));
+    if (op.abort) throw op.abort;
+  }
+
+  private unattendedHost(phone: RosterPhone, op: UnattendedOp): BringUpHost {
+    const id = phone.id;
+    const guard = () => this.opGuard(op);
+    const screen = (): ScreenInfo | null => (this.phoneWs(id) ? (this.state().phones[id]?.state ?? null) : null);
+    return {
+      phone: { id, name: phone.name, platform: phone.platform },
+      now: () => Date.now(),
+      sleep: async (ms) => { guard(); await this.pause(ms); guard(); },
+      setStep: (step: BringUpStep) => {
+        guard();
+        if (!op.info) return;
+        op.info.step = step;
+        op.shown = true;
+        this.broadcastStatus();
+      },
+      online: () => this.phoneWs(id) !== null,
+      screen,
+      hasWake: () => !!this.state().phones[id]?.caps?.wake,
+      wakeReq: async (ms) => { guard(); const a = await this.wakeReq(id, ms); guard(); return a; },
+      run: async (seq) => {
+        await runSequence(seq, async (c) => { guard(); await this.hubSend(c, phone.name); }, (ms) => this.pause(ms));
+        guard();
+      },
+      send: async (cmd) => { guard(); await this.hubSend(cmd, phone.name); guard(); },
+      codeSaved: () => this.codeSaved(id),
+      unlockEnter: () => this.state().roster?.find((p) => p.id === id)?.unlockEnter ?? null,
+      typeSecret: async (enter) => {
+        guard();
+        await this.typeSecret(this.state().roster?.find((p) => p.id === id) ?? phone, enter);
+        guard();
+      },
+      unlockStopped: () => this.unlockStopped(id),
+      countTry: () => this.countTry(id),
+      waitFor: async (cond, ms) => {
+        guard();
+        await this.waitFor(() => cond() || op.abort !== null, ms);
+        guard();
+        return cond();
+      },
+      sharePromptSince: (since) => {
+        const p = this.sharePrompts.get(id);
+        return !!p && p.state === "shown" && p.at >= since;
+      },
+      sharePoint: () => this.state().roster?.find((p) => p.id === id)?.sharePoint ?? null,
+      check: async () => {
+        guard();
+        await this.liveFrame({ phoneId: id });
+        // A frame from a dark screen is a black JPEG, not an error: a phone that says its screen is off isn't up.
+        const st = screen();
+        if (st && !st.screenOn) throw new HubError("phone_offline", TEXT.wontWake(phone.name));
+        guard();
+      },
+    };
+  }
+
+  /** POST /app/share-prompt: where screen sharing stands on this iPhone; a bring-up waiting for "shown" carries on. */
+  async sharePrompt(phoneId: string, state: "shown" | "stopped"): Promise<void> {
+    this.sharePrompts.set(phoneId, { state, at: Date.now() });
+    this.signal();
+  }
+
+  /**
+   * POST …/learn-share (iPhone): with x and y, stores that point. Without, while the iPhone is sharing: opens PhoneBridge
+   * (Spotlight), taps its "Stop sharing" button, reads where iOS's sheet shows "Stop Broadcast" (Start Broadcast sits in
+   * the same place when sharing is off), closes the sheet without stopping (a tap well outside it; a swipe down when it
+   * is still there) and goes home. Unverified: whether iOS includes its own sheet in the shared picture.
+   */
+  async learnShare(phoneId: string, input: { x?: number; y?: number } = {}): Promise<RigStatus> {
+    const s = await this.ensureRoster();
+    const phone = s.roster?.find((p) => p.id === phoneId);
+    if (!phone) throw new HubError("not_found", "That phone isn't in your account any more.");
+    if (phone.platform !== "ios") throw new HubError("unsupported_on_platform", TEXT.iphoneOnly);
+    let point: { x: number; y: number };
+    if (input.x !== undefined && input.y !== undefined) point = { x: input.x, y: input.y };
+    else if (input.x !== undefined || input.y !== undefined) throw new HubError("bad_request", "Give both x and y.");
+    else {
+      await this.readyClicker(phoneId);
+      if (this.op) throw new HubError("busy", TEXT.busyWaking(this.op.phoneName));
+      if (!this.phoneWs(phoneId)) throw new HubError("phone_offline", TEXT.notSharing);
+      point = await this.findSharePoint(phone);
+    }
+    await setPhoneSharePoint(this.env.DB, phoneId, point);
+    this.update((st) => { const p = st.roster?.find((r) => r.id === phoneId); if (p) p.sharePoint = point; });
+    return this.currentStatus();
+  }
+
+  private async findSharePoint(phone: RosterPhone): Promise<{ x: number; y: number }> {
+    const look = async (): Promise<OcrBox[]> => {
+      const ws = this.phoneWs(phone.id);
+      if (!ws) throw new HubError("phone_offline", TEXT.notSharing);
+      return (await this.askFrame(ws, { ocr: true, a11y: false, settleMs: 300 }, this.frameBaseMs + 300, TEXT.liveTimeout)).ocr;
+    };
+    await this.runSeq(openAppSequence(), phone.name);
+    await this.pause(this.bringUpTiming.appOpenMs);
+    const stop = findText(await look(), SHARE_TEXT.stopSharing);
+    if (!stop) {
+      await this.runSeq(GO_HOME.ios, phone.name).catch(() => undefined);
+      throw new HubError("not_found", TEXT.noStopSharing(phone.name));
+    }
+    await this.hubSend({ op: "tap", ...centreOf(stop) }, phone.name);
+    await this.pause(this.bringUpTiming.sheetOpenMs);
+    const broadcast = sheetStop(await look());
+    // Closing without stopping: the go-home key closes iOS's sheet and leaves the broadcast on (measured on iOS 27); a
+    // tap on the backdrop below the card if it is still seen, then a swipe down. No tap unless the sheet is seen.
+    await this.runSeq(GO_HOME.ios, phone.name);
+    for (const close of [SHEET_OUTSIDE_TAP, SHEET_SWIPE_DOWN]) {
+      if (!(await look().then((ocr) => sheetStop(ocr) !== null).catch(() => false))) break;
+      await this.hubSend(close, phone.name);
+      await this.pause(800);
+    }
+    await this.runSeq(GO_HOME.ios, phone.name);
+    if (!broadcast) throw new HubError("not_found", TEXT.noStopBroadcast(phone.name));
+    return centreOf(broadcast);
   }
 
   // ── run events ───────────────────────────────────────────────────────────

@@ -48,6 +48,8 @@ export interface Harness {
 export async function startHarness(opts: { label: string; frames?: string }): Promise<Harness> {
   const stamp = Date.now();
   const rigId = `rig_${opts.label}_${stamp}`;
+  /** cloud/src/db.ts firstPhoneId: a rig's first phone. */
+  const phoneId = `ph_${rigId}`;
   const bridgeToken = token();
   const phoneToken = token();
   const persist = deployedOrigin ? null : mkdtempSync(join(tmpdir(), "esp-auto-e2e-"));
@@ -77,7 +79,7 @@ export async function startHarness(opts: { label: string; frames?: string }): Pr
       const runs = `(SELECT id FROM runs WHERE rig_id = ${sqlStr(rigId)})`;
       await d1(`DELETE FROM run_events WHERE run_id IN ${runs}; DELETE FROM approvals WHERE rig_id = ${sqlStr(rigId)};
         DELETE FROM runs WHERE rig_id = ${sqlStr(rigId)}; DELETE FROM schedules WHERE rig_id = ${sqlStr(rigId)};
-        DELETE FROM rigs WHERE id = ${sqlStr(rigId)};`).catch((e) => console.error("cleanup failed", e));
+        DELETE FROM phones WHERE id = ${sqlStr(phoneId)}; DELETE FROM rigs WHERE id = ${sqlStr(rigId)};`).catch((e) => console.error("cleanup failed", e));
     }
     if (worker?.pid) {
       try {
@@ -91,8 +93,13 @@ export async function startHarness(opts: { label: string; frames?: string }): Pr
 
   try {
     if (persist) await wrangler("d1", "migrations", "apply", "DB", "--local", "--persist-to", persist);
-    await d1(`INSERT INTO rigs (id, name, platform, bridge_token_hash, phone_token_hash, created_at)
-      VALUES (${sqlStr(rigId)}, ${sqlStr(`e2e ${opts.label}`)}, 'ios', ${sqlStr(sha256(bridgeToken))}, ${sqlStr(sha256(phoneToken))}, ${stamp});`);
+    // As cloud/src/db.ts insertRig: the Clicker plus its first phone, attached and active. Phone sockets authenticate
+    // against phones.token_hash only (rigs.phone_token_hash is a legacy column, never read).
+    await d1(`INSERT INTO rigs (id, name, platform, bridge_token_hash, phone_token_hash, created_at, active_phone_id)
+      VALUES (${sqlStr(rigId)}, ${sqlStr(`e2e ${opts.label}`)}, 'ios', ${sqlStr(sha256(bridgeToken))}, ${sqlStr(sha256(phoneToken))}, ${stamp},
+        ${sqlStr(phoneId)});
+      INSERT INTO phones (id, name, platform, token_hash, clicker_id, attach_state, setup_json, created_at)
+      VALUES (${sqlStr(phoneId)}, ${sqlStr(`e2e ${opts.label}`)}, 'ios', ${sqlStr(sha256(phoneToken))}, ${sqlStr(rigId)}, 'attached', '{}', ${stamp});`);
     if (persist) {
       worker = spawn("pnpm", ["exec", "wrangler", "dev", "--ip", "127.0.0.1", "--port", String(port), "--persist-to", persist,
         "--var", `INTERNAL_TOKEN:${internalToken}`, "--var", `HUB_BASE_URL:${origin}`, "--show-interactive-dev-session=false"],

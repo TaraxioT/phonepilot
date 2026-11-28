@@ -2,6 +2,7 @@
 #include <ArduinoJson.h>
 #include <cmath>
 #include <cstring>
+#include <initializer_list>
 #include "bond/PhoneBonds.h"
 #include "hid/Keymap.h"
 
@@ -13,7 +14,8 @@ bool norm(JsonVariantConst v, float& out) {
   out = (float)d;
   return true;
 }
-/** Required or defaulted integer in [lo, hi]. Missing → default (if hasDefault). */
+/** Required or defaulted integer in [lo, hi]. Missing → default (if hasDefault); a present null is rejected first by
+ *  anyNull(). */
 bool integer(JsonVariantConst v, long lo, long hi, long def, bool hasDefault, long& out) {
   if (v.isNull()) { if (!hasDefault) return false; out = def; return true; }
   if (!v.is<double>()) return false;
@@ -65,6 +67,12 @@ bool hasKey(JsonObjectConst o, const char* key) {
   for (JsonPairConst kv : o) if (kv.key() == key) return true;
   return false;
 }
+/** True when any of these optional fields is present as JSON null. zod's .optional() and .default() accept a field
+ *  only when it is absent, never null, so such a command is BadCommand. (select_phone's phoneId is .nullable().) */
+bool anyNull(JsonObjectConst o, std::initializer_list<const char*> keys) {
+  for (const char* k : keys) if (o[k].isNull() && hasKey(o, k)) return true;
+  return false;
+}
 bool optPin(JsonObjectConst c, const char* key, std::optional<uint8_t>& out) {
   JsonVariantConst v = c[key];
   if (v.isNull()) return true;
@@ -86,6 +94,7 @@ bool parseCmd(JsonObjectConst c, Command& out) {
   if (!strcmp(op, "tap") || !strcmp(op, "long_press")) {
     const bool tap = op[0] == 't';
     out.op = tap ? Op::Tap : Op::LongPress;
+    if (anyNull(c, {"holdMs"})) return false;
     if (!norm(c["x"], out.x) || !norm(c["y"], out.y)) return false;
     if (!integer(c["holdMs"], tap ? 20 : 300, tap ? 2000 : 5000, tap ? 60 : 800, true, n)) return false;
     out.holdMs = (uint16_t)n;
@@ -93,6 +102,7 @@ bool parseCmd(JsonObjectConst c, Command& out) {
   }
   if (!strcmp(op, "swipe")) {
     out.op = Op::Swipe;
+    if (anyNull(c, {"durationMs", "steps"})) return false;
     if (!norm(c["x1"], out.x) || !norm(c["y1"], out.y) || !norm(c["x2"], out.x2) || !norm(c["y2"], out.y2)) return false;
     if (!integer(c["durationMs"], 50, 3000, 300, true, n)) return false;
     out.durationMs = (uint16_t)n;
@@ -102,6 +112,7 @@ bool parseCmd(JsonObjectConst c, Command& out) {
   }
   if (!strcmp(op, "type")) {
     out.op = Op::Type;
+    if (anyNull(c, {"charDelayMs"})) return false;
     const char* t;
     if (!str(c["text"], t)) return false;
     const size_t len = strlen(t);  // all-ASCII is checked below, so bytes == characters
@@ -113,6 +124,7 @@ bool parseCmd(JsonObjectConst c, Command& out) {
   }
   if (!strcmp(op, "key")) {
     out.op = Op::Key;
+    if (anyNull(c, {"mods"})) return false;
     const char* k;
     if (!str(c["key"], k)) return false;
     uint8_t charMods = 0;
@@ -153,8 +165,9 @@ bool parseCmd(JsonObjectConst c, Command& out) {
   if (!strcmp(op, "select_phone")) {
     out.op = Op::SelectPhone;
     if (!hasKey(c, "phoneId")) return false;
-    // `keep` is not in the contract yet (F-37): when it is a valid list it is used, otherwise ignored like any
-    // unknown field.
+    if (anyNull(c, {"keep"})) return false;  // phoneId may be null (.nullable()); keep may not (.optional())
+    // `keep` is optional in the contract (D-12). Deliberately lenient (F-37): a valid list is used, a malformed one is
+    // ignored and the command still runs, where zod would reject it.
     if (c["keep"].is<JsonArrayConst>() && c["keep"].size() <= 16) {
       std::vector<std::string> keep;
       bool ok = true;
@@ -174,6 +187,7 @@ bool parseCmd(JsonObjectConst c, Command& out) {
   }
   if (!strcmp(op, "ui")) {
     out.op = Op::Ui;
+    if (anyNull(c, {"phoneId", "task", "step"})) return false;
     if (!printable(c["phone"], 24, out.uiPhone)) return false;
     if (!c["phoneId"].isNull()) {  // optional; same rule as select_phone's phoneId (1–40 UTF-16 units)
       const char* pid;
@@ -201,8 +215,11 @@ bool parseCmd(JsonObjectConst c, Command& out) {
   }
   if (!strcmp(op, "set_hw")) {
     out.op = Op::SetHw;
+    if (anyNull(c, {"screen", "flip", "sda", "scl", "i2cAddr", "led", "ledPin"})) return false;
     JsonVariantConst s = c["screen"];
     if (!s.isNull()) { if (!s.is<bool>()) return false; out.hw.screen = s.as<bool>(); }
+    JsonVariantConst f = c["flip"];  // fw 0.3.6 (F-57)
+    if (!f.isNull()) { if (!f.is<bool>()) return false; out.hw.flip = f.as<bool>(); }
     if (!optPin(c, "sda", out.hw.sda) || !optPin(c, "scl", out.hw.scl) || !optPin(c, "ledPin", out.hw.ledPin)) return false;
     JsonVariantConst a = c["i2cAddr"];
     if (!a.isNull()) {
@@ -218,6 +235,25 @@ bool parseCmd(JsonObjectConst c, Command& out) {
       else if (!strcmp(m, "none")) out.hw.ws2812 = false;
       else return false;
     }
+    return true;
+  }
+  if (!strcmp(op, "set_secret")) {  // fw 0.3.5 (F-56): phoneId 1..40, text 0..64 printable ASCII ("" = forget)
+    out.op = Op::SetSecret;
+    const char* pid;
+    if (!str(c["phoneId"], pid) || !bonds::validPhoneId(pid)) return false;
+    out.phoneId = pid;
+    return printable(c["text"], 64, out.text);
+  }
+  if (!strcmp(op, "type_secret")) {  // fw 0.3.5 (F-56): enter default true, charDelayMs 5..200 default 60
+    out.op = Op::TypeSecret;
+    if (anyNull(c, {"enter", "charDelayMs"})) return false;
+    const char* pid;
+    if (!str(c["phoneId"], pid) || !bonds::validPhoneId(pid)) return false;
+    out.phoneId = pid;
+    JsonVariantConst e = c["enter"];
+    if (!e.isNull()) { if (!e.is<bool>()) return false; out.enter = e.as<bool>(); }
+    if (!integer(c["charDelayMs"], 5, 200, 60, true, n)) return false;
+    out.charDelayMs = (uint8_t)n;
     return true;
   }
   if (!strcmp(op, "ota")) {
@@ -295,6 +331,10 @@ std::string helloJson(const Hello& h) {
   if (h.hasActivePhone) doc["activePhone"] = h.activePhone;
   else doc["activePhone"] = nullptr;
   if (!h.peerPhone.empty()) doc["peerPhone"] = h.peerPhone;
+  if (h.hasSecrets) {
+    JsonArray sec = doc["secrets"].to<JsonArray>();
+    for (size_t i = 0; i < h.secrets.size() && i < 16; i++) sec.add(h.secrets[i]);
+  }
   std::string s;
   serializeJson(doc, s);
   return s;

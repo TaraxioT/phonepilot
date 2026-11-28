@@ -122,22 +122,27 @@ public struct WifiPrompt: Equatable, Sendable {
 
 /// Plain words for the Clicker's own failure codes (F-31, F-32).
 public enum ClickerSetupText {
+    /// The other way to give a Clicker its Wi-Fi and server settings ("either side", 2026-11-25): shown with the Wi-Fi
+    /// step and under a failed Wi-Fi or online step. Same sentence as the Android app.
+    public static let onComputer =
+        "You can also set this Tappet Keyboard up on the computer: plug it in with a USB cable, open Tappet and choose Attach Tappet Keyboard."
+
     public static func wifiFailure(_ err: String?) -> String {
         switch err {
         case "wrong_password": "Wrong Wi-Fi password. Check it and try again."
-        case "no_ap": "The Clicker can't find that network. Move it closer, or pick another network."
-        case "timeout": "The Clicker couldn't join that network. Check the password and try again."
-        case "lost": "The Clicker lost the Wi-Fi. Move it closer to the router and try again."
+        case "no_ap": "The Tappet Keyboard can't find that network. Move it closer, or pick another network."
+        case "timeout": "The Tappet Keyboard couldn't join that network. Check the password and try again."
+        case "lost": "The Tappet Keyboard lost the Wi-Fi. Move it closer to the router and try again."
         default: "Wrong Wi-Fi password, or the network is out of reach."
         }
     }
 
     public static func serverFailure(_ status: SetupStatus) -> String {
-        if status.server == "auth_failed" { return "esp-auto didn't accept the Clicker. Try attaching it again." }
+        if status.server == "auth_failed" { return "Tappet didn't accept the Tappet Keyboard. Try attaching it again." }
         switch status.err {
-        case "dns": return "The Clicker can't find esp-auto on this Wi-Fi. Check the network's internet connection."
-        case "tls": return "The Clicker can't open a secure connection to esp-auto. Check the Wi-Fi's internet connection."
-        default: return "The Clicker can't reach esp-auto. Check the Wi-Fi."
+        case "dns": return "The Tappet Keyboard can't find Tappet on this Wi-Fi. Check the network's internet connection."
+        case "tls": return "The Tappet Keyboard can't open a secure connection to Tappet. Check the Wi-Fi's internet connection."
+        default: return "The Tappet Keyboard can't reach Tappet. Check the Wi-Fi."
         }
     }
 }

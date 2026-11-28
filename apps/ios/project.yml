@@ -28,11 +28,10 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.scalexy.espauto.phonebridge
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
     info:
       path: PhoneBridge/Info.plist
       properties:
-        CFBundleDisplayName: PhoneBridge
+        CFBundleDisplayName: Tappet
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
@@ -41,9 +40,12 @@ targets:
         NSCameraUsageDescription: Scan the code on the computer's Add phone screen to link this iPhone.
         # Attach Clicker (firmware LEDGER F-46): AccessorySetupKit finds the Clicker by its setup service; CoreBluetooth
         # then talks only to the accessory the person picked (no separate Bluetooth permission prompt).
-        NSAccessorySetupSupports: [Bluetooth]
-        NSAccessorySetupBluetoothServices: [7b1e0001-5a3c-4c8e-9f2a-3d6b8e1c4f00]
-        NSBluetoothAlwaysUsageDescription: PhoneBridge talks to your Clicker over Bluetooth to attach it and set up its Wi-Fi.
+        NSAccessorySetupKitSupports: [Bluetooth]
+        # Uppercase, as CBUUID.uuidString prints it. The names are what a Keyboard advertises: "Tappet Keyboard" (fw ≥ 0.3.6)
+        # and "Clicker-XXXX-M" (0.3.0–0.3.5); must equal ClickerBleName.pickerSubstrings (one picker item each).
+        NSAccessorySetupBluetoothServices: [7B1E0001-5A3C-4C8E-9F2A-3D6B8E1C4F00]
+        NSAccessorySetupBluetoothNames: [Tappet Keyboard, Clicker-]
+        NSBluetoothAlwaysUsageDescription: Tappet talks to your Tappet Keyboard over Bluetooth to attach it and set up its Wi-Fi.
         CFBundleURLTypes:
           - CFBundleURLName: com.scalexy.espauto.phonebridge.pair
             CFBundleURLSchemes: [phonebridge]
@@ -69,7 +71,7 @@ targets:
     info:
       path: PhoneBridgeBroadcast/Info.plist
       properties:
-        CFBundleDisplayName: PhoneBridge
+        CFBundleDisplayName: Tappet
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:

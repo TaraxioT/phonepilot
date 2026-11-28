@@ -1,4 +1,5 @@
-// Lane C. Frame bytes: base64 ⇄ bytes, landscape check, R2 storage at frames/<rigId>/<yyyymmdd>/<ulid>.jpg.
+// Lane C. Frame bytes: base64 ⇄ bytes, R2 storage at frames/<rigId>/<yyyymmdd>/<ulid>.jpg. Portrait only in v1: pointer
+// actions on a landscape frame fail with landscape_unsupported, enforced by @esp-auto/core (performAction).
 import { type Frame, type FrameMeta, type FrameResponse, HubError, MAX_JPEG_BYTES } from "@esp-auto/contracts";
 import { ulid } from "ulid";
 
@@ -18,9 +19,6 @@ export function encodeBase64(bytes: Uint8Array): string {
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin);
 }
-
-/** Portrait only in v1: pointer actions on a landscape frame fail with landscape_unsupported (enforced by @esp-auto/core). */
-export const isLandscape = (f: { w: number; h: number }): boolean => f.w > f.h;
 
 export function frameKey(rigId: string, at: Date = new Date(), id: string = ulid()): string {
   const day = at.toISOString().slice(0, 10).replace(/-/g, "");

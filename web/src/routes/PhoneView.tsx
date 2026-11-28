@@ -2,10 +2,10 @@
 // system messages; the composer pinned at the bottom; the right panel beside it.
 import type { PhoneSummary, Run, RunListResponse } from "@esp-auto/contracts";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ChevronLeft, PanelRight, Search } from "lucide-react";
+import { ArrowDown, ChevronLeft, Maximize2, PanelRight, Search } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
-import { api, keys, patchPhone, putRun, useRecipes, useRun, useRuns, usePhones, useUseClicker } from "../api";
+import { api, keys, patchPhone, putRun, useRecipes, useRuns, usePhones, useUseClicker } from "../api";
 import { STOP_TASK, useCompact, useMedia, useShell } from "../components/AppShell";
 import { Composer, composerBlock, modKey } from "../components/Composer";
 import { MyMessage, SystemMessage, TaskReply, useFirstSeen } from "../components/Messages";
@@ -13,11 +13,10 @@ import { RightPanel } from "../components/RightPanel";
 import { sheetOpen } from "../components/Sheet";
 import { Button, StatusDot } from "../components/ui";
 import { errorText, isNeedsClicker } from "../errors";
-import { ACTIVE_STATUSES, mergeRunEvents, setViewing, useLiveEvents } from "../live";
+import { ACTIVE_STATUSES, setViewing, useLiveEvents } from "../live";
 import { askForNotifications } from "../notify";
 import { dotState, headerLine, SETUP_STEPS, stepTitle } from "../phones";
 import { setLastPhone, setPanelOpen, type SystemNote, useNotes, usePanelOpen } from "../prefs";
-import { taskView } from "../timeline";
 
 type Pending = { id: string; prompt: string; at: number; state: "sending" | "failed"; error?: string };
 type Item =
@@ -136,8 +135,6 @@ function Conversation({ phone, allPhones }: { phone: PhoneSummary; allPhones: Ph
   const working = !!phone.activeRunId;
   const activeRun = sorted.find((r) => r.id === phone.activeRunId) ?? null;
   const activeLive = useLiveEvents(activeRun?.id ?? null);
-  const activeDetail = useRun(activeRun?.id ?? null);
-  const activeShot = activeRun ? taskView(mergeRunEvents(activeDetail.data?.events ?? [], activeLive)).shots.at(-1) ?? null : null;
 
   const items = useMemo<Item[]>(() => {
     const list: Item[] = [
@@ -148,8 +145,7 @@ function Conversation({ phone, allPhones }: { phone: PhoneSummary; allPhones: Ph
     return list.sort((a, b) => a.at - b.at);
   }, [sorted, pending, phone, notes]);
   const isNew = useFirstSeen(items.map((i) => i.key));
-  const liveVersion = useLiveEvents(activeRun?.id ?? null).length;
-  const { scroller, onScroll, behind, toBottom } = useStickToBottom(`${items.length}:${liveVersion}:${phone.activeRunId}`);
+  const { scroller, onScroll, behind, toBottom } = useStickToBottom(`${items.length}:${activeLive.length}:${phone.activeRunId}`);
 
   const send = useCallback(async (prompt: string) => {
     void askForNotifications();
@@ -229,6 +225,8 @@ function Conversation({ phone, allPhones }: { phone: PhoneSummary; allPhones: Ph
           <div className="convo-tools">
             <Button kind="icon" size="sm" aria-label={`Switch phone (${modKey()}K)`} title={`Switch phone (${modKey()}K)`} onClick={shell.switcher}
               icon={<Search size={18} />} />
+            <Button kind="icon" size="sm" aria-label="Take control (large screen)" title="Take control (large screen)"
+              onClick={() => navigate(`/phones/${encodeURIComponent(phone.id)}/screen`)} icon={<Maximize2 size={18} />} />
             <Button kind="icon" size="sm" aria-label={panelOpen ? "Hide the phone panel" : "Show the phone panel"} aria-pressed={panelOpen}
               onClick={togglePanel} icon={<PanelRight size={18} />} />
           </div>
@@ -237,7 +235,7 @@ function Conversation({ phone, allPhones }: { phone: PhoneSummary; allPhones: Ph
         <div className="messages" ref={scroller} onScroll={onScroll}>
           <div className="messages-col" aria-live="off">
             {items.length === 0 ? (
-              <p className="convo-empty">Tell the AI what to do on {phone.name}. It taps and types through the Clicker, and you watch it here.</p>
+              <p className="convo-empty">Tell the AI what to do on {phone.name}. It taps and types through the Tappet Keyboard, and you watch it here.</p>
             ) : null}
             {items.map((item) => {
               const live = isNew(item.key);
@@ -276,7 +274,8 @@ function Conversation({ phone, allPhones }: { phone: PhoneSummary; allPhones: Ph
       {panelOpen ? (
         <>
           {!wide ? <div className="panel-scrim" onClick={() => setOverlayPanel(false)} aria-hidden /> : null}
-          <RightPanel phone={phone} activeShot={activeShot} onAttach={() => shell.attach(phone.id)} onClose={togglePanel} />
+          <RightPanel phone={phone} onAttach={() => shell.attach(phone.id)}
+            onUsb={() => shell.attach(phone.id, { usb: true })} onClose={togglePanel} />
         </>
       ) : null}
     </div>

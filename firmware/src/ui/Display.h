@@ -23,8 +23,8 @@ void button(ui::ButtonEvent e);
 void holding(uint32_t heldMs);
 void otaFailed();
 
-/** set_hw: validates, stores and re-detects in the task. nullptr = ok, else the reason (acked bad_command). */
-const char* setHw(const hw::Patch& p);
+/** set_hw: validates, stores and re-detects in the task. Rejected → bad_command, SaveFailed → internal. */
+hw::SetResult setHw(const hw::Patch& p);
 /** The hardware in use (BridgeHello.hw). Before detection finishes: no screen, LED per the stored config. */
 hw::Report report();
 

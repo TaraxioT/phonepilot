@@ -178,8 +178,8 @@ object SetupMessages {
             }
             is SetupCommand.SetServer -> {
                 if (!cmd.origin.startsWith("https://") || cmd.origin.length > 120) throw SetupValidationException("The server must be an https:// address up to 120 characters")
-                if (cmd.rigId.isEmpty() || cmd.rigId.length > 64) throw SetupValidationException("The Clicker's server settings are incomplete")
-                if (cmd.bridgeToken.isEmpty() || cmd.bridgeToken.length > 128) throw SetupValidationException("The Clicker's server settings are incomplete")
+                if (cmd.rigId.isEmpty() || cmd.rigId.length > 64) throw SetupValidationException("The Tappet Keyboard's server settings are incomplete")
+                if (cmd.bridgeToken.isEmpty() || cmd.bridgeToken.length > 128) throw SetupValidationException("The Tappet Keyboard's server settings are incomplete")
             }
             is SetupCommand.Claim -> {
                 if (cmd.phoneId.isEmpty() || cmd.phoneId.length > SetupContract.PHONE_ID_MAX) throw SetupValidationException("This phone's link is incomplete")
@@ -259,15 +259,15 @@ object WifiList {
 
     /** Plain words for the firmware's `err` codes: what happened, and what to do. */
     fun explain(err: String?): String = when (err) {
-        null -> "The Clicker couldn't join. Check the password and try again."
+        null -> "The Tappet Keyboard couldn't join. Check the password and try again."
         "wrong_password" -> "Wrong Wi-Fi password. Check it and try again."
-        "no_ap" -> "The Clicker can't find that network. Keep it in range, and use a 2.4 GHz network."
-        "timeout" -> "The Clicker couldn't join in 30 seconds. Check the password, and that the network is 2.4 GHz."
-        "assoc_failed" -> "The network refused the Clicker. Check the password, and that the network is 2.4 GHz with WPA2."
-        "auth_failed", "auth" -> "esp-auto didn't accept the Clicker. Try again."
-        "dns" -> "The Clicker can't find esp-auto on this network. Check that the Wi-Fi has internet."
-        "tls" -> "The Clicker couldn't make a secure connection to esp-auto. Check that the Wi-Fi has internet."
-        else -> if (err.startsWith("wifi_")) "The Clicker couldn't join (Wi-Fi error ${err.removePrefix("wifi_")}). Check the password and try again."
-            else "The Clicker couldn't join: ${err.replace('_', ' ')}. Try again."
+        "no_ap" -> "The Tappet Keyboard can't find that network. Keep it in range, and use a 2.4 GHz network."
+        "timeout" -> "The Tappet Keyboard couldn't join in 30 seconds. Check the password, and that the network is 2.4 GHz."
+        "assoc_failed" -> "The network refused the Tappet Keyboard. Check the password, and that the network is 2.4 GHz with WPA2."
+        "auth_failed", "auth" -> "Tappet didn't accept the Tappet Keyboard. Try again."
+        "dns" -> "The Tappet Keyboard can't find Tappet on this network. Check that the Wi-Fi has internet."
+        "tls" -> "The Tappet Keyboard couldn't make a secure connection to Tappet. Check that the Wi-Fi has internet."
+        else -> if (err.startsWith("wifi_")) "The Tappet Keyboard couldn't join (Wi-Fi error ${err.removePrefix("wifi_")}). Check the password and try again."
+            else "The Tappet Keyboard couldn't join: ${err.replace('_', ' ')}. Try again."
     }
 }

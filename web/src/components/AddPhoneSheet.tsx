@@ -1,66 +1,30 @@
 // Add phone (decisions §4.1): POST /api/phones, a QR of the pairing link, then each setup step ticks as the phone
-// reports it over its UI socket. Closes into the new phone's conversation.
-import type { PhoneSummary, SetupStep } from "@esp-auto/contracts";
-import { useEffect, useRef, useState } from "react";
+// reports it over its UI socket. Then "Attach Clicker" goes straight on to the Clicker (closing into the conversation
+// by itself only when the phone already has one).
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, putPhone, useCreatePhone, usePhones, useRenamePhone } from "../api";
 import { errorText } from "../errors";
-import { ADD_PHONE_STEPS, stepHint, stepTitle } from "../phones";
-import { QrCode } from "./QrCode";
+import { ADD_PHONE_STEPS } from "../phones";
+import { useShell } from "./AppShell";
+import { SetupSteps } from "./SetupSteps";
 import { Sheet } from "./Sheet";
-import { Button, Stamp, type StampState } from "./ui";
+import { Button } from "./ui";
 import { useQueryClient } from "@tanstack/react-query";
+
+/** The QR library loads only when a code is shown (Add phone, /pair), in its own chunk. */
+const QrCode = lazy(() => import("./QrCode").then((m) => ({ default: m.QrCode })));
 
 /** How long the finished list stays on screen before the sheet closes into the conversation. */
 const CLOSE_AFTER_MS = 1_200;
 
-export function stepStates(phone: PhoneSummary | undefined, steps: SetupStep[]): Record<SetupStep, StampState> {
-  const out = {} as Record<SetupStep, StampState>;
-  let current = false;
-  for (const s of steps) {
-    const rec = phone?.setup[s];
-    if (rec?.state === "done") out[s] = "done";
-    else if (rec?.state === "failed") out[s] = "failed";
-    else if (rec?.state === "skipped") out[s] = "skipped";
-    else if (!current) {
-      out[s] = "current";
-      current = true;
-    } else out[s] = "pending";
-  }
-  return out;
-}
-
-export function SetupSteps({ phone, steps }: { phone: PhoneSummary | undefined; steps: SetupStep[] }) {
-  const states = stepStates(phone, steps);
-  const platform = phone?.platform ?? "android";
-  const first = useRef<Record<string, StampState>>(states);
-  return (
-    <ol className="setup-steps" aria-label="Setup steps">
-      {steps.map((s) => {
-        const st = states[s];
-        const rec = phone?.setup[s];
-        const detail = st === "done" ? (s === "linked" && phone ? `Linked as ${phone.name}` : rec?.detail)
-          : st === "failed" ? (rec?.detail ?? "That didn't work. Try again on the phone.")
-          : st === "skipped" ? "Not needed" : st === "current" ? stepHint(s, platform) : undefined;
-        return (
-          <li key={s} className="setup-step" data-state={st} aria-label={`${stepTitle(s, platform)}: ${st === "current" ? "waiting" : st}`}>
-            <Stamp state={st} large animate={first.current[s] !== st && (st === "done" || st === "failed")} />
-            <span className="setup-text">
-              <span className="setup-title">{stepTitle(s, platform)}</span>
-              {detail ? <span className="setup-detail">{detail}</span> : null}
-            </span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
 export function AddPhoneSheet({ onClose }: { onClose: () => void }) {
   const create = useCreatePhone();
   const started = useRef(false);
+  const closed = useRef(false);
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const shell = useShell();
   const phones = usePhones();
   const created = create.data;
   const phone = created ? phones.data?.phones.find((p) => p.id === created.phoneId) : undefined;
@@ -71,8 +35,11 @@ export function AddPhoneSheet({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    create.mutate(undefined);
-  }, [create]);
+    create.mutateAsync(undefined).then((r) => {
+      // Closed before the phone existed: nobody can scan its code any more, so it goes like a cancelled one.
+      if (closed.current) void api.deletePhone(r.phoneId).finally(() => void qc.invalidateQueries({ queryKey: ["phones"] }));
+    }, () => undefined);
+  }, [create, qc]);
 
   // Make sure the new phone is in the list (its socket opens from there), even before the refetch lands.
   useEffect(() => {
@@ -84,6 +51,7 @@ export function AddPhoneSheet({ onClose }: { onClose: () => void }) {
   const allDone = !!phone && (ADD_PHONE_STEPS.every((s) => ["done", "skipped"].includes(phone.setup[s]?.state ?? "")) || phone.setup.ready?.state === "done");
 
   const close = (open: boolean) => {
+    closed.current = true;
     if (created && !linked) {
       // Nobody scanned the code: the link can't be shown again, so the half-added phone goes.
       void api.deletePhone(created.phoneId).finally(() => void qc.invalidateQueries({ queryKey: ["phones"] }));
@@ -96,11 +64,18 @@ export function AddPhoneSheet({ onClose }: { onClose: () => void }) {
   const closeRef = useRef(close);
   closeRef.current = close;
 
+  // The next step is the Clicker: with none yet, the sheet stays open on "Attach Clicker" instead of closing by itself.
+  const needsClicker = phone?.clicker.state === "none";
   useEffect(() => {
-    if (!allDone) return;
+    if (!allDone || needsClicker) return;
     const t = setTimeout(() => closeRef.current(true), CLOSE_AFTER_MS);
     return () => clearTimeout(t);
-  }, [allDone]);
+  }, [allDone, needsClicker]);
+  const attachNext = () => {
+    const id = created?.phoneId;
+    close(true);
+    if (id) shell.attach(id);
+  };
 
   const shownName = name ?? phone?.name ?? "";
   const saveName = () => {
@@ -110,7 +85,12 @@ export function AddPhoneSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title="Add phone" onClose={() => close(true)} wide footer={
-      linked ? (
+      allDone && needsClicker ? (
+        <>
+          <Button kind="secondary" onClick={() => close(true)}>Open {phone?.name ?? "the phone"}</Button>
+          <Button kind="primary" onClick={attachNext}>Attach Tappet Keyboard</Button>
+        </>
+      ) : linked ? (
         <Button kind="primary" onClick={() => close(true)}>Open {phone?.name ?? "the phone"}</Button>
       ) : (
         <Button kind="secondary" onClick={() => close(false)}>Cancel</Button>
@@ -119,9 +99,13 @@ export function AddPhoneSheet({ onClose }: { onClose: () => void }) {
       {create.error ? <p className="inline-error" role="alert">{errorText(create.error)}</p> : null}
       <div className="add-phone">
         <div className="add-qr">
-          {created ? <QrCode value={created.pairingLink} label="Code for the phone's camera" /> : <div className="qr qr-loading" aria-hidden />}
+          {created ? (
+            <Suspense fallback={<div className="qr qr-loading" aria-hidden />}>
+              <QrCode value={created.pairingLink} label="Code for the phone's camera" />
+            </Suspense>
+          ) : <div className="qr qr-loading" aria-hidden />}
           <p className="add-instruction">Scan with the phone's camera</p>
-          <p className="add-sub">PhoneBridge opens and links by itself. On an iPhone, tap Open in PhoneBridge.</p>
+          <p className="add-sub">Tappet opens and links by itself. On an iPhone, tap Open in Tappet.</p>
         </div>
         <div className="add-side">
           {created && phone ? (
@@ -137,7 +121,7 @@ export function AddPhoneSheet({ onClose }: { onClose: () => void }) {
             </label>
           ) : null}
           <SetupSteps phone={phone} steps={ADD_PHONE_STEPS} />
-          {allDone ? <p className="add-next" role="status">{phone?.name} is linked. Next: attach a Clicker.</p> : null}
+          {allDone ? <p className="add-next" role="status">{phone?.name} is linked. Next: attach a Tappet Keyboard.</p> : null}
         </div>
       </div>
     </Sheet>

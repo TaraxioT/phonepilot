@@ -31,6 +31,12 @@ object HubClose {
         else -> Next.BACKOFF
     }
 
+    /**
+     * Whether a connection that just ended should show as reconnecting. Not after stop(): the client is finished and its
+     * owner already reported the socket off (the close handshake arrives later). Not once the phone was removed.
+     */
+    fun showsReconnecting(stopped: Boolean, removed: Boolean): Boolean = !stopped && !removed
+
     /** The upgrade itself failed. 401/403: no phone has this token any more (deleted while the app was closed). */
     fun onRefused(httpStatus: Int?): Next = if (httpStatus == 401 || httpStatus == 403) Next.REMOVED else Next.BACKOFF
 }

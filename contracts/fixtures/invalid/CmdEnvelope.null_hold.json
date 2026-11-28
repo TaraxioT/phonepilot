@@ -1,0 +1,10 @@
+{
+  "t": "cmd",
+  "id": "01JCF8Z5Q7H3K9M2N4P6R8T0VW",
+  "cmd": {
+    "op": "tap",
+    "x": 0.5,
+    "y": 0.5,
+    "holdMs": null
+  }
+}

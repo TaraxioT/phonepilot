@@ -93,13 +93,6 @@ public actor SetupProgressReporter {
         while let d = drain { await d.value; if drain == d { break } }
     }
 
-    /// A new link (another phone or server): forget what was sent, so every step is reported again.
-    public func reset() {
-        lastSent = [:]
-        queue = []
-        stopped = false
-    }
-
     private func run() async {
         while !queue.isEmpty, !stopped {
             let next = queue.removeFirst()

@@ -6,8 +6,8 @@
 // as text (a diff when little changed) and no image, unless the layout is thin.
 import { createSdkMcpServer, type McpSdkServerConfigWithInstance, type SdkMcpToolDefinition, tool } from "@anthropic-ai/claude-agent-sdk";
 import {
-  Action, type ActionInput, APPROVAL_TTL_MS, type Frame, type HubClient, hubErrorCode, KeyName, Mod, type PointerMode, RecipeDraft, type SaveRecipeRequest,
-  type SaveRecipeResponse, type StartAgentRun, SystemAction, type TreeSnapshot,
+  Action, type ActionError, type ActionInput, APPROVAL_TTL_MS, type Frame, hubErrorCode, KeyName, Mod, type PointerMode, RecipeDraft, type RigStatus,
+  type RunEvent, type SaveRecipeRequest, type SaveRecipeResponse, type StartAgentRun, SystemAction, type TreeSnapshot,
 } from "@esp-auto/contracts";
 import { type ActionResult, nodeLabel, performAction, pxToNorm, QUIET_MS, usefulNodes, VIEW_MAX_SIDE } from "@esp-auto/core";
 import { z } from "zod";
@@ -15,14 +15,28 @@ import { type CallToolResult, type Content, fail, imageBlock, ok, textBlock } fr
 import { blankNotice, diffLayouts, diffText, LAYOUT_BUDGET_AFTER_ACTION, LAYOUT_BUDGET_SCREEN, layoutLines } from "./layout.js";
 import { type Attempt, attemptHub, clickerSummary, type LostCode, offlineCode, type Reconnected, withReconnect } from "./reconnect.js";
 import type { LayoutSnapshot, RunState } from "./state.js";
+import { type AgentHub, TASK_HTTP_TIMEOUT_MS, UNLOCK_HTTP_TIMEOUT_MS, WAKE_HTTP_TIMEOUT_MS, waitHttpTimeoutMs } from "../hubHttp.js";
+import { ownerActionsText } from "../userActions.js";
+
+/** An `action` run event: what the AI did on the phone, for the user's timeline (contracts RunEvent). */
+export type ActionEvent = Extract<RunEvent, { type: "action" }>;
 
 /** Longest side of every screenshot: the view space, so the image's pixels are the pixels the pointer tools take. */
 export const SCREEN_MAX_SIDE = VIEW_MAX_SIDE;
 const MAX_OCR_LINES = 200;
 /** A layout with fewer labelled nodes than this says too little (a game, a video, a canvas): an image is attached. */
 export const THIN_TREE_NODES = 4;
-/** No tool call may hang a run. Longest legitimate ones: about 75 s riding out a reconnect, 60 s wait_for. */
-export const TOOL_DEADLINE_MS = 120_000;
+/**
+ * The longest single hub call a tool makes: a 60 s phone-side wait (wait_for, an expect step) with the longest settle,
+ * which may first wake the phone on the hub (waitHttpTimeoutMs: 60 + 5 + 30 + 65 = 160 s). Other task requests allow
+ * TASK_HTTP_TIMEOUT_MS (95 s). Every tool deadline below stays above the hub calls it contains.
+ */
+export const LONGEST_HUB_WAIT_MS = Math.max(waitHttpTimeoutMs({ timeoutMs: 60_000, maxSettleMs: 5_000 }), TASK_HTTP_TIMEOUT_MS);
+/**
+ * No tool call may hang a run: 180 s, above LONGEST_HUB_WAIT_MS (160 s). Other long ones: about 75 s riding out a
+ * reconnect, plus a wake of the phone on the hub inside one of its requests.
+ */
+export const TOOL_DEADLINE_MS = 180_000;
 /** request_approval waits for a person: the approval TTL plus slack. */
 export const APPROVAL_DEADLINE_MS = APPROVAL_TTL_MS + 120_000;
 /** Most actions one steps call runs. */
@@ -33,10 +47,20 @@ export const STEPS_WAIT_BUDGET_MS = 60_000;
 export const STEPS_DEADLINE_MS = TOOL_DEADLINE_MS + STEPS_WAIT_BUDGET_MS;
 /** steps starts no new step this close to its deadline, so a timed-out call never keeps acting in the background. */
 const STEPS_MARGIN_MS = 15_000;
+/**
+ * wake_phone: the hub's bring-up (up to about a minute, WAKE_HTTP_TIMEOUT_MS 80 s) plus a look afterwards (a look's
+ * requests allow TASK_HTTP_TIMEOUT_MS, 95 s, though right after a bring-up the hub does not run another): 130 s.
+ */
+export const WAKE_DEADLINE_MS = Math.max(WAKE_HTTP_TIMEOUT_MS, TASK_HTTP_TIMEOUT_MS) + 35_000;
+/**
+ * unlock_phone: typing the code (UNLOCK_HTTP_TIMEOUT_MS 45 s) plus a look afterwards, whose request may itself wake the
+ * phone on the hub (TASK_HTTP_TIMEOUT_MS 95 s): 125 s.
+ */
+export const UNLOCK_DEADLINE_MS = Math.max(UNLOCK_HTTP_TIMEOUT_MS, TASK_HTTP_TIMEOUT_MS) + 30_000;
 
 export interface ToolContext {
   input: StartAgentRun;
-  hub: HubClient;
+  hub: AgentHub;
   api: { saveRecipe(req: SaveRecipeRequest): Promise<SaveRecipeResponse> };
   state: RunState;
   pointerMode: PointerMode;
@@ -56,26 +80,48 @@ export interface ToolContext {
   signal?: AbortSignal;
   /** Overrides TOOL_DEADLINE_MS / APPROVAL_DEADLINE_MS (tests). */
   deadlineMs?: (toolName: string) => number;
+  /**
+   * Every action the AI takes on the phone (each single tool, each step of steps), with its outcome, as soon as it is
+   * done. Called synchronously and never awaited: posting it must not slow the action down.
+   */
+  onAction?: (ev: ActionEvent) => void;
 }
 
-const deadlineFor = (name: string) => (name === "request_approval" ? APPROVAL_DEADLINE_MS : name === "steps" ? STEPS_DEADLINE_MS : TOOL_DEADLINE_MS);
+/** finish's answer to a failure before any look at the phone. */
+export const BLIND_FAILURE = "not_recorded: you have not looked at the phone yet. The task can most likely be done: a web search "
+  + "means WebSearch and WebFetch, posts on X mean the X app on the phone, and \"here\" or \"this\" means what is on the screen "
+  + "now. Look at the screen, then work on the task. If it still cannot be done, call finish again and say what you saw.";
+
+const DEADLINES: Record<string, number> = {
+  request_approval: APPROVAL_DEADLINE_MS, steps: STEPS_DEADLINE_MS, wake_phone: WAKE_DEADLINE_MS, unlock_phone: UNLOCK_DEADLINE_MS,
+};
+const deadlineFor = (name: string) => DEADLINES[name] ?? TOOL_DEADLINE_MS;
 
 /**
  * Every tool call ends: after its deadline the model gets a timeout error and the run goes on (the stuck call is left to
  * the HTTP timeouts). Start and end count as progress for the run watchdog.
+ * Every phone tool result passes through here, so this is also where the AI hears what the person did on the phone by
+ * hand during the call (the owner actions the hub client queued on the run's state): a text block is appended, and the
+ * last look is dropped so no pointer action runs on a picture the person has since changed.
  */
 export function withDeadline(t: SdkMcpToolDefinition<any>, state: RunState, ms: number): SdkMcpToolDefinition<any> {
   return {
     ...t,
     handler: async (args, extra) => {
       state.touch();
+      if (t.name !== "finish") state.phoneCalls++;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const timeout = new Promise<CallToolResult>((resolve) => {
-        timer = setTimeout(() => resolve(fail(`timeout: ${t.name} did not finish within ${ms / 1000} s. Look at the screen and decide again; `
-          + "if this keeps happening, finish failed and say the phone stopped responding.")), ms);
+        timer = setTimeout(() => resolve(fail(`timeout: ${t.name} did not finish within ${ms / 1000} s. Look at the screen and decide again `
+          + "(wake_phone if the screen is dark or the phone stopped answering).")), ms);
       });
       try {
-        return await Promise.race([t.handler(args, extra), timeout]);
+        const result = await Promise.race([t.handler(args, extra), timeout]);
+        if (t.name === "finish") return result;
+        const owner = state.takeOwnerActions();
+        if (!owner.length) return result;
+        state.invalidateView();
+        return { ...result, content: [...result.content, textBlock(ownerActionsText(owner, state.view))] };
       } finally {
         clearTimeout(timer);
         state.touch();
@@ -84,7 +130,24 @@ export function withDeadline(t: SdkMcpToolDefinition<any>, state: RunState, ms: 
   };
 }
 
+/** The ActionError for a lost connection (needs_clicker travels as bridge_offline, as in core's performAction). */
+const lostError = (code: LostCode): ActionError => (code === "needs_clicker" ? "bridge_offline" : code);
+
 const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** A sleep that ends early once `signal` fires (the reconnect waits: a stopped run does not sit out a 15 s backoff). */
+export function abortableSleep(sleep: (ms: number) => Promise<void>, ms: number, signal?: AbortSignal): Promise<void> {
+  if (!signal) return sleep(ms);
+  if (signal.aborted) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    signal.addEventListener("abort", done, { once: true });
+    void sleep(ms).then(done, done);
+  });
+}
 
 /** `w×h px view` once per observation. */
 const viewName = (view: { w: number; h: number }) => `${view.w}×${view.h} px view`;
@@ -188,7 +251,14 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
   const { hub, state, input } = ctx;
   const sleep = ctx.sleep ?? realSleep;
   const runId = input.runId;
-  const rc = { sleep, ...(ctx.notify ? { notify: ctx.notify } : {}) };
+  // Reconnect waits end at once on a cancel, and withReconnect then sends nothing more.
+  const rc = {
+    sleep: (ms: number) => abortableSleep(sleep, ms, ctx.signal),
+    ...(ctx.signal ? { signal: ctx.signal } : {}),
+    ...(ctx.notify ? { notify: ctx.notify } : {}),
+    // A phone still offline after the backoff is brought up once (screen on, unlocked, sharing) before giving up.
+    ...(hub.wake ? { wake: () => hub.wake!({ runId }) } : {}),
+  };
   const notes = (...n: (string | null)[]) => n.filter((x): x is string => x !== null).map((x) => textBlock(x));
   if (ctx.screen) state.ensureView(ctx.screen);
 
@@ -197,6 +267,8 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
    * its Clicker (needs_clicker, or bridge_offline after the retries) the run ends here with a plain-English summary.
    */
   function giveUp(r: Extract<Reconnected<unknown>, { ok: false }>): CallToolResult {
+    // The run was stopped: nothing to remember for its summary (the stop reason decides it).
+    if (r.code === "cancelled") return fail(r.message);
     const plain = clickerSummary(r.code, r.waitedMs);
     if (plain) {
       state.offline = { code: r.code, summary: plain };
@@ -204,7 +276,12 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
       return fail(`${r.message}\n${plain}\nThe run cannot continue: call finish with outcome "failed" and exactly this summary. Do not retry.`);
     }
     state.offline = { code: r.code, summary: r.message };
-    return fail(`${r.message}\nThe run cannot continue: call finish with outcome "failed" and say the phone is offline.`);
+    if (r.code === "phone_offline" && !hub.wake) {
+      return fail(`${r.message}\nCall wake_phone if you have not yet; if the phone still does not answer, call finish with outcome "failed" `
+        + "and say the phone is offline (its Tappet app is not connected) and what it needs.");
+    }
+    return fail(`${r.message}\nThe phone could not be brought back, so the run cannot continue: call finish with outcome "failed" and say `
+      + "the phone is offline (its Tappet app is not connected to the server) and what it needs.");
   }
 
   /** A screenshot at the view's size (the phone may round a pixel either way). */
@@ -244,6 +321,9 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
   }
 
   const NO_VIEW = "call screen first (or layout on Android): pointer tools need a look at the screen before they act";
+  const STALE_VIEW = "look again first (layout on Android, or screen): the person used the phone after your last look, so the screen "
+    + "you saw is out of date";
+  const noView = () => (state.viewStale ? STALE_VIEW : NO_VIEW);
 
   /**
    * A point in px of the view → normalized, or an error message. Even when the hub status fixed the view up front, a
@@ -251,29 +331,53 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
    */
   function norm(x: number, y: number): { x: number; y: number } | string {
     const v = state.view;
-    if (!v || !state.observation) return NO_VIEW;
+    if (!v || !state.observation) return noView();
     if (x < 0 || y < 0 || x > v.w || y > v.h) return `point (${x}, ${y}) is outside the ${viewName(v)}`;
     return pxToNorm({ x, y }, v);
   }
 
-  /** Runs an action, riding out a brief disconnect. `failed` = no ActionResult (gave up, no Clicker, or an unexpected error). */
-  async function perform(action: ActionInput): Promise<{ res: ActionResult; note: string | null } | { failed: CallToolResult }> {
+  /** Tells the user's timeline what the AI just did (never awaited; a failed post is the runner's to log). */
+  function report(action: Action, ok: boolean, error?: ActionError, detail?: string): void {
+    if (!ctx.onAction) return;
     try {
+      ctx.onAction({ type: "action", action, ok, ...(error ? { error } : {}), ...(detail ? { detail: detail.slice(0, 500) } : {}) });
+    } catch {
+      // the timeline must never break an action
+    }
+  }
+
+  /**
+   * Runs an action, riding out a brief disconnect. `failed` = no ActionResult (gave up, no Clicker, or an unexpected error).
+   * This is the one place every phone action goes through (single tools, each step of steps, save_screenshot), so it is
+   * also where each one is reported to the user's timeline as an `action` run event.
+   */
+  async function perform(action: ActionInput): Promise<{ res: ActionResult; note: string | null } | { failed: CallToolResult }> {
+    let parsed: Action | undefined;
+    try {
+      parsed = Action.parse(action);
+      const a = parsed;
       // An offline phone or Clicker means the action did not get through; it is sent again once they are back.
       // needs_clicker (core reports it as bridge_offline + needsClicker) is never sent again.
       const sent = await withReconnect(rc, async (): Promise<Attempt<ActionResult>> => {
         const o = state.observation;
-        const r = await performAction(Action.parse(action), {
+        const r = await performAction(a, {
           hub, platform: input.platform, pointerMode: ctx.pointerMode, runId, sleep, support: state.support,
           ...(state.lastFrame ? { lastFrame: state.lastFrame } : {}), ...(o ? { lastScreen: { w: o.w, h: o.h } } : {}),
         });
         const code: LostCode | null = r.ok ? null : r.needsClicker ? "needs_clicker" : offlineCode(r.error);
         return code && !r.ok ? { offline: code, detail: r.detail } : { value: r };
       });
-      if (!sent.ok) return { failed: giveUp(sent) };
+      if (!sent.ok) {
+        if (sent.code !== "cancelled") report(a, false, lostError(sent.code), sent.message);
+        return { failed: giveUp(sent) };
+      }
       state.offline = undefined;
-      return { res: sent.value, note: sent.note };
+      const res = sent.value;
+      if (res.ok) report(a, true, undefined, res.launched ? `opened ${res.launched.label}` : res.saved ? `saved ${res.saved.name}` : undefined);
+      else report(a, false, res.error, res.detail);
+      return { res, note: sent.note };
     } catch (e) {
+      if (parsed) report(parsed, false, "bridge_error", errorText(e));
       return { failed: fail(`bridge_error: ${errorText(e)}`) };
     }
   }
@@ -329,6 +433,65 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
     }
   }
 
+  /** The phone's screen state as the hub reports it after a bring-up ("on", "locked", …), or null when it does not say. */
+  function screenState(status: RigStatus): string | null {
+    const phones = status.phones ?? [];
+    const me = phones.find((p) => (input.phoneId ? p.id === input.phoneId : p.active));
+    return me?.screen ?? null;
+  }
+
+  /**
+   * wake_phone / unlock_phone: the hub's bring-up routes, then a fresh look like the other action tools. Not retried: a
+   * bring-up is itself the cure for an offline or dark phone, and it already takes up to a minute.
+   */
+  async function bringUp(kind: "wake" | "unlock"): Promise<CallToolResult> {
+    const name = `${kind}_phone`;
+    const route = kind === "wake" ? hub.wake : hub.unlock;
+    if (!route) return fail(`unsupported_on_platform: the server cannot ${kind} this phone yet. Look at the screen and carry on from there.`);
+    try {
+      await ctx.notify?.(kind === "wake" ? "Waking the phone (screen on, unlock, screen sharing)." : "Unlocking the phone with its saved code.");
+    } catch {
+      // a lost notice must not stop the bring-up
+    }
+    let status: RigStatus;
+    try {
+      status = await route.call(hub, { runId });
+    } catch (e) {
+      const code = hubErrorCode(e);
+      const msg = errorText(e);
+      if (code === "needs_clicker") {
+        return giveUp({ ok: false, code, detail: msg, message: `needs_clicker: ${clickerSummary(code)} (${msg})`, waitedMs: 0 });
+      }
+      if (code === "phone_locked") {
+        return fail(`${msg}\nThe phone stayed locked: the saved unlock code did not work, or no unlock code is saved for this phone. There is no `
+          + "way past the lock screen without it (you do not know the code; do not try to type or guess one). Call finish with outcome \"failed\" "
+          + "and say the phone is locked and its unlock code needs to be saved or checked on the website.");
+      }
+      if (code === "bridge_offline") {
+        return fail(`${msg}\nThe Tappet Keyboard is offline, so it cannot wake the phone now. Look at the screen again in a moment: the tools wait for `
+          + "the Keyboard to come back and end the run themselves if it does not.");
+      }
+      if (code === "phone_offline") {
+        return fail(`${msg}\nThe phone could not be brought up: its Tappet app did not connect to the server. If a second wake_phone `
+          + "does not help, call finish with outcome \"failed\" and say the phone is offline and needs the Tappet app running and connected.");
+      }
+      return fail(`${name} failed: ${msg}. Look at the screen and decide what to do next.`);
+    }
+    state.offline = undefined;
+    // The screen changed completely: the next layout is a full list, not a diff against the dark or locked one.
+    state.prevLayout = undefined;
+    const screen = screenState(status);
+    const done = `${name} done${screen ? `: the phone reports its screen ${screen}` : ""}.`
+      + (screen === "locked" ? " It is still locked: if a code prompt is on view, call unlock_phone." : "");
+    try {
+      const after = await lookAfter(undefined);
+      if (!after.ok) return giveUp(after);
+      return ok(...notes(after.note), textBlock(done), ...after.value);
+    } catch (e) {
+      return fail(`${done} The screen could not be read afterwards: ${errorText(e)}`);
+    }
+  }
+
   /** A steps entry as an Action (view px → normalized), or why it cannot run. */
   function stepAction(s: Step): ActionInput | string {
     switch (s.op) {
@@ -354,6 +517,13 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
     const waits = steps.reduce((t, s) => t + stepWaitMs(s), 0);
     if (waits > STEPS_WAIT_BUDGET_MS) {
       return fail(`bad_request: the expect timeouts and waits add up to ${waits / 1000} s; one steps call allows ${STEPS_WAIT_BUDGET_MS / 1000} s. Split it.`);
+    }
+    if (state.viewStale) {
+      // The person changed the screen since the last look: a tap_text before anything that resets the screen (open_app,
+      // system, run_shortcut) would act on a picture the AI has not seen. Pointer steps are refused by norm() below.
+      const reset = steps.findIndex((st) => st.op === "open_app" || st.op === "system" || st.op === "run_shortcut");
+      const byText = steps.findIndex((st) => st.op === "tap_text");
+      if (byText >= 0 && (reset < 0 || byText < reset)) return fail(`bad_request: step ${byText + 1} (tap_text): ${STALE_VIEW}. Nothing was run.`);
     }
     const actions: ActionInput[] = [];
     for (const [i, s] of steps.entries()) {
@@ -468,7 +638,7 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
     tool("tap_text", "Find text on screen (layout nodes and OCR, case-insensitive, exact matches first) and tap its centre. Prefer this over raw tap.",
       { text: z.string().min(1), occurrence: z.number().int().min(1).optional().describe("1 = topmost match") },
       async ({ text, occurrence }) => {
-        if (!state.view || !state.observation) return fail(NO_VIEW);
+        if (!state.view || !state.observation) return fail(noView());
         return act({ op: "tap_text", text, ...(occurrence ? { occurrence } : {}) });
       }),
 
@@ -482,7 +652,7 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
 
     tool("swipe", "Drag from (x1,y1) to (x2,y2), px of the view, over durationMs. Swipe up (y2 < y1) to scroll a list down, start "
       + "near the left edge and drag right to go back on iOS, start at the very top and drag down for notifications on Android. "
-      + "Fails with unsupported_on_platform when the Clicker is in iOS relative mouse mode. Answers with the screen afterwards.",
+      + "Fails with unsupported_on_platform when the Tappet Keyboard is in iOS relative mouse mode. Answers with the screen afterwards.",
       { x1: px, y1: px, x2: px, y2: px, durationMs: z.number().int().min(50).max(3000).optional() },
       async ({ x1, y1, x2, y2, durationMs }) => {
         const a = norm(x1, y1);
@@ -497,7 +667,7 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
       { text: z.string().min(1).max(4000) },
       async ({ text }) => act({ op: "type", text })),
 
-    tool("press_key", "Press one key on the Clicker's keyboard, optionally with modifiers: ENTER to submit a field, TAB to move "
+    tool("press_key", "Press one key on the Tappet Keyboard, optionally with modifiers: ENTER to submit a field, TAB to move "
       + "between fields, arrows or PAGE_DOWN to move or scroll, key 'a' with mods [GUI] for Cmd+A on iOS. Answers with the screen afterwards.",
       { key: KeyName, mods: z.array(Mod).max(4).optional() },
       async ({ key, mods }) => act({ op: "key", key, ...(mods ? { mods } : {}) })),
@@ -528,9 +698,18 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
       { steps: z.array(Step).min(1).max(MAX_STEPS) },
       async ({ steps }) => runSteps(steps)),
 
-    tool("save_screenshot", "Save what is on the phone's screen right now to the gallery as a screenshot (Android: Pictures/Screenshots). Use "
-      + "this whenever a task needs a screenshot — never try key combinations, Quick Settings tiles or other workarounds. Then attach it from the "
-      + "gallery (newest image).",
+    tool("wake_phone", "Bring the phone up: turn its screen on, unlock it with the code saved for it (the server types it; you never "
+      + "type or ask for it) and start screen sharing. Takes up to about a minute. Use it whenever the screen is black with no layout, a "
+      + "lock screen is showing, or the phone is offline. Answers with the screen afterwards. Fails with phone_locked when the unlock code "
+      + "failed or none is saved.",
+      {}, async () => bringUp("wake")),
+
+    tool("unlock_phone", "Type the phone's saved unlock code now (the server does it; you never type or ask for the code). Use it when a lock "
+      + "screen or a code prompt is on view. Answers with the screen afterwards. Fails with phone_locked when the code failed or none is saved.",
+      {}, async () => bringUp("unlock")),
+
+    tool("save_screenshot", "Save what is on the phone's screen right now to the gallery as a screenshot (Android: Pictures/Screenshots), "
+      + "without changing the screen. Then attach it from the gallery (newest image).",
       {},
       async () => {
         const sent = await perform({ op: "screenshot" });
@@ -543,10 +722,11 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
         }
         if (res.error !== "unsupported_on_platform") return fail(`${res.error}: ${res.detail}`);
         return fail(input.platform === "ios"
-          ? `unsupported_on_platform: ${res.detail}. On iOS, if the user has a Shortcut that uses the "Take Screenshot" action, run it with `
-            + "run_shortcut; otherwise call finish with outcome \"failed\" and ask the user to create one. Do not try button or key combinations."
-          : `unsupported_on_platform: ${res.detail}. Do not work around it (key combinations, Quick Settings, settings changes): call finish with `
-            + "outcome \"failed\" and say the phone app cannot save screenshots (it may need an update, or screen sharing is off).");
+          ? `unsupported_on_platform: ${res.detail}. On iOS, run a Shortcut that uses the "Take Screenshot" action with run_shortcut if there `
+            + "is one, or take it another way, such as the AssistiveTouch menu's Screenshot item (Device, then More)."
+          : `unsupported_on_platform: ${res.detail}. The Tappet app could not save it (it may need an update, or screen sharing is off: `
+            + "wake_phone restarts sharing). Take it another way, such as the Screenshot tile in Quick Settings or the Screenshot "
+            + "button in the recent-apps screen.");
       }),
 
     tool("save_recipe", "Save the task as a replayable recipe draft that the user reviews and promotes (they see it as a routine). It "
@@ -575,6 +755,12 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
       + "written, so make it short and plain, include any answer they asked for, and leave out error codes and ids.",
       { outcome: z.enum(["succeeded", "failed"]), summary: z.string().min(1).max(2000) },
       async ({ outcome, summary }) => {
+        if (outcome === "failed" && state.phoneCalls === 0 && !state.blindFailureNudged) {
+          // A run once gave up on its first turn ("I can't run a web search from here") without looking at the phone.
+          // Turn that down once; a second failure is accepted, so a task that really cannot be done still ends.
+          state.blindFailureNudged = true;
+          return fail(BLIND_FAILURE);
+        }
         state.finish = { outcome, summary };
         return ok(textBlock("Recorded. Stop now."));
       }),
@@ -588,7 +774,7 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
  * The MCP layer's own per-call limit, above every tool deadline (withDeadline) so the model always gets our timeout
  * message, never the transport's.
  */
-export const MCP_TIMEOUT_MS = Math.max(APPROVAL_DEADLINE_MS, STEPS_DEADLINE_MS, TOOL_DEADLINE_MS) + 30_000;
+export const MCP_TIMEOUT_MS = Math.max(APPROVAL_DEADLINE_MS, STEPS_DEADLINE_MS, TOOL_DEADLINE_MS, WAKE_DEADLINE_MS, UNLOCK_DEADLINE_MS) + 30_000;
 
 /**
  * alwaysLoad: the phone tools are the whole job, so they are never deferred behind tool search (a deferred tool costs a

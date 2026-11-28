@@ -19,6 +19,10 @@ public final class SharedConfig: @unchecked Sendable {
     static let removedKey = "pairing.removed"
     static let tokenKey = "pairing.phoneToken"
     static let screenKey = "device.nativeScreen"
+    /// "Start sharing when PhoneBridge opens" (absent = on).
+    static let autoShareKey = "share.auto"
+    /// Screen sharing has connected at least once on this iPhone (written by the extension and the app).
+    static let sharedOnceKey = "share.connectedOnce"
 
     public let defaults: UserDefaults
     private let secrets: SecretStore
@@ -67,6 +71,19 @@ public final class SharedConfig: @unchecked Sendable {
             return .init(w: a[0], h: a[1])
         }
         set { defaults.set(newValue.map { [$0.w, $0.h] }, forKey: Self.screenKey) }
+    }
+
+    /// "Start sharing when PhoneBridge opens": on coming to the front while sharing is off, the app brings up iOS's
+    /// Start Broadcast sheet by itself (`SharePrompter`). On unless the person turned it off.
+    public var autoShare: Bool {
+        get { defaults.object(forKey: Self.autoShareKey) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Self.autoShareKey) }
+    }
+
+    /// Screen sharing has reached esp-auto at least once on this iPhone, so the person has seen iOS's sheet before.
+    public var sharedOnce: Bool {
+        get { defaults.bool(forKey: Self.sharedOnceKey) }
+        set { defaults.set(newValue, forKey: Self.sharedOnceKey) }
     }
 
     public func clear() throws {

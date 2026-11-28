@@ -85,7 +85,7 @@ describe("migrations 0003 + 0004 backfill", () => {
     const status = await hub.status();
     expect(status.phone.platform).toBe("android");
     expect(status.phones).toEqual([{ id: `ph_${rigId}`, name: "iQOO", platform: "android", online: true, active: true, lastSeen: expect.any(Number),
-      setup: expect.any(Object), attach: "attached", clickerConnected: false }]);
+      setup: expect.any(Object), attach: "attached", clickerConnected: false, passcode: false, shareLearned: false }]);
     phone.ws.close();
   });
 });
@@ -97,7 +97,7 @@ describe("several phones on one rig", () => {
     expect(row!.active_phone_id).toBe(`ph_${rig.rigId}`);
     const status = await hubFor(env, rig.rigId).status();
     expect(status.phones).toEqual([{ id: `ph_${rig.rigId}`, name: "Kitchen", platform: "ios", online: false, active: true, lastSeen: null,
-      setup: {}, attach: "attached", clickerConnected: false }]);
+      setup: {}, attach: "attached", clickerConnected: false, passcode: false, shareLearned: false }]);
   });
 
   it("RigStatus.phones lists every phone with online / active / lastSeen; phone describes the active one", async () => {
@@ -388,5 +388,17 @@ describe("taking the board from a phone or the Mac", () => {
       headers: { Authorization: `Bearer ${env.INTERNAL_TOKEN}`, "Content-Type": "application/json" } });
     expect(res.status).toBe(200);
     expect(RigStatus.parse(await res.json()).phones!.find((p) => p.active)!.id).toBe(second.phoneId);
+  });
+
+  it("POST /internal/rigs/:rigId/active-phone is refused with 409 busy during a run, like its /api twin", async () => {
+    const { rig, second, hub, firstId } = await rigWithTwoPhones();
+    expect(await hub.claimRun("run_internal_switch_busy")).toBe(true);
+    const res = await exports.default.fetch(`${BASE}/internal/rigs/${rig.rigId}/active-phone`, {
+      method: "POST", body: JSON.stringify({ phoneId: second.phoneId }),
+      headers: { Authorization: `Bearer ${env.INTERNAL_TOKEN}`, "Content-Type": "application/json" } });
+    expect(res.status).toBe(409);
+    expect(ApiError.parse(await res.json())).toEqual({ error: "busy", detail: "A task is using this Tappet Keyboard. Stop it or wait for it to finish." });
+    expect((await hub.status()).phones!.find((p) => p.active)!.id).toBe(firstId);
+    await hub.releaseRun("run_internal_switch_busy");
   });
 });

@@ -1,16 +1,23 @@
-import { HubError, type SaveRecipeRequest, type StartAgentRun } from "@esp-auto/contracts";
+import { HubError, type RigStatus, type SaveRecipeRequest, type StartAgentRun } from "@esp-auto/contracts";
 import { box, FakeHub, node, virtualSleep } from "@esp-auto/core/testing";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { RunState } from "../src/tools/state.js";
 import type { CallToolResult } from "../src/tools/result.js";
-import { buildPhoneTools, type ToolContext } from "../src/tools/phoneServer.js";
+import {
+  type ActionEvent, buildPhoneTools, LONGEST_HUB_WAIT_MS, MCP_TIMEOUT_MS, STEPS_DEADLINE_MS, TOOL_DEADLINE_MS, type ToolContext, UNLOCK_DEADLINE_MS,
+  WAKE_DEADLINE_MS,
+} from "../src/tools/phoneServer.js";
+import { TASK_HTTP_TIMEOUT_MS, UNLOCK_HTTP_TIMEOUT_MS, WAKE_HTTP_TIMEOUT_MS, waitHttpTimeoutMs } from "../src/hubHttp.js";
+import type { AgentHub } from "../src/hubHttp.js";
+import type { OwnerAction } from "../src/userActions.js";
 
 const agentRun: StartAgentRun = { runId: "run_01", rigId: "rig_01", kind: "agent", prompt: "Open Settings", platform: "ios" };
 
 function setup(frames: ConstructorParameters<typeof FakeHub>[0] = [{ w: 512, h: 1024 }], input: StartAgentRun = agentRun,
-  deadlineMs?: number, extra: Partial<ToolContext> = {}) {
-  const hub = new FakeHub(frames);
+  deadlineMs?: number, extra: Partial<ToolContext> = {}, prep?: (hub: FakeHub & AgentHub) => void) {
+  const hub: FakeHub & AgentHub = new FakeHub(frames);
+  prep?.(hub);
   const saved: SaveRecipeRequest[] = [];
   const state = new RunState();
   const clock = virtualSleep();
@@ -39,7 +46,7 @@ describe("phone tools", () => {
   it("exposes exactly the agreed tool names, screen marked read-only", () => {
     const { tools } = setup();
     expect([...tools.keys()].sort()).toEqual(["finish", "layout", "long_press", "open_app", "press_key", "run_shortcut", "save_recipe",
-      "save_screenshot", "screen", "steps", "swipe", "system", "tap", "tap_text", "type_text", "wait_for"].sort());
+      "save_screenshot", "screen", "steps", "swipe", "system", "tap", "tap_text", "type_text", "unlock_phone", "wait_for", "wake_phone"].sort());
     expect(tools.get("screen")!.annotations?.readOnlyHint).toBe(true);
     expect(tools.get("layout")!.annotations?.readOnlyHint).toBe(true);
   });
@@ -190,9 +197,28 @@ describe("phone tools", () => {
 
   it("finish records outcome for runAgent", async () => {
     const { call, state } = setup();
+    await call("screen");
     const r = await call("finish", { outcome: "failed", summary: "Settings app is missing" });
     expect(r.isError).toBeFalsy();
     expect(state.finish).toEqual({ outcome: "failed", summary: "Settings app is missing" });
+  });
+
+  it("finish turns down one failure that comes before any look at the phone, then accepts the next", async () => {
+    const { call, state } = setup();
+    const first = await call("finish", { outcome: "failed", summary: "I can't run a web search from here." });
+    expect(first.isError).toBe(true);
+    expect(text(first)).toContain("you have not looked at the phone yet");
+    expect(state.finish).toBeUndefined();
+    const second = await call("finish", { outcome: "failed", summary: "Still unclear which note you mean." });
+    expect(second.isError).toBeFalsy();
+    expect(state.finish).toEqual({ outcome: "failed", summary: "Still unclear which note you mean." });
+  });
+
+  it("finish accepts a success with no phone calls (an answer from the chat)", async () => {
+    const { call, state } = setup();
+    const r = await call("finish", { outcome: "succeeded", summary: "It said 4.2.1." });
+    expect(r.isError).toBeFalsy();
+    expect(state.finish).toEqual({ outcome: "succeeded", summary: "It said 4.2.1." });
   });
 });
 
@@ -237,8 +263,8 @@ describe("reconnecting after phone_offline / bridge_offline", () => {
     expect(r.isError).toBeFalsy();
     expect(hub.commands.filter((c) => c.op === "tap")).toHaveLength(2);
     expect(slept).toContain(2000);
-    expect(notes).toEqual(["The Clicker is reconnecting (bridge_offline); trying again in 2 s."]);
-    expect(text(r)).toContain("The Clicker was reconnecting (bridge_offline) and came back after 2 s.");
+    expect(notes).toEqual(["The Tappet Keyboard is reconnecting (bridge_offline); trying again in 2 s."]);
+    expect(text(r)).toContain("The Tappet Keyboard was reconnecting (bridge_offline) and came back after 2 s.");
   });
 
   it("a Clicker that stays offline ends the run with a plain-English summary", async () => {
@@ -249,7 +275,7 @@ describe("reconnecting after phone_offline / bridge_offline", () => {
     const r = await call("tap", { x: 100, y: 200 });
     expect(r.isError).toBe(true);
     expect(slept).toEqual(BACKOFF);
-    const plain = "The Clicker is offline (it did not come back within 44 s). Check that it is plugged in and on Wi-Fi, then try again.";
+    const plain = "The Tappet Keyboard is offline (it did not come back within 44 s). Check that it is plugged in and on Wi-Fi, then try again.";
     expect(ended).toEqual([plain]);
     expect(state.offline).toEqual({ code: "bridge_offline", summary: plain });
     expect(text(r)).toContain(plain);
@@ -266,10 +292,10 @@ describe("reconnecting after phone_offline / bridge_offline", () => {
     expect(hub.commands.filter((c) => c.op === "tap")).toHaveLength(1);
     expect(slept).toEqual([]);
     expect(notes).toEqual([]);
-    const plain = "The Clicker isn't attached to this phone any more. Attach it and try again.";
+    const plain = "The Tappet Keyboard isn't attached to this phone any more. Attach it and try again.";
     expect(ended).toEqual([plain]);
     expect(state.offline).toEqual({ code: "needs_clicker", summary: plain });
-    expect(text(r)).toMatch(/^needs_clicker: The Clicker isn't attached/);
+    expect(text(r)).toMatch(/^needs_clicker: The Tappet Keyboard isn't attached/);
     expect(text(r)).toContain("the Clicker serves iPhone now");
   });
 
@@ -285,7 +311,37 @@ describe("reconnecting after phone_offline / bridge_offline", () => {
     expect(r.isError).toBe(true);
     expect(after.hub.commands.filter((c) => c.op === "tap")).toHaveLength(1);
     expect(after.state.offline?.code).toBe("needs_clicker");
-    expect(ended).toEqual(Array(2).fill("The Clicker isn't attached to this phone any more. Attach it and try again."));
+    expect(ended).toEqual(Array(2).fill("The Tappet Keyboard isn't attached to this phone any more. Attach it and try again."));
+  });
+
+  it("a cancel during a reconnect wait stops the retries: nothing more is sent", async () => {
+    const ctl = new AbortController();
+    // The run is cancelled while the tool sits out the first backoff.
+    const sleep = async () => void ctl.abort();
+    const ended: string[] = [];
+    const { call, hub, state } = setup([{ w: 512, h: 1024 }], agentRun, undefined, { signal: ctl.signal, sleep, endRun: (t) => void ended.push(t) });
+    await call("screen");
+    hub.onCommand = () => offline("bridge_offline");
+    const r = await call("tap", { x: 100, y: 200 });
+    expect(r.isError).toBe(true);
+    expect(text(r)).toBe("cancelled: the run was stopped; nothing more was sent.");
+    expect(hub.commands.filter((c) => c.op === "tap")).toHaveLength(1);
+    expect(state.offline).toBeUndefined();
+    expect(ended).toEqual([]);
+  });
+
+  it("a cancel ends a real reconnect wait at once instead of sitting out the backoff", async () => {
+    const ctl = new AbortController();
+    const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+    const { call, hub } = setup([{ w: 512, h: 1024 }], agentRun, undefined, { signal: ctl.signal, sleep: realSleep });
+    await call("screen");
+    hub.onCommand = () => offline("bridge_offline");
+    const started = Date.now();
+    setTimeout(() => ctl.abort(), 20);
+    const r = await call("tap", { x: 100, y: 200 });
+    expect(Date.now() - started).toBeLessThan(1000); // the first backoff is 2 s
+    expect(text(r)).toMatch(/^cancelled: /);
+    expect(hub.commands.filter((c) => c.op === "tap")).toHaveLength(1);
   });
 
   it("phone_offline after the retries does not end the run by itself (the model finishes)", async () => {
@@ -490,12 +546,13 @@ describe("save_screenshot", () => {
     expect(text(r)).toContain("run_shortcut");
   });
 
-  it("an Android phone that cannot save says not to work around it", async () => {
+  it("an Android phone that cannot save points at another way to take it, not at giving up", async () => {
     const { call, hub } = setup([{}], { ...agentRun, platform: "android" });
     hub.useScreenshots(new HubError("unsupported_on_platform", "phone app has no saveImage"));
     const r = await call("save_screenshot");
     expect(r.isError).toBe(true);
-    expect(text(r)).toContain("Do not work around it");
+    expect(text(r)).toContain("Take it another way, such as the Screenshot tile in Quick Settings");
+    expect(text(r)).not.toMatch(/Do not work around|call finish/);
   });
 });
 
@@ -624,8 +681,8 @@ describe("steps", () => {
     hub.onCommand = () => new HubError("bridge_offline", "gone");
     const r = await call("steps", { steps: [{ op: "key", key: "TAB" }, { op: "key", key: "TAB" }] });
     expect(r.isError).toBe(true);
-    expect(text(r)).toMatch(/^Steps: 1 failed · 2 not run\nbridge_offline: the Clicker did not reconnect/);
-    expect(text(r)).toContain("The Clicker is offline");
+    expect(text(r)).toMatch(/^Steps: 1 failed · 2 not run\nbridge_offline: the Tappet Keyboard did not reconnect/);
+    expect(text(r)).toContain("The Tappet Keyboard is offline");
     expect(state.offline?.code).toBe("bridge_offline");
   });
 
@@ -639,5 +696,295 @@ describe("steps", () => {
     expect(hub.commands).toHaveLength(1);
     expect(slept).toEqual([]);
     expect(state.offline?.code).toBe("needs_clicker");
+  });
+});
+
+describe("action events: every action the AI takes is posted for the user's timeline", () => {
+  function withEvents(frames: ConstructorParameters<typeof FakeHub>[0] = [{ w: 512, h: 1024 }], input: StartAgentRun = agentRun) {
+    const events: ActionEvent[] = [];
+    const t = setup(frames, input, undefined, { onAction: (ev) => void events.push(ev) });
+    return { ...t, events };
+  }
+
+  it("tap, long_press and swipe carry normalised coordinates (view px / view size)", async () => {
+    const { call, events } = withEvents();
+    await call("screen");
+    await call("tap", { x: 128, y: 256 });
+    await call("long_press", { x: 256, y: 512, holdMs: 1000 });
+    await call("swipe", { x1: 256, y1: 768, x2: 256, y2: 256 });
+    expect(events).toEqual([
+      { type: "action", action: { op: "tap", x: 0.25, y: 0.25 }, ok: true },
+      { type: "action", action: { op: "long_press", x: 0.5, y: 0.5, holdMs: 1000 }, ok: true },
+      { type: "action", action: { op: "swipe", x1: 0.5, y1: 0.75, x2: 0.5, y2: 0.25, durationMs: 300 }, ok: true },
+    ]);
+  });
+
+  it("tap_text keeps its text; type_text, press_key, system, run_shortcut and wait_for in the Action shape", async () => {
+    const { call, events } = withEvents([{ w: 512, h: 1024, ocr: [box("General")] }]);
+    await call("screen");
+    await call("tap_text", { text: "General" });
+    await call("type_text", { text: "hello" });
+    await call("press_key", { key: "ENTER" });
+    await call("system", { action: "home" });
+    await call("run_shortcut", { name: "Shot" });
+    await call("wait_for", { text: "General", timeoutMs: 1000 });
+    expect(events.map((e) => e.action)).toEqual([
+      { op: "tap_text", text: "General", occurrence: 1, approve: false },
+      { op: "type", text: "hello" },
+      { op: "key", key: "ENTER", mods: [] },
+      { op: "system", action: "home" },
+      { op: "run_shortcut", name: "Shot" },
+      { op: "expect", text: "General", timeoutMs: 1000, absent: false },
+    ]);
+    expect(events.every((e) => e.ok)).toBe(true);
+  });
+
+  it("a failed action carries ok false, its error code and the detail", async () => {
+    const { call, events } = withEvents([{ w: 512, h: 1024, ocr: [box("General")] }]);
+    await call("screen");
+    await call("tap_text", { text: "Bluetooth" });
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ type: "action", action: { op: "tap_text", text: "Bluetooth" }, ok: false, error: "text_not_found" });
+    expect(events[0]!.detail).toBeTruthy();
+  });
+
+  it("open_app and save_screenshot say what happened in the detail", async () => {
+    const { call, hub, events } = withEvents([{}], { ...agentRun, platform: "android" });
+    hub.useLaunch([{ label: "WhatsApp", pkg: "com.whatsapp" }]).useTrees([{ w: 1440, h: 3200, fg: "com.whatsapp", a11y: [node("Chats", 0.05, 0.05)] }]);
+    hub.useScreenshots("Screenshot_1.png");
+    await call("open_app", { name: "WhatsApp" });
+    await call("save_screenshot");
+    expect(events).toEqual([
+      { type: "action", action: { op: "open_app", name: "WhatsApp" }, ok: true, detail: "opened WhatsApp" },
+      { type: "action", action: { op: "screenshot" }, ok: true, detail: "saved Screenshot_1.png" },
+    ]);
+  });
+
+  it("each step of steps is its own event, up to the one that failed; steps not run are not posted", async () => {
+    const { call, events } = withEvents([{ w: 512, h: 1024, ocr: [box("General")] }]);
+    await call("screen");
+    await call("steps", { steps: [{ op: "tap", x: 256, y: 512 }, { op: "tap_text", text: "Nope" }, { op: "type", text: "never" }] });
+    expect(events.map((e) => [e.action.op, e.ok, e.error])).toEqual([["tap", true, undefined], ["tap_text", false, "text_not_found"]]);
+    expect(events[0]!.action).toEqual({ op: "tap", x: 0.5, y: 0.5 });
+  });
+
+  it("an action that gave up on an offline Clicker is posted as failed with its code", async () => {
+    const { call, hub, events } = withEvents([{ w: 512, h: 1024 }]);
+    await call("screen");
+    hub.onCommand = () => new HubError("bridge_offline", "gone");
+    await call("tap", { x: 10, y: 10 });
+    expect(events).toEqual([expect.objectContaining({ action: { op: "tap", x: 10 / 512, y: 10 / 1024 }, ok: false, error: "bridge_offline" })]);
+  });
+
+  it("a refused pointer action (no look yet) is not an action and posts nothing", async () => {
+    const { call, events } = withEvents();
+    await call("tap", { x: 1, y: 1 });
+    expect(events).toEqual([]);
+  });
+
+  it("a throwing timeline never breaks the action", async () => {
+    const t = setup([{ w: 512, h: 1024 }], agentRun, undefined, { onAction: () => { throw new Error("post failed"); } });
+    await t.call("screen");
+    const r = await t.call("tap", { x: 10, y: 10 });
+    expect(r.isError).toBeFalsy();
+    expect(t.hub.commands).toHaveLength(1);
+  });
+});
+
+describe("the person's own actions on the phone", () => {
+  const NOW = Date.now();
+  const acts = (...a: [number, OwnerAction["cmd"], boolean?][]): OwnerAction[] => a.map(([ago, cmd, ok]) => ({ ts: NOW - ago, cmd, ok: ok ?? true }));
+
+  it("are appended to the next tool result in plain words, in the AI's view px, with how long ago", async () => {
+    const { call, state } = setup([{ w: 512, h: 1024 }]);
+    await call("screen");
+    state.addOwnerActions(acts([12_000, { op: "tap", x: 0.25, y: 0.5, holdMs: 60 }], [9_000, { op: "type", text: "hello", charDelayMs: 25 }],
+      [5_000, { op: "consumer", usage: "HOME" }], [3_000, { op: "key", key: "a", mods: ["GUI"] }],
+      [2_000, { op: "swipe", x1: 0.5, y1: 0.75, x2: 0.5, y2: 0.25, durationMs: 300, steps: 20 }], [1_000, { op: "long_press", x: 0.5, y: 0.5, holdMs: 800 }, false]));
+    const r = await call("screen");
+    const last = r.content.at(-1)!;
+    expect(last.type).toBe("text");
+    const t = (last as { text: string }).text;
+    expect(t).toMatch(/^The person is using this phone alongside you, from the website\. Since your last request they did this \(px of the 512×1024 view\):/);
+    expect(t).toMatch(/- 1[12] s ago the person tapped at \(128, 512\)/);
+    expect(t).toContain('the person typed "hello"');
+    expect(t).toContain("the person pressed Home");
+    expect(t).toContain("the person pressed Cmd+a");
+    expect(t).toContain("the person swiped from (256, 768) to (256, 256)");
+    expect(t).toContain("the person long-pressed at (256, 512) (the Tappet Keyboard did not do it)");
+    expect(t).toContain("look again (layout or screen) before your next tap");
+    expect(t).toContain("Build on what they did rather than undoing it");
+    // Drained: the next result says nothing more.
+    const again = await call("screen");
+    expect(text(again)).not.toContain("The person is using this phone");
+  });
+
+  it("make the last look stale: pointer tools and tap_text wait for a fresh look, which then is a full layout, not a diff", async () => {
+    const { call, hub, state } = setup([{ w: 512, h: 1024, ocr: [box("General")] }]);
+    await call("screen");
+    state.addOwnerActions(acts([2_000, { op: "tap", x: 0.5, y: 0.5, holdMs: 60 }]));
+    await call("system", { action: "home" });
+    expect(state.observation).toBeUndefined();
+    expect(state.prevLayout).toBeUndefined();
+    const sent = hub.commands.length;
+    for (const [name, args] of [["tap", { x: 1, y: 1 }], ["tap_text", { text: "General" }], ["long_press", { x: 1, y: 1 }],
+      ["swipe", { x1: 1, y1: 1, x2: 2, y2: 2 }], ["steps", { steps: [{ op: "tap", x: 1, y: 1 }] }],
+      ["steps", { steps: [{ op: "type", text: "x" }, { op: "tap_text", text: "General" }] }]] as const) {
+      const r = await call(name, args);
+      expect(r.isError, name).toBe(true);
+      expect(text(r), name).toContain("the person used the phone after your last look");
+    }
+    expect(hub.commands).toHaveLength(sent);
+    // open_app (or home) first resets the screen, so a steps call that starts there may go on by label.
+    expect(text(await call("steps", { steps: [{ op: "system", action: "home" }, { op: "tap_text", text: "General" }] }))).not.toContain("the person used");
+    await call("screen");
+    expect(state.viewStale).toBe(false);
+    expect((await call("tap", { x: 10, y: 10 })).isError).toBeFalsy();
+  });
+
+  it("a tool with no owner actions in between is untouched", async () => {
+    const { call, state } = setup([{ w: 512, h: 1024 }]);
+    await call("screen");
+    const r = await call("tap", { x: 10, y: 10 });
+    expect(text(r)).not.toContain("The person");
+    expect(state.observation).toBeDefined();
+  });
+
+  it("finish is not told (the run is over)", async () => {
+    const { call, state } = setup([{ w: 512, h: 1024 }]);
+    await call("screen");
+    state.addOwnerActions(acts([1_000, { op: "consumer", usage: "BACK" }]));
+    const r = await call("finish", { outcome: "succeeded", summary: "ok" });
+    expect(text(r)).toBe("Recorded. Stop now.");
+  });
+});
+
+describe("wake_phone and unlock_phone", () => {
+  const status = (screen?: "on" | "off" | "locked"): RigStatus => ({ rigId: "rig_01", paused: false, activeRunId: "run_01",
+    bridge: { online: true, mode: "abs_mouse", bleConnected: true, lastSeen: 1 },
+    phone: { online: true, platform: "ios", screen: { w: 1206, h: 2622 }, lastSeen: 1 },
+    phones: [{ id: "ph_1", name: "iPhone", platform: "ios", online: true, active: true, lastSeen: 1, ...(screen ? { screen } : {}) }] });
+
+  it("wake_phone calls the hub's wake with the runId, then answers with a fresh look", async () => {
+    const woke: unknown[] = [];
+    const { call, hub, notes } = setup([{ w: 512, h: 1024, ocr: [box("Home")] }], agentRun, undefined, {}, (h) => {
+      h.wake = async (o) => (woke.push(o), status("on"));
+    });
+    const r = await call("wake_phone");
+    expect(r.isError).toBeFalsy();
+    expect(woke).toEqual([{ runId: "run_01" }]);
+    expect(text(r)).toContain("wake_phone done: the phone reports its screen on.");
+    expect(images(r)).toHaveLength(1);
+    expect(hub.calls.some((c) => c.kind === "frame")).toBe(true);
+    expect(notes[0]).toContain("Waking the phone");
+  });
+
+  it("a wake that leaves the phone locked points at unlock_phone; unlock_phone calls the hub's unlock", async () => {
+    const unlocked: unknown[] = [];
+    const { call } = setup([{ w: 512, h: 1024 }], agentRun, undefined, {}, (h) => {
+      h.wake = async () => status("locked");
+      h.unlock = async (o) => (unlocked.push(o), status("on"));
+    });
+    expect(text(await call("wake_phone"))).toContain("It is still locked: if a code prompt is on view, call unlock_phone.");
+    const r = await call("unlock_phone");
+    expect(r.isError).toBeFalsy();
+    expect(unlocked).toEqual([{ runId: "run_01" }]);
+    expect(text(r)).toContain("unlock_phone done: the phone reports its screen on.");
+  });
+
+  it("phone_locked says the code failed or none is saved, and never to type one", async () => {
+    const { call } = setup([{ w: 512, h: 1024 }], agentRun, undefined, {}, (h) => {
+      h.unlock = async () => { throw new HubError("phone_locked", "no unlock code saved for this phone"); };
+    });
+    const r = await call("unlock_phone");
+    expect(r.isError).toBe(true);
+    expect(text(r)).toMatch(/^phone_locked: /);
+    expect(text(r)).toContain("no unlock code is saved for this phone");
+    expect(text(r)).toContain("do not try to type or guess one");
+  });
+
+  it("needs_clicker during a wake ends the run like any other tool", async () => {
+    const ended: string[] = [];
+    const { call, state } = setup([{ w: 512, h: 1024 }], agentRun, undefined, { endRun: (t) => void ended.push(t) }, (h) => {
+      h.wake = async () => { throw new HubError("needs_clicker", "no Clicker"); };
+    });
+    const r = await call("wake_phone");
+    expect(r.isError).toBe(true);
+    expect(ended).toHaveLength(1);
+    expect(state.offline?.code).toBe("needs_clicker");
+  });
+
+  it("phone_offline from a wake says what the phone needs", async () => {
+    const { call } = setup([{ w: 512, h: 1024 }], agentRun, undefined, {}, (h) => {
+      h.wake = async () => { throw new HubError("phone_offline", "PhoneBridge did not connect"); };
+    });
+    const r = await call("wake_phone");
+    expect(text(r)).toMatch(/^phone_offline: /);
+    expect(text(r)).toContain("needs the Tappet app running and connected");
+  });
+
+  it("a hub without the routes says so instead of failing oddly", async () => {
+    const { call } = setup();
+    expect(text(await call("wake_phone"))).toMatch(/^unsupported_on_platform: /);
+    expect(text(await call("unlock_phone"))).toMatch(/^unsupported_on_platform: /);
+  });
+
+  it("deadlines fit a bring-up of up to a minute", () => {
+    expect(WAKE_DEADLINE_MS).toBeGreaterThanOrEqual(100_000);
+    expect(UNLOCK_DEADLINE_MS).toBeGreaterThanOrEqual(60_000);
+  });
+});
+
+describe("a phone still offline after the retries is woken once before giving up", () => {
+  const offline = () => new HubError("phone_offline", "no frame within 5300 ms");
+
+  it("wake, then one more try that gets through", async () => {
+    let woke = 0;
+    const { call, notes, state } = setup([offline(), offline(), offline(), offline(), offline(), offline(), { w: 512, h: 1024 }], agentRun, undefined, {},
+      (h) => { h.wake = async () => (woke++, status()); });
+    const r = await call("screen");
+    expect(r.isError).toBeFalsy();
+    expect(woke).toBe(1);
+    expect(notes).toContain("The phone is still offline; trying to wake it.");
+    expect(text(r)).toMatch(/^The phone was reconnecting \(phone_offline\) and came back after it was woken after 44 s\./);
+    expect(state.offline).toBeUndefined();
+  });
+
+  it("a wake that fails is reported, and then the run gives up as before", async () => {
+    let woke = 0;
+    const { call, state } = setup([offline()], agentRun, undefined, {}, (h) => {
+      h.wake = async () => { woke++; throw new HubError("phone_offline", "bring-up failed"); };
+    });
+    const r = await call("screen");
+    expect(r.isError).toBe(true);
+    expect(woke).toBe(1);
+    expect(text(r)).toContain("Waking it failed too: phone_offline: bring-up failed.");
+    expect(text(r)).toContain('call finish with outcome "failed"');
+    expect(state.offline?.code).toBe("phone_offline");
+  });
+
+  it("bridge_offline is not a reason to wake the phone", async () => {
+    let woke = 0;
+    const { call, hub } = setup([{ w: 512, h: 1024 }], agentRun, undefined, {}, (h) => { h.wake = async () => (woke++, status()); });
+    await call("screen");
+    hub.onCommand = () => new HubError("bridge_offline", "gone");
+    await call("tap", { x: 10, y: 10 });
+    expect(woke).toBe(0);
+  });
+
+  function status(): RigStatus {
+    return { rigId: "rig_01", paused: false, activeRunId: null, bridge: { online: true, bleConnected: true, lastSeen: 1 }, phone: { online: true, lastSeen: 1 } };
+  }
+});
+
+describe("tool deadlines and the hub calls they contain", () => {
+  it("every deadline stays above the longest hub call inside it, a wake on the hub included", () => {
+    expect(LONGEST_HUB_WAIT_MS).toBe(waitHttpTimeoutMs({ timeoutMs: 60_000, maxSettleMs: 5000 }));
+    expect(LONGEST_HUB_WAIT_MS).toBe(160_000);
+    expect(TOOL_DEADLINE_MS).toBeGreaterThan(LONGEST_HUB_WAIT_MS);
+    expect(STEPS_DEADLINE_MS).toBeGreaterThan(LONGEST_HUB_WAIT_MS);
+    expect(WAKE_DEADLINE_MS).toBeGreaterThan(Math.max(WAKE_HTTP_TIMEOUT_MS, TASK_HTTP_TIMEOUT_MS));
+    expect(UNLOCK_DEADLINE_MS).toBeGreaterThan(Math.max(UNLOCK_HTTP_TIMEOUT_MS, TASK_HTTP_TIMEOUT_MS));
+    expect(MCP_TIMEOUT_MS).toBeGreaterThan(Math.max(TOOL_DEADLINE_MS, STEPS_DEADLINE_MS, WAKE_DEADLINE_MS, UNLOCK_DEADLINE_MS));
   });
 });

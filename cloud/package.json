@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "vitest run",
+    "test": "node scripts/ensure-web-dist.mjs && vitest run",
     "typecheck": "tsc -p tsconfig.json",
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "dev": "node scripts/ensure-web-dist.mjs && wrangler dev",
+    "deploy": "pnpm --filter @esp-auto/web build && wrangler deploy"
   },
   "dependencies": {
     "@esp-auto/contracts": "workspace:*",
@@ -15,10 +15,10 @@
     "ulid": "^3.0.2"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.0.0",
-    "@cloudflare/workers-types": "^5.20261110.1",
-    "typescript": "^5.9.3",
-    "vitest": "^4.1.0",
-    "wrangler": "^4.150.0"
+    "@cloudflare/vitest-plugin": "^1.9.0",
+    "@cloudflare/workers-types": "^5.20261121.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1",
+    "wrangler": "^4.166.0"
   }
 }

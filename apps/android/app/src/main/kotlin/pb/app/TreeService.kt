@@ -1,17 +1,26 @@
 package pb.app
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.Display
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import kotlinx.coroutines.suspendCancellableCoroutine
 import pb.core.Foreground
+import pb.core.KeepAwake
 import pb.core.FrameSources
 import pb.core.Shot
 import pb.core.ShotPacer
@@ -29,17 +38,27 @@ import kotlin.coroutines.resume
  *
  * Every UI event (window state/content changes, scrolls, window changes) is only timestamped in [activity]: O(1),
  * no tree walk. Frames and tree reads settle on it, and phone-side waits wake on it.
+ *
+ * Waking (wake_req): the service's context may start activities from the background, so it starts [WakeActivity]
+ * (screen on, unlock prompt), and it holds the screen on with a 1×1 transparent accessibility overlay that has
+ * FLAG_KEEP_SCREEN_ON until the keep-awake deadline ([KeepAwake]). The overlay takes no touches and no focus, has no
+ * accessibility content and no pixels, so taps, the tree and screenshots go past it.
  */
 class TreeService : AccessibilityService() {
     /** Screenshot callbacks land here, and the hardware-buffer copy runs here too (off the main thread). */
     private val shots = Executors.newSingleThreadExecutor { Thread(it, "a11y-shot") }
     private val pacer = ShotPacer(FrameSources.screenshotFloorMs(Build.VERSION.SDK_INT), SystemClock::elapsedRealtime)
+    private val main = Handler(Looper.getMainLooper())
+    private val keep = KeepAwake()
+    private var keepView: View? = null
+    private val keepTimer = Runnable { onKeepTimer() }
 
     override fun onServiceConnected() {
         instance = this
         activity.record()
         PhoneState.update { it.copy(a11y = true) }
-        // Paired and on Android 11+: the phone can go online now, without screen sharing.
+        // Paired and on Android 11+: the phone can go online now, without screen sharing. After a restart this (or the
+        // boot broadcast to StartReceiver, whichever comes second) is what brings the socket back.
         CaptureService.sync(this)
     }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) { if (event != null) activity.record() }
@@ -47,6 +66,8 @@ class TreeService : AccessibilityService() {
     override fun onDestroy() {
         if (instance === this) instance = null
         PhoneState.update { it.copy(a11y = false) }
+        main.removeCallbacks(keepTimer)
+        removeKeep()
         CaptureService.sourcesChanged()
         shots.shutdown()
         super.onDestroy()
@@ -85,6 +106,57 @@ class TreeService : AccessibilityService() {
             }
         })
     }
+
+    // ---- waking (main thread) ----
+
+    /**
+     * A wake_req's keep-awake part: hold the screen on until [keepAwakeS] from now (each call moves the deadline;
+     * 0 releases at once). [turnOn] (a real wake of a dark screen, [pb.core.Wake.plan]): also ask the window manager
+     * to turn the screen on as the overlay appears (FLAG_TURN_SCREEN_ON), a second way on besides [WakeActivity]. A
+     * keep-awake-only request passes false: an overlay added then never turns the screen on.
+     */
+    fun keepAwake(keepAwakeS: Int, turnOn: Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        val deadline = keep.request(now, keepAwakeS)
+        main.removeCallbacks(keepTimer)
+        if (deadline == null) { removeKeep(); return }
+        if (turnOn) removeKeep() // the turn-on flag acts when the window is added
+        if (keepView == null) addKeep(turnOn = turnOn)
+        main.postDelayed(keepTimer, deadline - now)
+    }
+
+    private fun onKeepTimer() {
+        val now = SystemClock.elapsedRealtime()
+        if (keep.expire(now)) { Log.i(TAG, "keep-awake released"); removeKeep() }
+        else keep.deadline?.let { main.postDelayed(keepTimer, it - now) }
+    }
+
+    private fun addKeep(turnOn: Boolean) {
+        @Suppress("DEPRECATION") // FLAG_TURN_SCREEN_ON: the activity attribute is the main path; this is the backup
+        val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or (if (turnOn) WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON else 0)
+        val lp = WindowManager.LayoutParams(1, 1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT)
+            .apply { gravity = Gravity.TOP or Gravity.START; title = "PhoneBridge keep awake" }
+        val v = View(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+        runCatching { getSystemService(WindowManager::class.java).addView(v, lp) }
+            .onSuccess { keepView = v; Log.i(TAG, "keep-awake on until ${keep.deadline} turnOn=$turnOn") }
+            .onFailure { Log.w(TAG, "keep-awake overlay refused", it) }
+    }
+
+    private fun removeKeep() {
+        val v = keepView ?: return
+        keepView = null
+        runCatching { getSystemService(WindowManager::class.java).removeView(v) }
+    }
+
+    /** Starts [WakeActivity] with this service's background-start exemption. False when Android refused. */
+    fun startWake(): Boolean = runCatching {
+        startActivity(Intent(this, WakeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS))
+    }.onFailure { Log.w(TAG, "wake activity refused", it) }.isSuccess
 
     data class Snapshot(val nodes: List<A11yNode>, val fg: String?)
 
@@ -133,6 +205,8 @@ class TreeService : AccessibilityService() {
     companion object {
         private const val TAG = "TreeService"
         private const val ERROR_COPY = -2
+        // Cleared in onDestroy, which also removes the keep-awake overlay view: no leak past the service's life.
+        @android.annotation.SuppressLint("StaticFieldLeak")
         @Volatile var instance: TreeService? = null
             private set
 

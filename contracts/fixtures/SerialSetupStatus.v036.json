@@ -1,0 +1,13 @@
+{
+  "fw": "0.3.6",
+  "mode": "touch",
+  "wifi": "connected",
+  "ssid": "Home 2.4",
+  "ip": "192.168.1.42",
+  "rssi": -51,
+  "server": "online",
+  "rigId": "01JCLICKER0000000000000000",
+  "bleConnected": false,
+  "name": "Tappet Keyboard F429",
+  "pairing": true
+}

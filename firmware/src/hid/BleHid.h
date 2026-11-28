@@ -15,7 +15,7 @@ class NimBLEServer;
 
 class BleHid : public IHid {
  public:
-  /** Starts the HID service and advertising as `Clicker-XXXX-<M>` with a per-mode static random address. */
+  /** Starts the HID service and advertising as `Tappet Keyboard XXXX-<M>` (fw 0.3.6; `Clicker-XXXX-<M>` before) with a per-mode static random address. */
   bool begin(PointerMode m);
   /** Call from the main loop: dispatches connection changes to onConnChange in loop context. */
   void loop();

@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">PhoneBridge</string>
-    <string name="tagline">Lets the AI in esp-auto see this screen</string>
+    <string name="app_name">Tappet</string>
     <string name="channel_stopped">Screen sharing stopped</string>
-    <string name="channel_capture">PhoneBridge connection</string>
-    <string name="a11y_description">PhoneBridge lets the AI in esp-auto see this screen. It takes screenshots and reads the text, labels and positions on screen only while the AI works on a task. It never taps or types, and it doesn\'t keep what it reads.</string>
+    <string name="channel_capture">Tappet connection</string>
+    <string name="a11y_description">The Tappet app lets the AI in Tappet see this screen. It takes screenshots and reads the text, labels and positions on screen only while the AI works on a task. It never taps or types, and it doesn\'t keep what it reads. When you use this phone from the computer, it can also turn the screen on, keep it on and bring up the unlock screen.</string>
+    <!-- Attach Clicker: the other side. Shown on the Wi-Fi step and when the Wi-Fi or online step stopped. -->
+    <string name="attach_on_computer">You can also set this Tappet Keyboard up on the computer: plug it in with a USB cable, open Tappet and choose Attach Tappet Keyboard.</string>
 </resources>

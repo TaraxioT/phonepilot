@@ -151,6 +151,31 @@ describe("approval gate", () => {
     expect(r.result.isError).toBe(true);
     expect(r.waits.length).toBeLessThanOrEqual(1);
   });
+
+  it("a cancel during a long-poll ends it at once: the run's signal reaches the poll", async () => {
+    const ctl = new AbortController();
+    const state = stateWith();
+    const signals: (AbortSignal | undefined)[] = [];
+    const t = makeRequestApprovalTool({
+      input, state, events: async () => {}, signal: ctl.signal,
+      api: {
+        createApproval: async () => ({ approvalId: "ap_1" }),
+        // A Worker long-poll that only ends when its signal fires (a real one waits 25 s).
+        waitApproval: (_id, _ms, signal) => new Promise((_, reject) => {
+          signals.push(signal);
+          signal?.addEventListener("abort", () => reject(new Error("internal: GET /internal/approvals/ap_1 was cancelled")));
+        }),
+      },
+    });
+    const pending = t.handler({ summary: "Send 'hello' to Mom" }, {}) as Promise<CallToolResult>;
+    await new Promise((r) => setTimeout(r, 5));
+    ctl.abort();
+    const result = await pending;
+    expect(signals).toEqual([ctl.signal]);
+    expect(result.isError).toBe(true);
+    expect(result.content).toEqual([{ type: "text", text: "approval_denied: the run was cancelled" }]);
+    expect(state.approvedToken).toBeNull();
+  });
 });
 
 describe("approval gate on steps", () => {

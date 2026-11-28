@@ -3,6 +3,12 @@
 // Used by the local agent runner (rigId = the Clicker hub a run holds; contracts/src/api.ts route table):
 //   POST /internal/rigs/:rigId/{commands,frame,tree,wait,screenshot,launch,clipboard,active-phone} · GET /internal/rigs/:rigId/status
 //   POST /internal/approvals · GET /internal/approvals/:id?waitMs= · POST /internal/runs/:runId/events
+//   POST /internal/rigs/:rigId/wake {runId?, unlock?} → RigStatus (a bring-up of the served phone; the AI's wake_phone)
+//   POST /internal/rigs/:rigId/unlock {runId?}        → RigStatus (type the unlock code now; the AI's unlock_phone)
+//   Both are the AI's: refused with `paused` while the AI is stopped on the hub (the owner's /api/phones twins are not).
+// Every /internal/rigs/:rigId/* answer to a request that carried runId (JSON body field, or ?runId= on a GET) carries
+// USER_ACTIONS_HEADER when the person used the phone during that task since the AI's last request (then forgotten).
+// set_secret / type_secret are refused (bad_request) on /commands, like every generic command route.
 //
 // Phones-first mirrors of the website routes, for automation and the live smoke test (cloud/scripts/smoke-live.mjs).
 // They behave exactly like their /api/* twins, only the auth differs:
@@ -12,27 +18,35 @@
 //   POST   /internal/phones/:phoneId/attach {clickerId} → PhoneSummary (attach "pending" until Bluetooth connects)
 //   POST   /internal/phones/:phoneId/use-clicker       → PhoneSummary ("Use it here"; 409 conflict "Update the Clicker…")
 //   POST   /internal/phones/:phoneId/detach            → PhoneSummary
+//   POST   /internal/phones/:phoneId/clickers          → AppNewClickerResponse (201; same reuse rule as /app/clickers)
+//   POST   /internal/phones/:phoneId/bridge-token      → AppBridgeTokenResponse (409 needs_clicker without a Clicker)
 //   POST   /internal/runs {phoneId, prompt}            → StartRunResponse (201; 409 needs_clicker without a serving Clicker)
 //   GET    /internal/clickers                          → ClickerListResponse
+//   POST   /internal/phones/:phoneId/{command,live-frame,wake,lock,learn-share} → as /api/phones/:phoneId/* (the person's
+//          command, the fast live frame as image/jpeg, the owner's wake {unlock?}, lock, learn-share {x?, y?}); added for
+//          the first hardware test, so automation can do what the website's buttons do.
 import {
-  AttachClickerRequest, type ClickerListResponse, ClipboardRequest, CommandInput, CreateApprovalRequest, CreatePhoneRequest, type FrameOptions,
+  type AppBridgeTokenResponse, AttachClickerRequest, type ClickerListResponse, ClipboardRequest, CommandInput, CreateApprovalRequest, CreatePhoneRequest, type FrameOptions,
   HubError, type InternalFrameResponse, LaunchAppRequest, type LaunchAppResponse, RunEvent, type SaveScreenshotResponse, SetActivePhoneRequest,
-  StartRunRequest, TreeOptions,
+  StartRunRequest, TreeOptions, USER_ACTIONS_HEADER, WakePhoneRequest,
 } from "@esp-auto/contracts";
 import { requireInternal } from "../auth.js";
 import { getApproval, getRig, getRun, setRunStatus } from "../db.js";
 import type { Env, Handler } from "../env.js";
 import { WaitOptions } from "../hub/DeviceHub.js";
 import { hubFor } from "../hub/client.js";
+import { userActionsHeader } from "../hub/unattended.js";
 import { encodeBase64, frameMeta } from "../hub/frames.js";
 import {
-  attachPhone, clickerSummaries, createPhone, deletePhone, detachPhone, phoneSummary, Refused, useClickerFor,
+  attachPhone, busyAs409, clickerSummaries, createPhone, deletePhone, detachPhone, newClickerFor, phoneOr404, phoneSummary, Refused,
+  rotateBridgeToken, useClickerFor,
 } from "../phones/service.js";
 import { startRunFor } from "./api.js";
+import { handlePhoneRoutes } from "./phones.js";
 import { body, conflict, json, match, noContent, optionalBody, hubErrorResponse } from "./router.js";
 
 async function rigHub(env: Env, rigId: string) {
-  if (!(await getRig(env.DB, rigId))) throw new HubError("not_found", "That Clicker isn't in your account any more.");
+  if (!(await getRig(env.DB, rigId))) throw new HubError("not_found", "That Tappet Keyboard isn't in your account any more.");
   return hubFor(env, rigId);
 }
 
@@ -53,6 +67,9 @@ const TreeBody = TreeOptions.extend({ runId });
 const WaitBody = WaitOptions.extend({ runId });
 /** POST /internal/rigs/:rigId/screenshot: { runId? }. */
 const ScreenshotBody = CommandInput.pick({ runId: true });
+
+/** The website's phone buttons mirrored as they are (handlePhoneRoutes), only the auth differs. */
+const WEBSITE_TWINS = new Set(["command", "live-frame", "wake", "lock", "learn-share"]);
 
 /** The phones-first mirrors listed at the top; null when the request is not one of them. */
 async function phoneMirrors(req: Request, env: Env, pathname: string): Promise<Response | null> {
@@ -80,6 +97,12 @@ async function phoneMirrors(req: Request, env: Env, pathname: string): Promise<R
   }
   if ((p = match("/internal/phones/:phoneId/:action", pathname)) && m === "POST") {
     const phoneId = p.phoneId!;
+    if (WEBSITE_TWINS.has(p.action!)) return handlePhoneRoutes(req, env, `/api/phones/${phoneId}/${p.action}`);
+    if (p.action === "clickers") return json(await newClickerFor(env, await phoneOr404(env, phoneId), new URL(req.url).origin), 201);
+    if (p.action === "bridge-token") {
+      const res: AppBridgeTokenResponse = { bridgeToken: await rotateBridgeToken(env, await phoneOr404(env, phoneId)) };
+      return json(res);
+    }
     if (p.action === "attach") await attachPhone(env, phoneId, (await body(req, AttachClickerRequest)).clickerId);
     else if (p.action === "use-clicker") await useClickerFor(env, phoneId);
     else if (p.action === "detach") await detachPhone(env, phoneId);
@@ -89,16 +112,55 @@ async function phoneMirrors(req: Request, env: Env, pathname: string): Promise<R
   return null;
 }
 
+/** POST /internal/rigs/:rigId/wake: { runId?, unlock? }. */
+const WakeBody = WakePhoneRequest.extend({ runId });
+
+/** The rig and run of a /internal/rigs/:rigId/* request that carried runId (body field or ?runId=), else null. */
+async function rigRun(req: Request, pathname: string): Promise<{ rigId: string; runId: string } | null> {
+  const p = match("/internal/rigs/:rigId/:action", pathname);
+  if (!p) return null;
+  let id: unknown = new URL(req.url).searchParams.get("runId");
+  if (!id && req.method !== "GET" && req.method !== "HEAD") {
+    try {
+      const raw: unknown = await req.clone().json();
+      if (typeof raw === "object" && raw !== null) id = (raw as { runId?: unknown }).runId;
+    } catch { /* not JSON: the route answers 400 */ }
+  }
+  return typeof id === "string" && id ? { rigId: p.rigId!, runId: id } : null;
+}
+
+/**
+ * Adds USER_ACTIONS_HEADER when the person did something during the run since the AI's last request; the oldest actions
+ * are dropped when the header would pass USER_ACTIONS_HEADER_MAX.
+ */
+async function withUserActions(env: Env, rr: { rigId: string; runId: string }, res: Response): Promise<Response> {
+  if (res.status === 404 || res.status === 401) return res;
+  const actions = await hubFor(env, rr.rigId).takeUserActions(rr.runId).catch((e: unknown) => {
+    console.warn(`rig ${rr.rigId}: user actions not read`, e);
+    return null;
+  });
+  const value = actions ? userActionsHeader(actions.actions) : null;
+  if (!value) return res;
+  const out = new Response(res.body, res);
+  out.headers.set(USER_ACTIONS_HEADER, value);
+  return out;
+}
+
 export const handleInternal: Handler = async (req, env) => {
   await requireInternal(req, env);
+  const rr = await rigRun(req, new URL(req.url).pathname);
+  let res: Response;
   try {
-    return await route(req, env);
+    res = await route(req, env);
   } catch (e) {
-    if (e instanceof Refused) return e.response();
-    const res = hubErrorResponse(e);
-    if (res) return res;
-    throw e;
+    if (e instanceof Refused) res = e.response();
+    else {
+      const r = hubErrorResponse(e);
+      if (!r) throw e;
+      res = r;
+    }
   }
+  return rr ? withUserActions(env, rr, res) : res;
 };
 
 async function route(req: Request, env: Env): Promise<Response> {
@@ -144,8 +206,23 @@ async function route(req: Request, env: Env): Promise<Response> {
   }
   if ((p = match("/internal/rigs/:rigId/active-phone", pathname)) && m === "POST") {
     const { phoneId } = await body(req, SetActivePhoneRequest);
-    const res = await (await rigHub(env, p.rigId!)).useClicker(phoneId);
+    const hub = await rigHub(env, p.rigId!);
+    let res;
+    try {
+      res = await hub.useClicker(phoneId);
+    } catch (e) {
+      throw busyAs409(e); // 409 busy during a run, like /api/rigs/:rigId/active-phone
+    }
     return res.ok ? json(res.status) : conflict(res.conflict);
+  }
+  if ((p = match("/internal/rigs/:rigId/wake", pathname)) && m === "POST") {
+    // The AI's wake: refused (paused) while the AI is stopped on this hub.
+    const { unlock } = await optionalBody(req, WakeBody);
+    return json(await (await rigHub(env, p.rigId!)).wakePhone(undefined, { unlock }, "ai"));
+  }
+  if ((p = match("/internal/rigs/:rigId/unlock", pathname)) && m === "POST") {
+    await optionalBody(req, CommandInput.pick({ runId: true }));
+    return json(await (await rigHub(env, p.rigId!)).unlockPhone(undefined, "ai"));
   }
   if ((p = match("/internal/rigs/:rigId/status", pathname)) && m === "GET") {
     return json(await (await rigHub(env, p.rigId!)).status());

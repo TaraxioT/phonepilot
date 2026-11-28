@@ -31,11 +31,12 @@ function Crossfade({ src, alt }: { src: string | null; alt: string }) {
 }
 
 /** The phone's avatar: its latest screen, dimmed when offline, the status dot on the corner. */
-export function MiniScreen({ phone, frameKey }: { phone: PhoneSummary; frameKey: string | null }) {
+export function MiniScreen({ phone, frameKey, src }: { phone: PhoneSummary; frameKey: string | null; src?: string | null }) {
   const state = dotState(phone);
+  const url = src ?? (frameKey ? frameUrl(frameKey) : null);
   return (
     <span className="mini-screen" data-offline={phone.online ? undefined : "true"}>
-      {frameKey ? <Crossfade src={frameUrl(frameKey)} alt="" /> : <span className="mini-empty"><PhoneGlyph platform={phone.platform} size={18} /></span>}
+      {url ? <Crossfade src={url} alt="" /> : <span className="mini-empty"><PhoneGlyph platform={phone.platform} size={18} /></span>}
       <StatusDot state={state} className="mini-dot" />
     </span>
   );
@@ -49,12 +50,12 @@ export function Markers({ markers }: { markers: Marker[] }) {
     <span className="markers" aria-hidden>
       {markers.map((m, i) => m.kind === "swipe" ? (
         <svg key={i} className="marker-swipe" viewBox="0 0 100 100" preserveAspectRatio="none" data-testid="tap-marker" data-kind="swipe"
-          data-x={m.x} data-y={m.y}>
+          data-x={m.x} data-y={m.y} data-by={m.by}>
           <line x1={m.x * 100} y1={m.y * 100} x2={m.x2 * 100} y2={m.y2 * 100} className="swipe-outline" />
           <line x1={m.x * 100} y1={m.y * 100} x2={m.x2 * 100} y2={m.y2 * 100} className="swipe-line" />
         </svg>
       ) : (
-        <span key={i} className="marker" data-testid="tap-marker" data-kind={m.kind} data-x={m.x} data-y={m.y}
+        <span key={i} className="marker" data-testid="tap-marker" data-kind={m.kind} data-x={m.x} data-y={m.y} data-by={m.by}
           style={{ left: `${m.x * 100}%`, top: `${m.y * 100}%` }}>
           {numbered ? <span className="marker-tag">{i + 1}</span> : null}
         </span>

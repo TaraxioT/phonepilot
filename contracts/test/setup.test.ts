@@ -68,6 +68,7 @@ describe("phone app API (/app/*, setup only; contract change 2026-11-14, Lead)",
       detach: "POST /app/detach",
       testTap: "POST /app/test-tap",
       activity: "GET /app/activity",
+      sharePrompt: "POST /app/share-prompt",
     });
   });
 });
@@ -97,9 +98,10 @@ describe("phones first (contract change 2026-11-14, Lead)", () => {
   });
 
   test("Clicker features are gated on fw 0.3.0", () => {
-    expect(C.clickerFeatures("0.2.0")).toEqual({ selectPhone: false, ui: false, iosAttach: false });
-    expect(C.clickerFeatures(C.CLICKER_FEATURES_FW)).toEqual({ selectPhone: true, ui: true, iosAttach: true });
-    expect(C.clickerFeatures(null)).toEqual({ selectPhone: false, ui: false, iosAttach: false });
+    expect(C.clickerFeatures("0.2.0")).toEqual({ selectPhone: false, ui: false, iosAttach: false, unlock: false });
+    expect(C.clickerFeatures(C.CLICKER_FEATURES_FW)).toEqual({ selectPhone: true, ui: true, iosAttach: true, unlock: false });
+    expect(C.clickerFeatures(C.UNLOCK_FW)).toEqual({ selectPhone: true, ui: true, iosAttach: true, unlock: true });
+    expect(C.clickerFeatures(null)).toEqual({ selectPhone: false, ui: false, iosAttach: false, unlock: false });
   });
 
   test("setup progress keeps only reported steps", () => {

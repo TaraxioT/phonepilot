@@ -1,7 +1,7 @@
 // Simulated phone screens for the dev simulator: small SVG pictures served as frames (GET /api/frames/frames/sim/…).
 // Dev only; the frame route in production serves JPEGs from R2.
-export type Scene = "home" | "settings" | "battery" | "dnd" | "whatsapp" | "chat" | "notifications" | "lock";
-export const SCENES: Scene[] = ["home", "settings", "battery", "dnd", "whatsapp", "chat", "notifications", "lock"];
+export type Scene = "home" | "settings" | "battery" | "dnd" | "whatsapp" | "chat" | "notifications" | "lock" | "off";
+export const SCENES: Scene[] = ["home", "settings", "battery", "dnd", "whatsapp", "chat", "notifications", "lock", "off"];
 
 /** w×h of the simulated screenshots per phone kind (a 1260×2800 Android, a 1206×2622 iPhone, scaled down). */
 export const SCREEN = { android: { w: 450, h: 1000 }, ios: { w: 460, h: 1000 } } as const;
@@ -30,6 +30,8 @@ function list(rows: string[], top: number, opts: { highlight?: number; w: number
 export function sceneSvg(scene: Scene, platform: "ios" | "android"): string {
   const { w } = SCREEN[platform];
   switch (scene) {
+    case "off":
+      return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="1000" viewBox="0 0 ${w} 1000"><rect width="${w}" height="1000" fill="#000"/></svg>`;
     case "home": {
       const apps = ["Phone", "WhatsApp", "Camera", "Photos", "Settings", "Clock", "Maps", "Mail", "Music", "Notes", "Weather", "Files"];
       const icons = apps.map((a, i) => {
@@ -87,4 +89,51 @@ export function parseSceneKey(path: string): { platform: "ios" | "android"; scen
   const m = /frames\/sim\/(ios|android)\/([a-z]+)\/\d+\.svg$/.exec(path);
   if (!m || !SCENES.includes(m[2] as Scene)) return null;
   return { platform: m[1] as "ios" | "android", scene: m[2] as Scene };
+}
+
+/** Where the home screen's app icons are (the same grid sceneSvg draws), for the simulated phone's taps. */
+export const HOME_APPS = ["Phone", "WhatsApp", "Camera", "Photos", "Settings", "Clock", "Maps", "Mail", "Music", "Notes", "Weather", "Files"];
+export function homeAppAt(platform: "ios" | "android", x: number, y: number): string | null {
+  const { w, h } = SCREEN[platform];
+  const px = x * w;
+  const py = y * h;
+  const step = (w - 80) / 4;
+  const col = Math.floor((px - 40) / step);
+  const row = Math.floor((py - 210) / 150);
+  if (col < 0 || col > 3 || row < 0 || row > 2) return null;
+  const ix = 40 + col * step + 6;
+  const iy = 210 + row * 150;
+  if (px < ix - 10 || px > ix + 88 || py < iy - 10 || py > iy + 120) return null;
+  return HOME_APPS[row * 4 + col] ?? null;
+}
+/** The list row (sceneSvg list()) at y, or null. */
+export function listRowAt(platform: "ios" | "android", y: number, top: number): number | null {
+  const py = y * SCREEN[platform].h;
+  const i = Math.floor((py - top + 8) / 86);
+  return i >= 0 && py >= top - 8 ? i : null;
+}
+
+/**
+ * The live screen of a simulated phone: its scene, what was typed (dots on the lock screen, text in the chat's field)
+ * and the last touch as a faint ring or line, as a real phone's "show touches" would.
+ */
+export function liveSvg(scene: Scene, platform: "ios" | "android", o: { typed?: string; touch?: { x: number; y: number; x2?: number; y2?: number } }): string {
+  const { w, h } = SCREEN[platform];
+  const svg = sceneSvg(scene, platform);
+  let extra = "";
+  if (scene === "lock") {
+    extra += `<text x="${w / 2}" y="900" text-anchor="middle" font-size="22" font-family="system-ui" fill="#AAB2C3">Swipe up or type the code</text>`;
+    const n = Math.min(8, o.typed?.length ?? 0);
+    for (let i = 0; i < n; i++) extra += `<circle cx="${w / 2 - (n - 1) * 14 + i * 28}" cy="420" r="9" fill="#F1F3F8"/>`;
+  }
+  if (scene === "chat" && o.typed) {
+    extra += `<rect x="16" y="900" width="${w - 32}" height="64" rx="32" fill="#fff"/><text x="44" y="942" font-size="24" font-family="system-ui" fill="#111318">${esc(o.typed.slice(-28))}</text>`;
+  }
+  const t = o.touch;
+  if (t && scene !== "off") {
+    extra += t.x2 !== undefined && t.y2 !== undefined
+      ? `<line x1="${t.x * w}" y1="${t.y * h}" x2="${t.x2 * w}" y2="${t.y2 * h}" stroke="#ffffff" stroke-opacity="0.55" stroke-width="10" stroke-linecap="round"/>`
+      : `<circle cx="${t.x * w}" cy="${t.y * h}" r="22" fill="#ffffff" fill-opacity="0.35" stroke="#ffffff" stroke-opacity="0.7" stroke-width="3"/>`;
+  }
+  return extra ? svg.replace(/<\/svg>$/, `${extra}</svg>`) : svg;
 }

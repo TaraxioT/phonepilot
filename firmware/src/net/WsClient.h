@@ -29,7 +29,6 @@ class WsClient {
 
   std::function<std::string()> hello;
   std::function<void(const char*, size_t)> onText;
-  std::function<void()> onOpen;
   std::function<void()> onClose;
 
   void handleEvent(int type, uint8_t* payload, size_t length);

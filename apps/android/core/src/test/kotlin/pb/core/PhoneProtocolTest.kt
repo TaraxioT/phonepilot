@@ -35,6 +35,14 @@ class PhoneProtocolTest {
         assertEquals(300, port.requests.single().settleMs)
     }
 
+    @Test fun cutsTheFramesForegroundAppToTheContractLimit() = runTest {
+        val long = "com.example." + "x".repeat(300)
+        val reply = PhoneProtocol(Fake(FrameResult.Ok(ok.response.copy(fg = long)))).handle(Fixtures.text("FrameRequest.default.json"))
+        val obj = Json.parseToJsonElement(reply!!).jsonObject
+        assertEquals("frame", obj["t"]!!.jsonPrimitive.content)
+        assertEquals(long.take(Messages.FG_MAX), obj["fg"]!!.jsonPrimitive.content)
+    }
+
     @Test fun mapsFailuresToFrameErr() = runTest {
         val port = Fake(FrameResult.Err(FrameErrorCode.not_broadcasting))
         val reply = PhoneProtocol(port).handle(Fixtures.text("FrameRequest.default.json"))

@@ -1,4 +1,4 @@
-// Lane C. D1 access for rigs (Clickers), phones, runs, run_events and approvals (schema: migrations/0001–0004).
+// Lane C. D1 access for rigs (Clickers), phones, runs, run_events and approvals (schema: migrations/0001–0005).
 import type { Approval, ApprovalState, Platform, Rig, Run, RunKind, RunStatus, StoredRunEvent } from "@esp-auto/contracts";
 import { ClickerHw, RunEvent, SetupProgress } from "@esp-auto/contracts";
 import { ulid } from "ulid";
@@ -44,7 +44,17 @@ export async function insertRig(db: D1Database, r: Rig & { bridgeTokenHash: stri
 export async function insertClicker(db: D1Database, c: { id: string; platform: Platform; bridgeTokenHash: string; createdAt: number;
   activePhoneId: string | null }): Promise<void> {
   await db.prepare(`INSERT INTO rigs (id, name, platform, bridge_token_hash, phone_token_hash, created_at, active_phone_id)
-    VALUES (?, 'Clicker', ?, ?, '', ?, ?)`).bind(c.id, c.platform, c.bridgeTokenHash, c.createdAt, c.activePhoneId).run();
+    VALUES (?, 'Tappet Keyboard', ?, ?, '', ?, ?)`).bind(c.id, c.platform, c.bridgeTokenHash, c.createdAt, c.activePhoneId).run();
+}
+/**
+ * True when `clickerId` is a Clicker created for setup (insertClicker: empty legacy phone token, so never a POST /api/rigs
+ * rig) whose hello was never stored (fw NULL; setClickerHello writes it on its first hello) and no phone other than
+ * `phoneId` is attached to it. The caller also checks the hub never saw a bridge socket.
+ */
+export async function isUnusedSetupClicker(db: D1Database, clickerId: string, phoneId: string): Promise<boolean> {
+  const r = await db.prepare(`SELECT 1 AS ok FROM rigs WHERE id = ? AND fw IS NULL AND phone_token_hash = ''
+    AND NOT EXISTS (SELECT 1 FROM phones WHERE clicker_id = rigs.id AND id != ?)`).bind(clickerId, phoneId).first<{ ok: number }>();
+  return r !== null;
 }
 export async function getRig(db: D1Database, id: string): Promise<Rig | null> {
   const r = await db.prepare("SELECT id, name, platform, created_at FROM rigs WHERE id = ?").bind(id).first<RigRow>();
@@ -132,9 +142,13 @@ export async function listRigs(db: D1Database): Promise<Rig[]> {
 // Phones (migrations/0004_phones_first.sql): a phone's own identity; its hub is its Clicker or "phone:<id>".
 export type AttachState = "pending" | "attached";
 export interface PhoneRow { id: string; name: string; platform: Platform; clickerId: string | null; attachState: AttachState | null;
-  setup: SetupProgress; createdAt: number; lastSeen: number | null }
+  setup: SetupProgress; createdAt: number; lastSeen: number | null;
+  /** migrations/0005: whether ENTER follows the unlock code (null = no code saved through this server). Never the code. */
+  unlockEnter: boolean | null;
+  /** migrations/0005: the learned Start Broadcast point (iPhone), normalised; null = not learned. */
+  sharePoint: { x: number; y: number } | null }
 interface PhoneDbRow { id: string; name: string; platform: Platform; clicker_id: string | null; attach_state: AttachState | null;
-  setup_json: string; created_at: number; last_seen: number | null }
+  setup_json: string; created_at: number; last_seen: number | null; unlock_enter: number | null; share_x: number | null; share_y: number | null }
 const parseSetup = (json: string): SetupProgress => {
   try {
     const parsed = SetupProgress.safeParse(JSON.parse(json));
@@ -145,8 +159,9 @@ const parseSetup = (json: string): SetupProgress => {
 };
 const phoneRow = (r: PhoneDbRow): PhoneRow => ({ id: r.id, name: r.name, platform: r.platform, clickerId: r.clicker_id,
   attachState: r.attach_state === "pending" || r.attach_state === "attached" ? r.attach_state : null, setup: parseSetup(r.setup_json),
-  createdAt: r.created_at, lastSeen: r.last_seen });
-const PHONE_COLS = "id, name, platform, clicker_id, attach_state, setup_json, created_at, last_seen";
+  createdAt: r.created_at, lastSeen: r.last_seen, unlockEnter: r.unlock_enter === null || r.unlock_enter === undefined ? null : r.unlock_enter !== 0,
+  sharePoint: r.share_x != null && r.share_y != null ? { x: r.share_x, y: r.share_y } : null });
+const PHONE_COLS = "id, name, platform, clicker_id, attach_state, setup_json, created_at, last_seen, unlock_enter, share_x, share_y";
 
 export const PHONE_HUB_PREFIX = "phone:";
 /** The hub a phone belongs to: its Clicker, or a hub of its own (decisions D-4). */
@@ -200,8 +215,18 @@ export async function setPhonePlatform(db: D1Database, phoneId: string, platform
   const r = await db.prepare("UPDATE phones SET platform = ? WHERE id = ? AND platform != ?").bind(platform, phoneId, platform).run();
   return r.meta.changes > 0;
 }
-export async function setPhoneSetup(db: D1Database, phoneId: string, setup: SetupProgress, lastSeen: number): Promise<void> {
-  await db.prepare("UPDATE phones SET setup_json = ?, last_seen = ? WHERE id = ?").bind(JSON.stringify(setup), lastSeen, phoneId).run();
+/** Stores the phone's setup progress; with lastSeen null (a report from the computer) last_seen is left as it was. */
+export async function setPhoneSetup(db: D1Database, phoneId: string, setup: SetupProgress, lastSeen: number | null): Promise<void> {
+  await db.prepare("UPDATE phones SET setup_json = ?, last_seen = COALESCE(?, last_seen) WHERE id = ?")
+    .bind(JSON.stringify(setup), lastSeen, phoneId).run();
+}
+/** Whether ENTER follows this phone's unlock code (null: no code). The code itself is never stored. */
+export async function setPhoneUnlockEnter(db: D1Database, phoneId: string, enter: boolean | null): Promise<void> {
+  await db.prepare("UPDATE phones SET unlock_enter = ? WHERE id = ?").bind(enter === null ? null : enter ? 1 : 0, phoneId).run();
+}
+/** Stores (or with null, forgets) the iPhone's learned Start Broadcast point. */
+export async function setPhoneSharePoint(db: D1Database, phoneId: string, p: { x: number; y: number } | null): Promise<void> {
+  await db.prepare("UPDATE phones SET share_x = ?, share_y = ? WHERE id = ?").bind(p?.x ?? null, p?.y ?? null, phoneId).run();
 }
 export async function setPhoneLastSeen(db: D1Database, phoneId: string, at: number): Promise<void> {
   await db.prepare("UPDATE phones SET last_seen = ? WHERE id = ?").bind(at, phoneId).run();
@@ -265,6 +290,43 @@ export async function listRunEvents(db: D1Database, runId: string): Promise<Stor
   const { results } = await db.prepare("SELECT run_id, seq, ts, json FROM run_events WHERE run_id = ? ORDER BY seq")
     .bind(runId).all<{ run_id: string; seq: number; ts: number; json: string }>();
   return results.map((r) => ({ runId: r.run_id, seq: r.seq, ts: r.ts, event: RunEvent.parse(JSON.parse(r.json)) }));
+}
+
+/** What GET /app/activity needs from a run's events, read in SQL instead of loading and parsing every event. */
+export interface RunActivityEvents {
+  /** action + recipe_step events. */
+  steps: number;
+  /** The latest action event. */
+  lastAction: Extract<RunEvent, { type: "action" }> | null;
+  /** The latest agent_text text or done summary that isn't blank, trimmed. */
+  words: string | null;
+}
+
+/** Words rows per query; more pages are read only while every row on a page is blank. */
+const WORDS_PAGE = 8;
+// agent_text text / done summary, newest first. The SQL trim drops rows that are blank in ASCII whitespace; the caller's
+// String.trim() (which also strips Unicode whitespace) decides the rest, so the result matches trimming every event.
+const WORDS_SQL = `SELECT words FROM (SELECT seq, CASE json_extract(json, '$.type') WHEN 'agent_text' THEN json_extract(json, '$.text')
+  WHEN 'done' THEN json_extract(json, '$.summary') END AS words FROM run_events WHERE run_id = ?)
+  WHERE trim(words, char(32, 9, 10, 11, 12, 13)) <> '' ORDER BY seq DESC LIMIT ? OFFSET ?`;
+
+export async function runActivityEvents(db: D1Database, runId: string): Promise<RunActivityEvents> {
+  const [count, action, words] = await db.batch([
+    db.prepare("SELECT COUNT(*) AS n FROM run_events WHERE run_id = ? AND json_extract(json, '$.type') IN ('action', 'recipe_step')")
+      .bind(runId),
+    db.prepare("SELECT json FROM run_events WHERE run_id = ? AND json_extract(json, '$.type') = 'action' ORDER BY seq DESC LIMIT 1")
+      .bind(runId),
+    db.prepare(WORDS_SQL).bind(runId, WORDS_PAGE, 0),
+  ]);
+  const steps = (count!.results[0] as { n: number }).n;
+  const actionRow = action!.results[0] as { json: string } | undefined;
+  const lastAction = actionRow ? (RunEvent.parse(JSON.parse(actionRow.json)) as Extract<RunEvent, { type: "action" }>) : null;
+  let page = words!.results as { words: string }[];
+  for (let offset = WORDS_PAGE; ; offset += WORDS_PAGE) {
+    for (const r of page) if (r.words.trim()) return { steps, lastAction, words: r.words.trim() };
+    if (page.length < WORDS_PAGE) return { steps, lastAction, words: null };
+    page = (await db.prepare(WORDS_SQL).bind(runId, WORDS_PAGE, offset).all<{ words: string }>()).results;
+  }
 }
 
 // Approvals

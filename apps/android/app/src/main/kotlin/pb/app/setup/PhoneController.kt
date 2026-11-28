@@ -22,7 +22,6 @@ import pb.app.api.AppApi
 import pb.app.clicker.BleClickerRadio
 import pb.app.ui.TapTarget
 import pb.core.FrameSources
-import pb.core.HubClose
 import pb.core.PairingPayload
 import pb.core.setup.AiActivity
 import pb.core.setup.AppApiException
@@ -181,7 +180,10 @@ class PhoneController(private val app: PhoneBridgeApp) {
         runCatching { api.activity() }.onSuccess { _activity.value = AiActivity.of(it, System.currentTimeMillis()) }
     }
 
-    /** While Home is on screen: the Clicker every 5 s, what the AI is doing every 2 s. Cancelled when Home leaves. */
+    /**
+     * The Clicker every 5 s, what the AI is doing every 2 s, until cancelled. Home runs it only while it is shown and
+     * PhoneBridge is started (repeatOnLifecycle STARTED), so it stops while other apps are on screen.
+     */
     suspend fun watchHome() = coroutineScope {
         launch { while (true) { loadStatus(); delay(STATUS_MS) } }
         launch { while (true) { loadActivity(); delay(ACTIVITY_MS) } }
@@ -222,7 +224,7 @@ class PhoneController(private val app: PhoneBridgeApp) {
         scope.launch {
             try {
                 _status.value = api.detach()
-                notice.value = "Clicker detached. It stays paired with this phone, so attaching it again is quick."
+                notice.value = "Tappet Keyboard detached. It stays paired with this phone, so attaching it again is quick."
             } catch (e: AppApiException) {
                 notice.value = e.message
             } finally {
@@ -250,7 +252,6 @@ class PhoneController(private val app: PhoneBridgeApp) {
     companion object {
         /** The built-in website (app/build.gradle.kts websiteHost): its links link without asking. */
         const val DEFAULT_WEBSITE = "https://${BuildConfig.WEBSITE_HOST}"
-        const val REMOVED_TEXT = HubClose.REMOVED_TEXT
         private const val STATUS_MS = 5_000L
         private const val ACTIVITY_MS = 2_000L
         private const val TAG = "Phone"

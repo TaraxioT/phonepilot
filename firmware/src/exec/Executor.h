@@ -9,6 +9,7 @@
 #include <vector>
 #include "hid/IHid.h"
 #include "proto/Command.h"
+#include "store/Secrets.h"
 #include "store/Settings.h"
 
 using AckSink = std::function<void(const Ack&)>;
@@ -25,10 +26,18 @@ struct ExecHooks {
   std::function<bool(const Command&)> selectPhone;
   /** ui: hub state for the screen and LEDs. Runs at once (not queued behind gestures), acked ok. */
   std::function<void(const Command&)> ui;
-  /** set_hw: validate and store; returns nullptr, or a reason (acked bad_command). */
-  std::function<const char*(const hw::Patch&)> setHw;
-  /** A HID command is starting (tap echo on the screen). Called only when it will actually run. */
+  /** set_hw: validate and store. Rejected → ack bad_command; SaveFailed (NVS write) → ack internal. */
+  std::function<hw::SetResult(const hw::Patch&)> setHw;
+  /** A HID command is starting (tap echo on the screen). Called only when it will actually run. For type_secret the
+   *  Command carries no characters (the code is never put in it). */
   std::function<void(const Command&)> action;
+  // ── fw 0.3.5 (F-56): unlock codes ──
+  /** set_secret: store (text "" = forget). Ok → ack ok; Full / SaveFailed → ack internal. Must not log the code. */
+  std::function<secrets::SetResult(const std::string& phoneId, const std::string& code)> setSecret;
+  /** type_secret: the stored code of `phoneId`; false = none (ack bad_command). */
+  std::function<bool(const std::string& phoneId, std::string& code)> secret;
+  /** type_secret: may `phoneId`'s code go to the connected HID peer (secrets::mayType)? false → ack bad_command. */
+  std::function<bool(const std::string& phoneId)> secretPeer;
 };
 
 class Executor {
@@ -70,6 +79,10 @@ class Executor {
   void forget(const std::string& id);
   bool needsBle(Op op) const;
   void build(const Command& c);
+  /** Key down/up per character (F-16 timing), then ENTER when `enter`. Shared by type and type_secret. */
+  void typeOps(const std::string& text, uint8_t charDelayMs, bool enter);
+  /** Zeroes and drops the scheduled reports (they may hold a code's key usages). */
+  void scrub();
   void after(uint32_t delay, HidOp op);
   void send(const HidOp& op);
 

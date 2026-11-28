@@ -1,6 +1,7 @@
 // Lane R. 5-field cron (minute hour day-of-month month day-of-week), evaluated in UTC.
 // Supports *, lists, ranges, steps (*/n, a-b/n, a/n) and three-letter month and weekday names. Day-of-week 0 and 7 are
-// Sunday. When both day fields are restricted, a day matches if either does (classic cron).
+// Sunday. When both day fields are restricted, a day matches if either does (classic cron). As in Vixie cron, a day
+// field that starts with "*" (so "*" and "*/2") counts as unrestricted for that rule.
 
 export interface CronSpec {
   minute: Set<number>;
@@ -70,8 +71,8 @@ export function parseCron(expr: string): CronSpec {
     dom: parseField(expr, dm, 1, 31),
     month: parseField(expr, mo, 1, 12, MONTHS, 1),
     dow,
-    domAny: dm === "*",
-    dowAny: dw === "*",
+    domAny: dm.startsWith("*"),
+    dowAny: dw.startsWith("*"),
   };
 }
 

@@ -23,17 +23,18 @@ export const SETUP_MAX_VALUE_BYTES = 512;
 export const SETUP_MAX_NETWORKS = 7;
 
 const Ssid = z.string().min(1).max(32);
+/** Starts a Wi-Fi scan; the result arrives as a `networks` notification. */
+const ScanWifiCmd = z.object({ op: z.literal("scan_wifi") });
+/** Saves the network and joins it; progress arrives as `status` notifications. Empty password = open network. */
+const SetWifiCmd = z.object({ op: z.literal("set_wifi"), ssid: Ssid, password: z.string().max(63).default("") });
+/** Saves the server settings and connects the bridge socket. */
+const SetServerCmd = z.object({ op: z.literal("set_server"), origin: z.string().url().startsWith("https://").max(120),
+  rigId: z.string().min(1).max(64), bridgeToken: z.string().min(1).max(128) });
+const RebootCmd = z.object({ op: z.literal("reboot") });
+/** Erases Wi-Fi and server settings (same as holding BOOT). Bonds are kept. */
+const ForgetCmd = z.object({ op: z.literal("forget") });
 export const SetupCommand = z.discriminatedUnion("op", [
-  /** Starts a Wi-Fi scan; the result arrives as a `networks` notification. */
-  z.object({ op: z.literal("scan_wifi") }),
-  /** Saves the network and joins it; progress arrives as `status` notifications. Empty password = open network. */
-  z.object({ op: z.literal("set_wifi"), ssid: Ssid, password: z.string().max(63).default("") }),
-  /** Saves the server settings and connects the bridge socket. */
-  z.object({ op: z.literal("set_server"), origin: z.string().url().startsWith("https://").max(120),
-    rigId: z.string().min(1).max(64), bridgeToken: z.string().min(1).max(128) }),
-  z.object({ op: z.literal("reboot") }),
-  /** Erases Wi-Fi and server settings (same as holding BOOT). Bonds are kept. */
-  z.object({ op: z.literal("forget") }),
+  ScanWifiCmd, SetWifiCmd, SetServerCmd, RebootCmd, ForgetCmd,
   /**
    * fw ≥ 0.3.0: tells the Clicker which phone this bonded link is (phones.id). The Clicker records the peer's identity
    * address under this phone id (for select_phone) and sends BridgeEvent phone_claimed. Older firmware rejects it with
@@ -56,11 +57,79 @@ export const SetupStatus = z.object({
   /** Short machine-readable reason when wifi or server failed, e.g. "wrong_password", "no_ap", "dns", "tls". */
   err: z.string().max(64).optional(),
   bleConnected: z.boolean(),
-  /** fw ≥ 0.3.0: the phone id this link is claimed as, when known. */
+  /** fw ≥ 0.3.0: the phone id of the current HID peer, when known (the same value on every setup link). */
   phoneId: z.string().max(40).optional(),
 });
 export const WifiNetwork = z.object({ ssid: Ssid, rssi: z.number().int().min(-127).max(0), secure: z.boolean() });
 export const WifiNetworkList = z.object({ networks: z.array(WifiNetwork).max(SETUP_MAX_NETWORKS) });
+
+// ── Setup over USB (computer ⇄ firmware, fw ≥ 0.3.4) ───────────────────────────────────────────────────────────────
+// Contract change 2026-11-25 "either side": the website sets up a Clicker that is plugged into the computer, with the
+// same commands the phone app sends over Bluetooth, so setup can start and finish on either one. Transport: the
+// Clicker's USB serial port (Web Serial in the browser), SERIAL_SETUP_BAUD, 8N1, one message per line ("\n"; the Clicker
+// also accepts "\r\n"). The port carries the firmware's log lines too: a host reads only lines that start with one of
+// the SERIAL_SETUP_PREFIX words and ignores every other line.
+//   computer → Clicker   setup <SerialSetupCommand JSON>
+//   Clicker → computer   setup-ok <op>                           the command was accepted (it runs like its Bluetooth twin)
+//                        setup-err <SerialSetupError>            the line was refused; nothing changed
+//                        setup-status <SerialSetupStatus JSON>   answer to `status`, and again after every change of
+//                                                                Wi-Fi, server, Bluetooth or pairing state
+//                        setup-networks <WifiNetworkList JSON>   once per scan_wifi, when the scan ends
+// The Clicker never prints a Wi-Fi password or a bridge token. Holding the cable is the authorisation (as it is for
+// flashing); no phone needs to be bonded first. `claim` is Bluetooth only (it names the Bluetooth peer).
+// Plugging the Clicker in starts it, so its first status often says wifi "connecting" (joining the network it already
+// has) or server "connecting": a host waits for that to settle before it asks for Wi-Fi or issues a new key.
+// A Clicker older than SERIAL_SETUP_FW answers nothing: a host that gets no `setup-status` within a few seconds of
+// `status` says "Update the Clicker" and points to the phone.
+export const SERIAL_SETUP_FW = "0.3.4";
+export const SERIAL_SETUP_BAUD = 115200;
+export const SERIAL_SETUP_PREFIX = { command: "setup ", ok: "setup-ok ", err: "setup-err ", status: "setup-status ",
+  networks: "setup-networks " } as const;
+export const SerialSetupCommand = z.discriminatedUnion("op", [
+  ScanWifiCmd, SetWifiCmd, SetServerCmd, RebootCmd, ForgetCmd,
+  /** Asks for a `setup-status` line now. */
+  z.object({ op: z.literal("status") }),
+  /** Turns pairing mode on for 120 s (the same as one press of the Clicker's button; no change when it is already on). */
+  z.object({ op: z.literal("pair") }),
+]);
+/** bad_json = the text after "setup " isn't JSON · invalid = JSON that isn't a SerialSetupCommand · busy = queue full. */
+export const SerialSetupError = z.enum(["bad_json", "invalid", "busy"]);
+/** SetupStatus plus what a computer can't learn another way: name = "Clicker-F429" (the hello's name); pairing = pairing mode is on. */
+export const SerialSetupStatus = SetupStatus.extend({ name: z.string().max(32).optional(), pairing: z.boolean().optional() });
+
+/** The line a host writes for a command (without the newline). */
+export function serialSetupLine(cmd: z.input<typeof SerialSetupCommand>): string {
+  return SERIAL_SETUP_PREFIX.command + JSON.stringify(SerialSetupCommand.parse(cmd));
+}
+export type SerialSetupMessage =
+  | { t: "ok"; op: string }
+  | { t: "err"; code: z.infer<typeof SerialSetupError> }
+  | { t: "status"; status: z.infer<typeof SerialSetupStatus> }
+  | { t: "networks"; networks: z.infer<typeof WifiNetworkList>["networks"] };
+/** One line from the Clicker. Null for a log line, and for a setup line that doesn't parse (hosts skip both). */
+export function parseSerialSetupLine(line: string): SerialSetupMessage | null {
+  const l = line.trim();
+  const json = (prefix: string): unknown => {
+    try { return JSON.parse(l.slice(prefix.length)); } catch { return undefined; }
+  };
+  if (l.startsWith(SERIAL_SETUP_PREFIX.ok)) {
+    const op = l.slice(SERIAL_SETUP_PREFIX.ok.length).trim();
+    return op ? { t: "ok", op } : null;
+  }
+  if (l.startsWith(SERIAL_SETUP_PREFIX.err)) {
+    const code = SerialSetupError.safeParse(l.slice(SERIAL_SETUP_PREFIX.err.length).trim());
+    return code.success ? { t: "err", code: code.data } : null;
+  }
+  if (l.startsWith(SERIAL_SETUP_PREFIX.status)) {
+    const st = SerialSetupStatus.safeParse(json(SERIAL_SETUP_PREFIX.status));
+    return st.success ? { t: "status", status: st.data } : null;
+  }
+  if (l.startsWith(SERIAL_SETUP_PREFIX.networks)) {
+    const n = WifiNetworkList.safeParse(json(SERIAL_SETUP_PREFIX.networks));
+    return n.success ? { t: "networks", networks: n.data.networks } : null;
+  }
+  return null;
+}
 
 // ── Phone app HTTP API ─────────────────────────────────────────────────────────────────────────────────────────────
 // Phones first (contract change 2026-11-14 "phones-first"): a phone's token identifies the PHONE. Every /app/* route
@@ -83,6 +152,10 @@ export const APP_ROUTES = {
   /**
    * A brand-new Clicker (no server settings yet): creates it, attaches it to the calling phone, and returns its server
    * credentials (AppNewClickerResponse) for setup `set_server`. Shown once.
+   * "Either side" (2026-11-25): when the phone's current Clicker is one that was created for setup and never came
+   * online (no hello yet) and no other phone is attached to it, that Clicker is reused (same clickerId, a fresh bridge
+   * token) instead of creating another. So a setup begun on the computer and finished on the phone (or begun twice)
+   * leaves one Clicker, not two.
    */
   newClicker: "POST /app/clickers",
   /** Issues a fresh bridge token for the calling phone's attached Clicker (the old one stops working) → AppBridgeTokenResponse. */
@@ -104,6 +177,27 @@ export const APP_ROUTES = {
    * it ended; run null otherwise. Apps poll it every ~2 s while their home screen is visible.
    */
   activity: "GET /app/activity",
+  /**
+   * "Unattended" (2026-11-25), iPhone: tells the server where screen sharing stands on this iPhone (SharePromptRequest)
+   * → 204. shown = the app has just brought up iOS's own sheet with the Start Broadcast button (it does that by itself
+   * whenever it comes to the front while sharing is off, unless the person turned that off); a bring-up waits for this
+   * before the Clicker presses the button. stopped = sharing ended while the app was in front.
+   */
+  sharePrompt: "POST /app/share-prompt",
+} as const;
+
+/**
+ * The website's twins of the phone app's setup routes (behind Cloudflare Access, like every /api/* route), so a Clicker
+ * plugged into the computer can be set up there ("either side", 2026-11-25). Same behaviour, same errors; the phone
+ * is named in the path instead of by its token.
+ */
+export const WEB_SETUP_ROUTES = {
+  /** As APP_ROUTES.newClicker, for :phoneId → AppNewClickerResponse (201), including the reuse rule. */
+  newClicker: "POST /api/phones/:phoneId/clickers",
+  /** As APP_ROUTES.bridgeToken, for :phoneId's attached Clicker → AppBridgeTokenResponse. needs_clicker without one. */
+  bridgeToken: "POST /api/phones/:phoneId/bridge-token",
+  /** Reports a step the computer did (WebSetupProgressRequest) → 204. Stored and pushed like the phone's own reports. */
+  setupProgress: "POST /api/phones/:phoneId/setup-progress",
 } as const;
 
 /** Close codes a hub sends to phone, bridge and UI sockets (also listed in cloud/src/hub/DeviceHub.ts). */
@@ -118,10 +212,17 @@ export const SetupStep = z.enum(["linked", "screen", "permissions", "clicker_fou
   "clicker_online", "test_tap", "ready"]);
 export const SetupStepState = z.enum(["active", "done", "failed", "skipped"]);
 export const SetupProgressRequest = z.object({ step: SetupStep, state: SetupStepState, detail: z.string().max(200).optional() });
+/**
+ * The steps a computer can do over USB. The Bluetooth steps (clicker_found, clicker_connected), the test tap and ready
+ * are the phone's alone: the system pairing prompt only exists there.
+ */
+export const WebSetupProgressRequest = z.object({ step: z.enum(["clicker_wifi", "clicker_online"]), state: SetupStepState,
+  detail: z.string().max(200).optional() });
 export const SetupStepRecord = z.object({ state: SetupStepState, detail: z.string().max(200).optional(), at: z.number().int() });
 /** The latest report per step (steps never reported are absent). */
 export const SetupProgress = z.partialRecord(SetupStep, SetupStepRecord);
 
+export const SharePromptRequest = z.object({ state: z.enum(["shown", "stopped"]) });
 export const AttachClickerRequest = z.object({ clickerId: z.string().min(1).max(64) });
 export const AppNewClickerResponse = z.object({ clickerId: z.string(), bridgeToken: z.string().min(1).max(128),
   /** The Worker origin for set_server. */
@@ -134,6 +235,10 @@ export const AppActivity = z.object({ run: z.object({ id: z.string(), prompt: z.
   step: z.number().int().min(0), last: z.string().max(200).nullable(), startedAt: z.number().int(), endedAt: z.number().int().nullable() }).nullable() });
 
 export type SetupCommand = z.infer<typeof SetupCommand>;
+export type SerialSetupCommand = z.infer<typeof SerialSetupCommand>;
+export type SerialSetupError = z.infer<typeof SerialSetupError>;
+export type SerialSetupStatus = z.infer<typeof SerialSetupStatus>;
+export type WebSetupProgressRequest = z.infer<typeof WebSetupProgressRequest>;
 export type SetupStatus = z.infer<typeof SetupStatus>;
 export type WifiNetwork = z.infer<typeof WifiNetwork>;
 export type WifiNetworkList = z.infer<typeof WifiNetworkList>;
@@ -146,4 +251,5 @@ export type SetupProgressRequest = z.infer<typeof SetupProgressRequest>;
 export type SetupStepRecord = z.infer<typeof SetupStepRecord>;
 export type SetupProgress = z.infer<typeof SetupProgress>;
 export type AttachClickerRequest = z.infer<typeof AttachClickerRequest>;
+export type SharePromptRequest = z.infer<typeof SharePromptRequest>;
 export type AppNewClickerResponse = z.infer<typeof AppNewClickerResponse>;

@@ -358,7 +358,7 @@ private fun sweep(): Float {
 
 enum class GlyphState { BASE, ATTACHED, ELSEWHERE, NONE }
 
-/** design/icons/android/ic_clicker*.xml, tinted. Decorative: the words next to it say the same thing. */
+/** res/drawable/ic_clicker*.xml, tinted. Decorative: the words next to it say the same thing. */
 @Composable
 fun ClickerGlyph(state: GlyphState, modifier: Modifier = Modifier, size: Dp = Neo.Size.glyphCard, tint: Color = Neo.colors.ink) {
     val res = when (state) {

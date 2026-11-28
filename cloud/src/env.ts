@@ -1,4 +1,4 @@
-// Owned by the Lead lane. Bindings declared in wrangler.jsonc.
+// Bindings declared in wrangler.jsonc.
 import { HUB_ERROR_STATUS, hubErrorCode } from "@esp-auto/contracts";
 import type { AgentRunner } from "./agent/AgentRunner.js";
 import type { DeviceHub } from "./hub/DeviceHub.js";
@@ -20,9 +20,6 @@ export interface Env {
 }
 
 export type Handler = (req: Request, env: Env, ctx: ExecutionContext) => Promise<Response>;
-
-export const notImplemented = (what: string): Response =>
-  Response.json({ error: "not_implemented", detail: what }, { status: 501 });
 
 /** Turns any exception into ApiError JSON: hub codes keep their HUB_ERROR_STATUS, everything else is 500 "internal". */
 export const withJsonErrors = (handler: Handler): Handler => async (req, env, ctx) => {

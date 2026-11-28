@@ -2,9 +2,16 @@
 // The website speaks phones first: /api/phones*, /api/clickers, runs by phoneId (contracts/src/api.ts route table).
 import {
   ApiError,
+  AppBridgeTokenResponse,
+  AppNewClickerResponse,
   ClickerListResponse,
   CreatePhoneRequest,
   CreatePhoneResponse,
+  DeviceAck,
+  DeviceCommand,
+  LearnShareRequest,
+  LIVE_FRAME_HEADERS,
+  LiveFrameRequest,
   PhoneListResponse,
   PhoneSummary,
   RecipeDetail,
@@ -20,10 +27,13 @@ import {
   RunRecipeRequest,
   SaveRecipeResponse,
   ScheduleRequest,
+  SetPasscodeRequest,
   SnapshotResponse,
   StartRunRequest,
   StartRunResponse,
+  WakePhoneRequest,
   WebhookTokenResponse,
+  WebSetupProgressRequest,
 } from "@esp-auto/contracts";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
@@ -65,6 +75,7 @@ async function request<S extends z.ZodType>(schema: S, method: Method, path: str
   } catch (e) {
     throw new ApiRequestError(0, "network_error", e instanceof Error ? e.message : undefined);
   }
+  if (!res.ok) throw await failure(res);
   const text = await res.text();
   let json: unknown = undefined;
   if (text) {
@@ -74,14 +85,44 @@ async function request<S extends z.ZodType>(schema: S, method: Method, path: str
       json = undefined;
     }
   }
-  if (!res.ok) {
-    const parsed = ApiError.safeParse(json);
-    if (parsed.success) throw new ApiRequestError(res.status, parsed.data.error, parsed.data.detail);
-    throw new ApiRequestError(res.status, `http_${res.status}`);
-  }
   const parsed = schema.safeParse(json);
   if (!parsed.success) throw new ApiRequestError(res.status, "bad_response", `${method} ${path}: ${parsed.error.issues[0]?.message ?? ""}`);
   return parsed.data;
+}
+
+/** The ApiRequestError of a failed response (its ApiError body, or http_<status>). */
+async function failure(res: Response): Promise<ApiRequestError> {
+  let json: unknown = undefined;
+  try {
+    json = JSON.parse(await res.text());
+  } catch {
+    json = undefined;
+  }
+  const parsed = ApiError.safeParse(json);
+  return parsed.success ? new ApiRequestError(res.status, parsed.data.error, parsed.data.detail) : new ApiRequestError(res.status, `http_${res.status}`);
+}
+
+/** One live frame: the picture and its pixel size, and when the phone took it. Nothing is stored on the server. */
+export type LiveFrameBlob = { blob: Blob; w: number; h: number; ts: number };
+
+/** POST /api/phones/:id/live-frame → the JPEG body with its size and time in LIVE_FRAME_HEADERS. */
+async function liveFrame(phoneId: string, body: Partial<LiveFrameRequest> = {}, signal?: AbortSignal): Promise<LiveFrameBlob> {
+  let res: Response;
+  try {
+    res = await fetch(phonePath(phoneId, "/live-frame"), {
+      method: "POST", headers: { accept: "image/jpeg", "content-type": "application/json" },
+      body: JSON.stringify(LiveFrameRequest.parse(body)), credentials: "same-origin", cache: "no-store", signal,
+    });
+  } catch (e) {
+    throw new ApiRequestError(0, "network_error", e instanceof Error ? e.message : undefined);
+  }
+  if (!res.ok) throw await failure(res);
+  const num = (name: string) => Number(res.headers.get(name) ?? Number.NaN);
+  const w = num(LIVE_FRAME_HEADERS.w);
+  const h = num(LIVE_FRAME_HEADERS.h);
+  const ts = num(LIVE_FRAME_HEADERS.ts);
+  if (!(w > 0 && h > 0)) throw new ApiRequestError(res.status, "bad_response", "live-frame: no frame size");
+  return { blob: await res.blob(), w, h, ts: Number.isFinite(ts) ? ts : Date.now() };
 }
 
 const seg = encodeURIComponent;
@@ -102,6 +143,25 @@ export const api = {
   stop: (phoneId: string) => request(RigStatus, "POST", phonePath(phoneId, "/stop")),
   resume: (phoneId: string) => request(RigStatus, "POST", phonePath(phoneId, "/resume")),
   clickers: () => request(ClickerListResponse, "GET", "/api/clickers"),
+  // Remote control and phones left at home ("Unattended" in the contracts route table).
+  /** The person's own tap, swipe or key. ok:false acks (ble_disconnected …) are answers, not errors. */
+  command: (phoneId: string, cmd: DeviceCommand) => request(DeviceAck, "POST", phonePath(phoneId, "/command"), { cmd: DeviceCommand.parse(cmd) }),
+  liveFrame,
+  /** Screen on, unlocked, sharing: answers when the bring-up ended (up to about a minute). */
+  wake: (phoneId: string, body: Partial<WakePhoneRequest> = {}) => request(PhoneSummary, "POST", phonePath(phoneId, "/wake"), WakePhoneRequest.parse(body)),
+  unlock: (phoneId: string) => request(PhoneSummary, "POST", phonePath(phoneId, "/unlock")),
+  lock: (phoneId: string) => request(PhoneSummary, "POST", phonePath(phoneId, "/lock")),
+  /** Hands the unlock code to the Clicker ("" forgets it). The code goes in this one request and nowhere else. */
+  setPasscode: (phoneId: string, passcode: string) => request(NoContent, "PUT", phonePath(phoneId, "/passcode"), SetPasscodeRequest.parse({ passcode })),
+  learnShare: (phoneId: string, body: LearnShareRequest = {}) => request(PhoneSummary, "POST", phonePath(phoneId, "/learn-share"), LearnShareRequest.parse(body)),
+  // Setup over USB (contracts WEB_SETUP_ROUTES): the website's twins of the phone app's setup routes.
+  /** A brand-new Clicker for this phone (reuses the phone's never-online one), attached to it, with its server settings. */
+  newClicker: (phoneId: string) => request(AppNewClickerResponse, "POST", phonePath(phoneId, "/clickers")),
+  /** A fresh key for the phone's attached Clicker (the old one stops working). */
+  bridgeToken: (phoneId: string) => request(AppBridgeTokenResponse, "POST", phonePath(phoneId, "/bridge-token")),
+  /** Reports a step the computer did (clicker_wifi, clicker_online); stored and pushed like the phone's own. */
+  setupProgress: (phoneId: string, body: WebSetupProgressRequest) =>
+    request(NoContent, "POST", phonePath(phoneId, "/setup-progress"), WebSetupProgressRequest.parse(body)),
   runner: () => request(RunnerStatus, "GET", "/api/runner"),
   runs: (phoneId?: string) => request(RunListResponse, "GET", phoneId ? `/api/runs?phoneId=${seg(phoneId)}` : "/api/runs"),
   run: (runId: string) => request(RunDetail, "GET", `/api/runs/${seg(runId)}`),
@@ -236,6 +296,16 @@ export const useDetach = (phoneId: string) =>
   useClickerAction(() => api.detach(phoneId), (qc) => patchPhone(qc, phoneId, (p) => ({
     ...p, activeRunId: null, clicker: { state: "none", online: false, connected: false },
   })));
+
+/** Wake, Unlock, Lock and Teach answer with the phone's new summary. */
+function usePhoneAction<V>(fn: (v: V) => Promise<PhoneSummary>) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: fn, onSuccess: (phone) => putPhone(qc, phone), onError: () => qc.invalidateQueries({ queryKey: keys.phones }) });
+}
+export const useWake = (phoneId: string) => usePhoneAction((body: Partial<WakePhoneRequest> | void) => api.wake(phoneId, body ?? {}));
+export const useUnlock = (phoneId: string) => usePhoneAction(() => api.unlock(phoneId));
+export const useLock = (phoneId: string) => usePhoneAction(() => api.lock(phoneId));
+export const useLearnShare = (phoneId: string) => usePhoneAction((body: LearnShareRequest | void) => api.learnShare(phoneId, body ?? {}));
 
 export function useSaveRecipe(id: string | null) {
   const qc = useQueryClient();

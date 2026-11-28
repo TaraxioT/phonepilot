@@ -12,7 +12,8 @@ import { sheetOpen } from "./Sheet";
 import { Sidebar } from "./Sidebar";
 import { Switcher, type SwitcherCommand } from "./Switcher";
 
-type Shell = { addPhone: () => void; attach: (phoneId: string) => void; switcher: () => void };
+/** `usb`: open Attach Clicker straight into setting the Clicker up over USB. */
+type Shell = { addPhone: () => void; attach: (phoneId: string, opts?: { usb?: boolean }) => void; switcher: () => void };
 const ShellContext = createContext<Shell>({ addPhone: () => undefined, attach: () => undefined, switcher: () => undefined });
 export const useShell = () => useContext(ShellContext);
 
@@ -41,14 +42,14 @@ export function AppShell() {
   const location = useLocation();
   const compact = useCompact();
   const [adding, setAdding] = useState(false);
-  const [attachFor, setAttachFor] = useState<string | null>(null);
+  const [attachFor, setAttachFor] = useState<{ id: string; usb: boolean } | null>(null);
   const [switcher, setSwitcher] = useState(false);
   const list = phones.data?.phones ?? [];
 
   const openPhone = useCallback((phoneId: string) => navigate(`/phones/${encodeURIComponent(phoneId)}`), [navigate]);
   useLiveSync(openPhone);
 
-  const shell = useMemo<Shell>(() => ({ addPhone: () => setAdding(true), attach: setAttachFor, switcher: () => setSwitcher(true) }), []);
+  const shell = useMemo<Shell>(() => ({ addPhone: () => setAdding(true), attach: (id, opts) => setAttachFor({ id, usb: !!opts?.usb }), switcher: () => setSwitcher(true) }), []);
 
   const newTask = useCallback(() => {
     const onPhone = location.pathname.startsWith("/phones/");
@@ -93,7 +94,7 @@ export function AppShell() {
 
   // Compact: "/" is the phone list (unless there are no phones yet: then the first-run card).
   const listView = compact && location.pathname === "/" && list.length > 0;
-  const attachPhone = attachFor ? list.find((p) => p.id === attachFor) : undefined;
+  const attachPhone = attachFor ? list.find((p) => p.id === attachFor.id) : undefined;
 
   return (
     <ShellContext.Provider value={shell}>
@@ -104,7 +105,7 @@ export function AppShell() {
         </main>
       </div>
       {adding ? <AddPhoneSheet onClose={() => setAdding(false)} /> : null}
-      {attachPhone ? <AttachSheet phone={attachPhone} onClose={() => setAttachFor(null)} /> : null}
+      {attachPhone ? <AttachSheet key={attachPhone.id} phone={attachPhone} usb={attachFor?.usb} onClose={() => setAttachFor(null)} /> : null}
       {switcher ? <Switcher phones={list} commands={commands} onPhone={openPhone} onClose={() => setSwitcher(false)} /> : null}
     </ShellContext.Provider>
   );

@@ -4,13 +4,13 @@
 // their cached rosters, their live status (UI sockets) and the Clicker's screen follow at once.
 import {
   type AppNewClickerResponse, type ClickerSummary, clickerFeatures, type CreatePhoneResponse, HubError, hubErrorCode, type PhoneSummary,
-  type RigStatus, type Run, type SetupProgressRequest,
+  type RigStatus, type Run, type SetupProgressRequest, type SetupStep,
 } from "@esp-auto/contracts";
 import { newToken, sha256Hex } from "../auth.js";
 import {
-  deletePhoneRow, getActivePhoneId, getClicker, getPhone, hubIdOf, insertClicker, insertPhone, lastRunsByPhone, listClickers, listPhones,
-  markAttached, newId, newPhoneId, type PhoneRow, PHONE_HUB_PREFIX, renamePhoneRow, setBridgeTokenHash, setPhoneClicker,
-  setPhoneLastSeen, setPhoneSetup,
+  deletePhoneRow, getActivePhoneId, getClicker, getPhone, hubIdOf, insertClicker, insertPhone, isUnusedSetupClicker, lastRunsByPhone,
+  listClickers, listPhones, markAttached, newId, newPhoneId, type PhoneRow, PHONE_HUB_PREFIX, renamePhoneRow, setActivePhoneRow,
+  setBridgeTokenHash, setPhoneClicker, setPhoneLastSeen, setPhoneSetup,
 } from "../db.js";
 import type { Env } from "../env.js";
 import { hubFor } from "../hub/client.js";
@@ -18,7 +18,7 @@ import { CLOSE_MOVED, CLOSE_REMOVED } from "../hub/DeviceHub.js";
 import { clickerDisplayName } from "../hub/ui.js";
 
 /** needs_clicker detail for a phone with no Clicker (contract text). */
-export const NEEDS_CLICKER = "Attach a Clicker so the AI can work on this phone.";
+export const NEEDS_CLICKER = "Attach a Tappet Keyboard so the AI can work on this phone.";
 /** The firmware that adds same-kind switching and in-app iPhone attach. */
 export const UPDATE_TO = "0.3.0";
 /** last_seen is written at most this often per phone from /app/* and /ws/phone (the hubs track live presence). */
@@ -35,11 +35,11 @@ export class Refused extends Error {
   }
 }
 
-const BUSY_TEXT = "A task is using this Clicker. Stop it or wait for it to finish.";
-const busy = (): Refused => new Refused("busy", BUSY_TEXT);
+const BUSY_TEXT = "A task is using this Tappet Keyboard. Stop it or wait for it to finish.";
+export const busy = (): Refused => new Refused("busy", BUSY_TEXT);
 
 /** Hub busy (a run holds the Clicker) arrives over RPC as "busy: …": turn it into the 409 the routes return. */
-function busyAs409(e: unknown): unknown {
+export function busyAs409(e: unknown): unknown {
   return hubErrorCode(e) === "busy" ? busy() : e;
 }
 
@@ -94,15 +94,23 @@ export async function createPhone(env: Env, origin: string, name?: string): Prom
 }
 
 // ── setup progress and presence ─────────────────────────────────────────────
+/** The Clicker network steps either side can do (the computer over USB, the phone over Bluetooth). */
+const EITHER_SIDE_STEPS: ReadonlySet<SetupStep> = new Set<SetupStep>(["clicker_wifi", "clicker_online"]);
+
 /**
  * Stores one onboarding step on the phone (latest report per step) and pushes it live through its hub's status.
- * clicker_connected done also finishes a pending attach.
+ * clicker_connected done also finishes a pending attach. `from` "computer" (POST /api/phones/:id/setup-progress) leaves
+ * the phone's last_seen alone: the phone did not check in. For clicker_wifi / clicker_online a `skipped` report never
+ * replaces a stored `done` (the other side already did the step; "Not needed" must not undo it).
  */
-export async function recordSetup(env: Env, phone: PhoneRow, req: SetupProgressRequest, now = Date.now()): Promise<void> {
+export async function recordSetup(env: Env, phone: PhoneRow, req: SetupProgressRequest, now = Date.now(),
+  from: "phone" | "computer" = "phone"): Promise<void> {
+  // Kept as it is (still a 204). The phone's presence was already recorded by touchPhone on its request.
+  if (req.state === "skipped" && EITHER_SIDE_STEPS.has(req.step) && phone.setup[req.step]?.state === "done") return;
   const setup = { ...phone.setup, [req.step]: { state: req.state, ...(req.detail !== undefined ? { detail: req.detail } : {}), at: now } };
-  await setPhoneSetup(env.DB, phone.id, setup, now);
+  await setPhoneSetup(env.DB, phone.id, setup, from === "phone" ? now : null);
   phone.setup = setup;
-  phone.lastSeen = now;
+  if (from === "phone") phone.lastSeen = now;
   if (req.step === "clicker_connected" && req.state === "done" && phone.attachState === "pending") {
     if (await markAttached(env.DB, phone.id)) phone.attachState = "attached";
   }
@@ -139,7 +147,7 @@ async function runOnPhone(env: Env, clickerId: string, phoneId: string): Promise
  */
 export async function attachPhone(env: Env, phoneId: string, clickerId: string): Promise<RigStatus> {
   const phone = await phoneOr404(env, phoneId);
-  if (clickerId.startsWith(PHONE_HUB_PREFIX) || !(await getClicker(env.DB, clickerId))) throw new HubError("not_found", "That Clicker isn't in your account any more.");
+  if (clickerId.startsWith(PHONE_HUB_PREFIX) || !(await getClicker(env.DB, clickerId))) throw new HubError("not_found", "That Tappet Keyboard isn't in your account any more.");
   const target = hubFor(env, clickerId);
   if (await target.busy()) throw busy();
   if (phone.clickerId !== clickerId) {
@@ -200,11 +208,38 @@ export async function renamePhone(env: Env, phoneId: string, name: string): Prom
 
 // ── Clickers created and re-keyed from a phone ───────────────────────────────
 /**
- * A brand-new Clicker set up from a phone (POST /app/clickers): a rigs row with a fresh bridge token, attached to the
- * calling phone (pending) and serving it. The token is returned once, with the Worker origin, for setup `set_server`.
+ * True when the phone's current Clicker can be handed out again as its "new" Clicker: created for setup, never came
+ * online (no stored hello, and its hub never accepted a bridge socket), and no other phone is attached to it.
+ */
+async function reusableClicker(env: Env, phone: PhoneRow): Promise<string | null> {
+  const clickerId = phone.clickerId;
+  if (!clickerId || !(await isUnusedSetupClicker(env.DB, clickerId, phone.id))) return null;
+  // Belt and braces for a hello whose D1 write failed: the hub records lastSeen as soon as a bridge socket is accepted.
+  const { bridge } = await hubFor(env, clickerId).status();
+  return bridge.online || bridge.lastSeen !== null ? null : clickerId;
+}
+
+/**
+ * A brand-new Clicker set up from a phone (POST /app/clickers) or from the computer for a phone (POST
+ * /api/phones/:phoneId/clickers): a rigs row with a fresh bridge token, attached to the phone (pending) and serving it.
+ * The token is returned once, with the Worker origin, for setup `set_server`. When the phone's current Clicker was
+ * created for setup and never came online, and no other phone is attached to it, that Clicker is reused instead (same
+ * id, fresh token), so a setup begun on one side and finished on the other leaves one Clicker. busy during a run.
  */
 export async function newClickerFor(env: Env, phone: PhoneRow, origin: string): Promise<AppNewClickerResponse> {
   if (phone.clickerId && (await runOnPhone(env, phone.clickerId, phone.id))) throw busy();
+  const reuse = await reusableClicker(env, phone);
+  if (reuse) {
+    const bridgeToken = newToken();
+    // New hash first, so a Clicker connecting with the old token in between is refused; then drop any open socket.
+    if (!(await setBridgeTokenHash(env.DB, reuse, await sha256Hex(bridgeToken)))) throw new HubError("not_found", "That Tappet Keyboard isn't in your account any more.");
+    const hub = hubFor(env, reuse);
+    await hub.dropBridge();
+    if (phone.attachState === null) await setPhoneClicker(env.DB, phone.id, reuse, "pending");
+    await setActivePhoneRow(env.DB, reuse, phone.id, phone.platform);
+    await hub.phonesChanged();
+    return { clickerId: reuse, bridgeToken, origin };
+  }
   const clickerId = newId();
   const bridgeToken = newToken();
   await insertClicker(env.DB, { id: clickerId, platform: phone.platform, bridgeTokenHash: await sha256Hex(bridgeToken), createdAt: Date.now(),
@@ -221,7 +256,7 @@ export async function rotateBridgeToken(env: Env, phone: PhoneRow): Promise<stri
   if (!phone.clickerId) throw new HubError("needs_clicker", NEEDS_CLICKER);
   // New hash first, so a Clicker reconnecting with the old token in between is refused; then drop the open socket.
   const bridgeToken = newToken();
-  if (!(await setBridgeTokenHash(env.DB, phone.clickerId, await sha256Hex(bridgeToken)))) throw new HubError("not_found", "That Clicker isn't in your account any more.");
+  if (!(await setBridgeTokenHash(env.DB, phone.clickerId, await sha256Hex(bridgeToken)))) throw new HubError("not_found", "That Tappet Keyboard isn't in your account any more.");
   await hubFor(env, phone.clickerId).dropBridge();
   return bridgeToken;
 }
@@ -237,15 +272,15 @@ export async function servedPhone(env: Env, target: { phoneId?: string | undefin
     phone = await phoneOr404(env, target.phoneId);
   } else if (target.rigId) {
     const clicker = await getClicker(env.DB, target.rigId);
-    if (!clicker) throw new HubError("not_found", "That Clicker isn't in your account any more.");
+    if (!clicker) throw new HubError("not_found", "That Tappet Keyboard isn't in your account any more.");
     phone = clicker.activePhoneId ? await getPhone(env.DB, clicker.activePhoneId) : null;
-    if (!phone || phone.clickerId !== clicker.id) throw new HubError("needs_clicker", "No phone is using this Clicker. Tap Use it here on a phone first.");
+    if (!phone || phone.clickerId !== clicker.id) throw new HubError("needs_clicker", "No phone is using this Tappet Keyboard. Tap Use it here on a phone first.");
   } else {
     throw new HubError("bad_request", "Choose a phone.");
   }
   if (!phone.clickerId) throw new HubError("needs_clicker", NEEDS_CLICKER);
   if ((await getActivePhoneId(env.DB, phone.clickerId)) !== phone.id) {
-    throw new HubError("needs_clicker", `The Clicker is on another phone. Tap Use it here on ${phone.name}, then try again.`);
+    throw new HubError("needs_clicker", `The Tappet Keyboard is on another phone. Tap Use it here on ${phone.name}, then try again.`);
   }
   return { phone, clickerId: phone.clickerId };
 }
@@ -282,6 +317,27 @@ export function summarize(p: PhoneRow, st: RigStatus | null, last: { run: Run; r
     onboarding: p.setup.ready?.state !== "done" && !p.clickerId, clicker,
     activeRunId: st && p.clickerId && served?.id === p.id ? st.activeRunId : null, paused: st?.paused ?? false,
     lastActivity: last ? { runId: last.run.id, text: activityText(last.run, last.recipeName), status: last.run.status, at: last.run.startedAt } : null,
+    ...unattendedSummary(p, st),
+  };
+}
+
+/**
+ * The unattended fields of PhoneSummary, from the hub's RigStatus (the website mirrors this mapping in its own copy):
+ *   screen    = RigStatus.phones[me].screen ?? "unknown"
+ *   unlock    = { supported: the phone has a Clicker && RigStatus.clicker.features.unlock (fw ≥ UNLOCK_FW),
+ *                 saved: RigStatus.phones[me].passcode ?? false }
+ *   autoShare = android → "not_needed"; ios → RigStatus.phones[me].shareLearned ? "ready" : "needs_learning"
+ *   bringUp   = RigStatus.bringUp when its phoneId is this phone, else null
+ */
+export function unattendedSummary(p: { id: string; platform: PhoneRow["platform"]; clickerId: string | null }, st: RigStatus | null):
+  Pick<PhoneSummary, "screen" | "unlock" | "autoShare" | "bringUp"> {
+  const entry = st?.phones?.find((x) => x.id === p.id);
+  const supported = !!p.clickerId && !!(st?.clicker?.features ?? clickerFeatures(st?.bridge.fw)).unlock;
+  return {
+    screen: entry?.screen ?? "unknown",
+    unlock: { supported, saved: entry?.passcode ?? false },
+    autoShare: p.platform === "android" ? "not_needed" : entry?.shareLearned ? "ready" : "needs_learning",
+    bringUp: st?.bringUp?.phoneId === p.id ? st.bringUp : null,
   };
 }
 

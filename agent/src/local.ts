@@ -12,6 +12,7 @@ import { InternalApi } from "./internalApi.js";
 import { KeepAwake } from "./keepAwake.js";
 import { phoneLabelOf, RunnerClient } from "./runnerClient.js";
 import { DEFAULT_WORKSPACE, RunStop, runAgent } from "./runner.js";
+import { RunState } from "./tools/state.js";
 import { RUNNER_VERSION } from "./version.js";
 
 const SHUTDOWN_WAIT_MS = 8000;
@@ -51,14 +52,17 @@ const client = new RunnerClient({
   // A start names the phone (phoneId, phoneName) and the hub the server resolved for it (rigId): the /internal/rigs/*
   // routes take the hub; the phone is passed through to the run as is (an older Worker sends no phoneId).
   startRun: async (input, signal) => {
-    const hub = new HttpHubClient(api, input.rigId, input.runId);
+    // The run's tool state: the hub client queues on it what the person does on the phone by hand meanwhile
+    // (USER_ACTIONS_HEADER), and the phone tools tell the AI.
+    const state = new RunState();
+    const hub = new HttpHubClient(api, input.rigId, input.runId, { onUserActions: (actions) => state.addOwnerActions(actions) });
     let status: RigStatus | undefined;
     try {
       status = await hub.status();
     } catch (e) {
       console.warn(`run ${input.runId}: status of ${phoneLabelOf(input)} unavailable:`, e instanceof Error ? e.message : e);
     }
-    await runAgent(input, { hub, api, signal, chats, ...(status ? { status } : {}), events: (ev) => api.postEvent(input.runId, ev) });
+    await runAgent(input, { hub, api, signal, chats, state, ...(status ? { status } : {}), events: (ev) => api.postEvent(input.runId, ev) });
   },
 });
 client.start();
@@ -74,8 +78,9 @@ const shutdown = (sig: string) => {
   stopping = true;
   const n = client.activeRunIds.length;
   console.log(`${sig}: stopping${n ? ` ${n} active run(s)` : ""}`);
+  // Close the socket first, so no new start is accepted while the active runs drain.
+  client.stop();
   void client.stopAll(new RunStop("shutdown"), SHUTDOWN_WAIT_MS).finally(() => {
-    client.stop();
     keepAwake.release();
     process.exit(0);
   });

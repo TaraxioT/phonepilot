@@ -1,29 +1,32 @@
 # @esp-auto/web
 
-esp-auto for your computer: an app-like messaging window. Your phones down the side, one conversation per phone (your
+Tappet for your computer: an app-like messaging window. Your phones down the side, one conversation per phone (your
 tasks are your messages, the AI's steps and screenshots stream in), the composer at the bottom, the phone's live screen
-and its Clicker on the right. React 19 + Vite + React Router + TanStack Query, served by the Worker's `ASSETS` binding
+and its Tappet Keyboard on the right. React 19 + Vite + React Router + TanStack Query, served by the Worker's `ASSETS` binding
 from `web/dist`, behind Cloudflare Access (`/pair` is public).
 
 ```bash
-pnpm --filter ./web dev        # http://localhost:5178 with the onboarding simulator (VITE_MOCKS=0 to turn mocks off)
+pnpm --filter ./web dev        # http://localhost:5178 with the onboarding simulator (VITE_MOCKS=0: proxy /api to wrangler dev on :8787)
 pnpm --filter ./web test       # vitest + Testing Library, against the same mock backend
 pnpm --filter ./web e2e        # Playwright: the onboarding story at desktop width, the compact layout at 375 px
-pnpm --filter ./web build      # writes web/dist; then `git checkout web/dist/index.html`
+pnpm --filter ./web build      # writes web/dist (git-ignored build output)
 ```
 
 ## The simulator (dev server only)
 
 The dev server runs an in-memory backend (`src/mocks/`: `db.ts`, `handlers.ts`, `sim.ts`) behind MSW, including each
-phone's UI socket (`WS /api/phones/:phoneId/ws`). With autoplay on, the phones, the Clicker and the AI act by
+phone's UI socket (`WS /api/phones/:phoneId/ws`). With autoplay on, the phones, the Tappet Keyboard and the AI act by
 themselves: press **Add phone**, and a few seconds later the "phone" scans the code, links, and ticks its setup steps;
-**Attach Clicker** finishes on the "phone" by itself; a task streams steps, screenshots and an answer. The second phone
-scans as an iPhone, so attaching the same Clicker to it shows "Clicker on iPhone · Use it here" on the iQOO.
+**Attach Tappet Keyboard** finishes on the "phone" by itself; a task streams steps, screenshots and an answer. The second phone
+scans as an iPhone, so attaching the same Keyboard to it shows "Tappet Keyboard on iPhone · Use it here" on the iQOO.
 
 The **Simulator** button (bottom right) opens a panel to play any step by hand (scan as Android or iPhone, allow the
-screen, finish Bluetooth, phone or Clicker offline, a new Clicker, the AI stopped on the Mac, sockets closed with 4005
-or dropped) and to start over from a scenario: `?sim=first-run` (default), `?sim=two-phones`, `?sim=working`.
-Production builds contain no mock code.
+screen, finish Bluetooth, phone or Tappet Keyboard offline, a new Keyboard, the AI stopped on the Mac, sockets closed with 4005
+or dropped, what gets plugged into USB: a brand-new Keyboard, your Keyboard offline, or one too old to answer; pull the
+cable) and to start over from a scenario: `?sim=first-run` (default), `?sim=two-phones`, `?sim=working`.
+**Set up over USB** (Attach Tappet Keyboard) talks to a simulated Keyboard on the dev server (`src/mocks/usb.ts`; any Wi-Fi
+password of 8+ characters works except "wrongpassword"); in a real browser it uses Web Serial (`src/serial.ts`,
+Chrome/Edge on a computer) and the flow in `src/usbSetup.ts`. Production builds contain no mock code.
 
 ## Rules
 
@@ -32,11 +35,15 @@ Production builds contain no mock code.
 - **Live, never by reload.** `src/live.ts` keeps one UI socket per phone (`src/ws.ts`): pushed statuses patch the phone
   list (`src/phones.ts` `applyStatus`, the cloud's own `summarize` mapping), run events stream into the conversation,
   4005 reconnects at once, 4004 stops. Mutations are optimistic.
-- **UI words only:** AI, Phone, Clicker, Task, Routine. Errors are plain sentences (`src/errors.ts`); `needs_clicker` is
+- **UI words only:** AI, Phone, Tappet Keyboard, Task, Routine. Errors are plain sentences (`src/errors.ts`); `needs_clicker` is
   never an error but the composer's banner. `test/shell.test.tsx` checks every page for system words and IDs.
 - **Design: Neo** (`design/system.md`, `design/tokens.json`). Colour roles are copied into `src/styles.css` as custom
   properties (`test/model.test.ts` keeps them in sync); fonts are Archivo (wide, 800), Atkinson Hyperlegible Next and
-  JetBrains Mono from Fontsource; icons are Lucide plus our Clicker glyph. Every animation has a reduced-motion variant.
+  JetBrains Mono from Fontsource; icons are Lucide plus our Tappet Keyboard glyph. Every animation has a reduced-motion variant.
 - **Keys:** ⌘K switcher, ⌘N new task, ⌘↵ send, ⌘. stop, Esc closes the top sheet, the switcher or an overlaid panel.
-- **Build output.** `vite build` overwrites the tracked placeholder `web/dist/index.html`; restore it with
-  `git checkout web/dist/index.html` and never commit the built file.
+- **Remote control** (`src/components/RemoteScreen.tsx`, rules in `src/control.ts`, frames in `src/liveFrames.ts`): the live
+  screen takes clicks, holds, drags, the wheel and (once selected) your keyboard; Esc gives your keyboard back, Shift+Esc
+  sends Esc to the phone. `/phones/:id/screen` is the large view. The simulator's panel can put a phone to sleep, lock
+  it, break Wake or the unlock code, and make the Tappet Keyboard refuse fast taps.
+- **Build output.** `vite build` writes `web/dist`, which is git-ignored; never commit it. When it is missing, the cloud
+  package creates a placeholder so the Worker still has an assets directory.

@@ -1,6 +1,5 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.kotlin.compose)
 }
 
@@ -41,7 +40,6 @@ kotlin { jvmToolchain(21) }
 
 dependencies {
     implementation(project(":core"))
-    implementation(libs.androidx.core)
     implementation(libs.coroutines.android)
     implementation(libs.okhttp)
     implementation(libs.gms.code.scanner)
@@ -52,8 +50,5 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
     implementation(libs.compose.icons)
-    implementation(libs.compose.tooling.preview)
     implementation(libs.activity.compose)
-    implementation(libs.serialization.json)
-    debugImplementation(libs.compose.tooling)
 }

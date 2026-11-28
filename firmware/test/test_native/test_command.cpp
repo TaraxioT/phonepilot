@@ -89,7 +89,7 @@ static void test_missing_required_or_wrong_type_rejected() {
     R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"key","key":"a","mods":["META"]}})",
     R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"key","key":"a","mods":"GUI"}})",
     R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"key"}})",
-    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"consumer","usage":"POWER"}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"consumer","usage":"SLEEP"}})",
     R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"set_mode","mode":"pen"}})",
     R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"set_rel_calibration","countsPerUnitX":0,"countsPerUnitY":1}})",
     R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ota","url":"https://x/fw.bin","sha256":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}})",
@@ -208,6 +208,36 @@ static void test_select_phone_keep_extension() {
   TEST_ASSERT_FALSE(c.hasKeep);
   TEST_ASSERT_TRUE(c.phoneNull);
 }
+// An explicit null for an optional field is rejected, as zod does (.optional()/.default() accept only absence);
+// select_phone's phoneId is .nullable() and stays accepted.
+static void test_null_optional_fields_rejected() {
+  const char* bad[] = {
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"tap","x":0.5,"y":0.5,"holdMs":null}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"long_press","x":0.5,"y":0.5,"holdMs":null}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"swipe","x1":0,"y1":0,"x2":1,"y2":1,"durationMs":null}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"swipe","x1":0,"y1":0,"x2":1,"y2":1,"steps":null}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"type","text":"a","charDelayMs":null}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"key","key":"a","mods":null}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"select_phone","phoneId":"x","keep":null}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ui","phone":"a","run":"idle","phoneId":null}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ui","phone":"a","run":"idle","task":null}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"ui","phone":"a","run":"idle","step":null}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"set_hw","screen":null}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"set_hw","sda":null}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"set_hw","scl":null}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"set_hw","i2cAddr":null}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"set_hw","led":null}})",
+    R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"set_hw","ledPin":null}})",
+  };
+  for (auto* s : bad) {
+    Command c; std::string id;
+    TEST_ASSERT_EQUAL_MESSAGE((int)ParseResult::BadCommand, (int)parse(s, c, id), s);
+    TEST_ASSERT_EQUAL_STRING("01JCF8Z5Q7H3K9M2N4P6R8T0VW", id.c_str());
+  }
+  Command c; std::string id;
+  TEST_ASSERT_EQUAL((int)ParseResult::Ok, (int)parse(R"({"t":"cmd","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","cmd":{"op":"select_phone","phoneId":null}})", c, id));
+  TEST_ASSERT_TRUE(c.phoneNull);
+}
 static void test_hello_v030_matches_fixtures() {
   Hello h;
   h.fw = "0.3.0"; h.rigId = "rig_01"; h.mac = "80:65:99:a7:f4:28"; h.mode = PointerMode::AbsMouse; h.bleConnected = true;
@@ -233,6 +263,7 @@ void run_command_tests() {
   RUN_TEST(test_new_ops_limits);
   RUN_TEST(test_hello_v030_matches_fixtures);
   RUN_TEST(test_select_phone_keep_extension);
+  RUN_TEST(test_null_optional_fields_rejected);
   RUN_TEST(test_every_valid_cmd_fixture_parses);
   RUN_TEST(test_every_invalid_cmd_fixture_rejected_with_id);
   RUN_TEST(test_tap_fixture_fields);

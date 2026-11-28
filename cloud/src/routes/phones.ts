@@ -2,17 +2,29 @@
 // handleApi before it calls in here):
 //   GET/POST /api/phones · GET/PATCH/DELETE /api/phones/:phoneId · WS /api/phones/:phoneId/ws
 //   POST /api/phones/:phoneId/{attach,use-clicker,detach,snapshot,stop,resume,command} · GET /api/clickers
+// Website twins of the phone's setup routes (contracts/src/setup.ts WEB_SETUP_ROUTES, "either side"): the computer sets
+// up the Clicker over USB for :phoneId. Same behaviour and errors as /app/*, only the phone is named in the path:
+//   POST /api/phones/:phoneId/clickers       → AppNewClickerResponse (201; reuses a never-online setup Clicker, see newClickerFor)
+//   POST /api/phones/:phoneId/bridge-token   → AppBridgeTokenResponse (409 needs_clicker without a Clicker)
+//   POST /api/phones/:phoneId/setup-progress WebSetupProgressRequest (clicker_wifi / clicker_online) → 204; stored and
+//        pushed like the phone's own reports, but never bumps the phone's last_seen
+// Unattended (contracts/src/api.ts "Unattended" block; the hub does the work, DeviceHub.ts):
+//   POST /api/phones/:phoneId/live-frame LiveFrameRequest → image/jpeg + LIVE_FRAME_HEADERS (nothing stored)
+//   POST /api/phones/:phoneId/command    → the PERSON's command (DeviceHub.personCommand: allowed while paused, recorded
+//        in a running task as user_action); set_secret / type_secret are refused
+//   POST /api/phones/:phoneId/{wake,unlock,lock,learn-share} → PhoneSummary · PUT /api/phones/:phoneId/passcode → 204
 // Phone-scoped routes resolve phone → hub (its Clicker, or "phone:<id>") on every request.
 import {
-  AttachClickerRequest, type ClickerListResponse, CommandInput, CreatePhoneRequest, HubError, type PhoneListResponse, RenamePhoneRequest,
-  type SnapshotResponse,
+  type AppBridgeTokenResponse, AttachClickerRequest, type ClickerListResponse, CommandInput, CreatePhoneRequest, HubError,
+  LearnShareRequest, LIVE_FRAME_HEADERS, LiveFrameRequest, type PhoneListResponse, RenamePhoneRequest, SetPasscodeRequest,
+  type SnapshotResponse, WakePhoneRequest, WebSetupProgressRequest,
 } from "@esp-auto/contracts";
 import { hubIdOf, listPhones } from "../db.js";
 import type { Env } from "../env.js";
 import { frameMeta } from "../hub/frames.js";
 import {
-  attachPhone, clickerSummaries, createPhone, deletePhone, detachPhone, hubOf, phoneOr404, phoneSummaries, phoneSummary, renamePhone,
-  servedPhone, useClickerFor,
+  attachPhone, clickerSummaries, createPhone, deletePhone, detachPhone, hubOf, newClickerFor, phoneOr404, phoneSummaries, phoneSummary,
+  NEEDS_CLICKER, recordSetup, renamePhone, rotateBridgeToken, servedPhone, useClickerFor,
 } from "../phones/service.js";
 import { stopHub } from "./api.js";
 import { body, json, match, noContent, optionalBody } from "./router.js";
@@ -52,6 +64,13 @@ export async function handlePhoneRoutes(req: Request, env: Env, pathname: string
     }
     return null;
   }
+  if ((p = match("/api/phones/:phoneId/passcode", pathname)) && m === "PUT") {
+    const phone = await phoneOr404(env, p.phoneId!);
+    const { passcode } = await body(req, SetPasscodeRequest);
+    if (!phone.clickerId) throw new HubError("needs_clicker", NEEDS_CLICKER);
+    await hubOf(env, phone).setPasscode(phone.id, passcode);
+    return noContent();
+  }
   if ((p = match("/api/phones/:phoneId/ws", pathname)) && m === "GET") {
     const phone = await phoneOr404(env, p.phoneId!);
     return forwardSocket(req, env, hubIdOf(phone), "ui", phone.id);
@@ -82,11 +101,53 @@ export async function handlePhoneRoutes(req: Request, env: Env, pathname: string
       }
       case "resume":
         return json(await hubOf(env, await phoneOr404(env, phoneId)).resume());
+      // Website twins of the phone's setup routes (WEB_SETUP_ROUTES): the computer sets the Clicker up over USB.
+      case "clickers":
+        return json(await newClickerFor(env, await phoneOr404(env, phoneId), new URL(req.url).origin), 201);
+      case "bridge-token": {
+        const res: AppBridgeTokenResponse = { bridgeToken: await rotateBridgeToken(env, await phoneOr404(env, phoneId)) };
+        return json(res);
+      }
+      case "setup-progress": {
+        const phone = await phoneOr404(env, phoneId);
+        await recordSetup(env, phone, await body(req, WebSetupProgressRequest), Date.now(), "computer");
+        return noContent();
+      }
       case "command": {
-        // A command taps on whatever phone the Clicker serves, so only the served phone may send one.
+        // The person's own command (remote control). It taps on whatever phone the Clicker serves, so only the served
+        // phone may send one.
         const input = await body(req, CommandInput);
         const { clickerId } = await servedPhone(env, { phoneId });
-        return json(await hubOf(env, { id: phoneId, clickerId }).sendCommand(input));
+        return json(await hubOf(env, { id: phoneId, clickerId }).personCommand(input));
+      }
+      case "live-frame": {
+        const phone = await phoneOr404(env, phoneId);
+        const opts = await optionalBody(req, LiveFrameRequest);
+        const f = await hubOf(env, phone).liveFrame({ phoneId: phone.id, ...opts });
+        return new Response(f.jpeg, { headers: { "content-type": "image/jpeg", "cache-control": "no-store",
+          [LIVE_FRAME_HEADERS.w]: String(f.w), [LIVE_FRAME_HEADERS.h]: String(f.h), [LIVE_FRAME_HEADERS.ts]: String(f.ts) } });
+      }
+      case "wake": {
+        const phone = await phoneOr404(env, phoneId);
+        const { unlock } = await optionalBody(req, WakePhoneRequest);
+        await hubOf(env, phone).wakePhone(phone.id, { unlock });
+        return json(await phoneSummary(env, phoneId));
+      }
+      case "unlock": {
+        const phone = await phoneOr404(env, phoneId);
+        await hubOf(env, phone).unlockPhone(phone.id);
+        return json(await phoneSummary(env, phoneId));
+      }
+      case "lock": {
+        const phone = await phoneOr404(env, phoneId);
+        await hubOf(env, phone).lockPhone(phone.id);
+        return json(await phoneSummary(env, phoneId));
+      }
+      case "learn-share": {
+        const phone = await phoneOr404(env, phoneId);
+        const point = await optionalBody(req, LearnShareRequest);
+        await hubOf(env, phone).learnShare(phone.id, point);
+        return json(await phoneSummary(env, phoneId));
       }
       default:
         throw new HubError("not_found", "That isn't available.");

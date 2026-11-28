@@ -1,0 +1,6 @@
+{
+  "t": "wake_req",
+  "id": "w_2",
+  "keepAwakeS": 120,
+  "wake": false
+}

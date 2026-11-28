@@ -24,7 +24,7 @@ beforeEach(async () => {
 });
 afterEach(async () => { await wf.dispose(); });
 
-const NEEDS = "Attach a Clicker so the AI can work on this phone.";
+const NEEDS = "Attach a Tappet Keyboard so the AI can work on this phone.";
 async function expectNeedsClicker(res: Response, detail: RegExp | string = NEEDS): Promise<void> {
   expect(res.status, await res.clone().text()).toBe(409);
   const body = ApiError.parse(await res.json());
@@ -49,7 +49,7 @@ describe("POST /api/runs by phone", () => {
     await linkedPhone(c.clickerId, "ios");
     await expectNeedsClicker(await apiPost("/api/runs", { phoneId: a.phoneId, prompt: "x" }), /Use it here/);
     const lonely = await addClicker();
-    await expectNeedsClicker(await apiPost("/api/runs", { rigId: lonely.clickerId, prompt: "x" }), /No phone is using this Clicker/);
+    await expectNeedsClicker(await apiPost("/api/runs", { rigId: lonely.clickerId, prompt: "x" }), /No phone is using this Tappet Keyboard/);
   });
 
   it("the served phone → 201; the run row and StartAgentRun carry the phone's id and name; GET /api/runs?phoneId=", async () => {

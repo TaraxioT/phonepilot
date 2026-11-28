@@ -1,5 +1,8 @@
 # Integration log
 
+Superseded 2026-11-14: the agent runs as a local runner on the Mac (docs/local-runner.md), not in a Cloudflare
+Container. The agent-container setup, region pinning and `ANTHROPIC_API_KEY` notes below are history.
+
 ## X3 — Agent through simulators against the deployed Worker (C + A + R) — PASS, 2026-11-14
 
 **Setup.** Deployed Worker `https://esp-auto.mathew.workers.dev` with remote D1, R2, Workflows and the agent container

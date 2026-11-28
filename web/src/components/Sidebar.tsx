@@ -6,7 +6,8 @@ import { useEffect, useRef } from "react";
 import { NavLink, useParams } from "react-router";
 import { api } from "../api";
 import { formatWhen } from "../format";
-import { setLatestFrame, useLatestFrame, useUnread } from "../live";
+import { isPanelPolling, setLatestFrame, useLatestFrame, useUnread } from "../live";
+import { useLiveFrame } from "../liveFrames";
 import { clickerLine, DOT_LABEL, dotState, rowLine } from "../phones";
 import { MiniScreen } from "./Screen";
 import { Button, ClickerGlyph, glyphFor, TypingSquares, UnreadBadge } from "./ui";
@@ -24,8 +25,8 @@ function useAvatarRefresh(phones: PhoneSummary[]) {
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
       for (const p of list.current) {
         if (stopped) return;
-        // A phone that is working streams its screen with the task already.
-        if (!p.online || p.activeRunId || Date.now() - (last.current.get(p.id) ?? 0) < AVATAR_REFRESH_MS) continue;
+        // A phone that is working streams its screen with the task already; the open phone's panel refreshes it faster.
+        if (!p.online || p.activeRunId || isPanelPolling(p.id) || Date.now() - (last.current.get(p.id) ?? 0) < AVATAR_REFRESH_MS) continue;
         last.current.set(p.id, Date.now());
         try {
           const { frame } = await api.snapshot(p.id);
@@ -46,6 +47,8 @@ function useAvatarRefresh(phones: PhoneSummary[]) {
 
 function PhoneRow({ phone, unread, selected }: { phone: PhoneSummary; unread: number; selected: boolean }) {
   const frame = useLatestFrame(phone.id);
+  const live = useLiveFrame(phone.id);
+  const liveSrc = live && (!frame || live.ts >= frame.ts) ? live.url : null;
   const line = rowLine(phone);
   const state = dotState(phone);
   const when = phone.lastActivity?.at ?? null;
@@ -54,7 +57,7 @@ function PhoneRow({ phone, unread, selected }: { phone: PhoneSummary; unread: nu
     <li>
       <NavLink to={`/phones/${encodeURIComponent(phone.id)}`} className="phone-row" aria-label={label} aria-current={selected ? "page" : undefined}
         data-unread={unread > 0 ? "true" : undefined} data-state={state}>
-        <MiniScreen phone={phone} frameKey={frame?.frameKey ?? null} />
+        <MiniScreen phone={phone} frameKey={frame?.frameKey ?? null} src={liveSrc} />
         <span className="row-main">
           <span className="row-name">{phone.name}</span>
           <span className="row-line" data-tone={line.tone}>
@@ -81,7 +84,7 @@ export function Sidebar({ phones, onAddPhone }: { phones: PhoneSummary[]; onAddP
   return (
     <aside className="sidebar" aria-label="Phones">
       <header className="sidebar-top">
-        <span className="wordmark">esp-auto</span>
+        <span className="wordmark">Tappet</span>
         <Button kind="primary" size="sm" icon={<Plus size={18} />} onClick={onAddPhone}>Add phone</Button>
       </header>
       <nav className="phone-list" aria-label="Your phones">

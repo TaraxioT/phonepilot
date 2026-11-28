@@ -3,8 +3,10 @@ import { cleanup } from "@testing-library/react";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vitest";
 import { resetLive } from "../src/live";
+import { resetFrameLoops } from "../src/liveFrames";
 import { resetNotified } from "../src/notify";
 import { resetPrefs } from "../src/prefs";
+import { setUsbOpener } from "../src/serial";
 import { resetPhoneChannels } from "../src/ws";
 
 // Node 22+ has its own `localStorage` global (undefined without --localstorage-file), which hides jsdom's.
@@ -57,6 +59,12 @@ export class FakeNotification {
 }
 Object.defineProperty(window, "Notification", { configurable: true, value: FakeNotification });
 
+/** jsdom has no object URLs: live frames get a readable stand-in (blob:live/<n>), and revokes are recorded. */
+let blobN = 0;
+export const revokedUrls: string[] = [];
+Object.defineProperty(URL, "createObjectURL", { configurable: true, value: () => `blob:live/${++blobN}` });
+Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: (u: string) => void revokedUrls.push(u) });
+
 /** One MSW server for the run; each test installs its own handlers (with a fresh db) via `mock()` in test/util.tsx. */
 export const server = setupServer();
 
@@ -69,10 +77,12 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  resetFrameLoops();
   server.resetHandlers();
   resetPhoneChannels();
   resetLive();
   resetPrefs();
   resetNotified();
+  setUsbOpener(null);
 });
 afterAll(() => server.close());

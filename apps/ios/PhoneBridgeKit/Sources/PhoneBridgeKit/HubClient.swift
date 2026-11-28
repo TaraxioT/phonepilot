@@ -38,11 +38,12 @@ public enum HubClose {
 
 /// The phone's socket to the server: `wss://…/ws/phone` with only a Bearer token; the server routes it to the hub the
 /// phone belongs to now. Sends `hello` on connect, a `"ping"` every 20 s, answers each message through `handler` one at
-/// a time, reconnects with backoff, at once after 4005 (moved), and stops for good after 4004 (removed).
+/// a time, reconnects with backoff, at once after 4005 (moved), and stops for good after 4004 (removed) or when the
+/// server refuses the upgrade with 401 (a removed phone's token, on any later connect).
 public final class HubClient: @unchecked Sendable {
     public enum State: Equatable, Sendable {
         case connecting, connected, waiting(retryIn: Double, reason: String), stopped
-        /// Closed with 4004: this phone was removed from the account.
+        /// Closed with 4004, or the upgrade refused with 401: this phone was removed from the account.
         case removed
     }
 
@@ -132,7 +133,10 @@ public final class HubClient: @unchecked Sendable {
             return ("cancelled", nil)
         } catch {
             let code = task.closeCode.rawValue
-            return code != URLSessionWebSocketTask.CloseCode.invalid.rawValue ? ("closed \(code)", code) : (error.localizedDescription, nil)
+            if code != URLSessionWebSocketTask.CloseCode.invalid.rawValue { return ("closed \(code)", code) }
+            // No socket: the server refused the upgrade. 401 = this phone's token is dead, the same as a 4004 close.
+            if (task.response as? HTTPURLResponse)?.statusCode == 401 { return ("refused 401", HubClose.removed) }
+            return (error.localizedDescription, nil)
         }
     }
 }

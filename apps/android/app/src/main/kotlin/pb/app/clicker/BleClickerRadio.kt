@@ -38,6 +38,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import pb.core.BleName
 import pb.core.setup.ClickerRadio
 import pb.core.setup.FoundClicker
 import pb.core.setup.RadioException
@@ -92,7 +93,7 @@ class BleClickerRadio(private val ctx: Context) : ClickerRadio {
         try {
             scanner.startScan(listOf(filter), settings, cb)
         } catch (e: SecurityException) {
-            throw RadioException("PhoneBridge needs the Nearby devices permission to find the Clicker.")
+            throw RadioException("Tappet needs the Nearby devices permission to find the Tappet Keyboard.")
         }
         try {
             val t0 = SystemClock.elapsedRealtime()
@@ -136,15 +137,17 @@ class BleClickerRadio(private val ctx: Context) : ClickerRadio {
                 val started = runCatching { d.createBond() }.getOrDefault(false)
                 if (!started) {
                     runCatching { ctx.unregisterReceiver(rx) }
-                    cont.resumeWith(Result.failure(RadioException("Android didn't start pairing. Keep the Clicker close and try again.")))
+                    cont.resumeWith(Result.failure(RadioException("Android didn't start pairing. Keep the Tappet Keyboard close and try again.")))
                 }
             }
         } ?: throw RadioException(StepWords.PAIRING_FAILED)
     }
 
     override suspend fun bondForThisPhone(clicker: FoundClicker): Boolean {
-        val stem = clicker.stem ?: return false
-        val same = scan(SCAN_IDENTITY_MS, emptySet()).filter { it.stem == stem }
+        // A 0.3.6 Keyboard advertises just "Tappet Keyboard"; once connected Android knows its full name (and the id).
+        val stem = clicker.stem ?: BleName.clickerIdFromName(adapter?.let { a -> runCatching { name(a.getRemoteDevice(clicker.address)) }.getOrNull() })
+        val same = FoundClicker.sameKeyboard(stem, scan(SCAN_IDENTITY_MS, emptySet()))
+        if (same.isEmpty()) return false
         if (same.any { it.bonded && it.rssi != null }) return true
         val target = same.firstOrNull { !it.bonded } ?: return same.any { it.bonded }
         return runCatching { withContext(Dispatchers.Main) { bond(target.address) }; true }.getOrDefault(false)
@@ -165,10 +168,10 @@ class BleClickerRadio(private val ctx: Context) : ClickerRadio {
         ready = r
         current.value = null
         gatt = try { d.connectGatt(ctx, false, cb, BluetoothDevice.TRANSPORT_LE) } catch (e: SecurityException) {
-            throw RadioException("PhoneBridge needs the Nearby devices permission to reach the Clicker.")
+            throw RadioException("Tappet needs the Nearby devices permission to reach the Tappet Keyboard.")
         }
         val ok = withTimeoutOrNull(LINK_MS) { r.await() }
-        if (ok == null) { release(); throw RadioException("The Clicker didn't answer over Bluetooth. Keep it close and try again.") }
+        if (ok == null) { release(); throw RadioException("The Tappet Keyboard didn't answer over Bluetooth. Keep it close and try again.") }
     }
 
     override fun release() {
@@ -186,7 +189,7 @@ class BleClickerRadio(private val ctx: Context) : ClickerRadio {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 scope.launch { setUp(g) }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                pending?.completeExceptionally(RadioException("The Clicker disconnected. Keep it close and try again."))
+                pending?.completeExceptionally(RadioException("The Tappet Keyboard disconnected. Keep it close and try again."))
                 ready?.completeExceptionally(RadioException(StepWords.PAIRING_FAILED))
                 runCatching { g.close() }
                 if (gatt === g) gatt = null
@@ -195,7 +198,7 @@ class BleClickerRadio(private val ctx: Context) : ClickerRadio {
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) { pending?.complete(null) }
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
             if (status == BluetoothGatt.GATT_SUCCESS) pending?.complete(null)
-            else pending?.completeExceptionally(RadioException("The Clicker's setup didn't answer. Try again.", status))
+            else pending?.completeExceptionally(RadioException("The Tappet Keyboard's setup didn't answer. Try again.", status))
         }
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) = done(status, null)
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) = done(status, null)
@@ -213,7 +216,7 @@ class BleClickerRadio(private val ctx: Context) : ClickerRadio {
             BluetoothGatt.GATT_SUCCESS -> p.complete(value)
             BluetoothGatt.GATT_INSUFFICIENT_AUTHENTICATION, BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION ->
                 p.completeExceptionally(RadioException(StepWords.PAIRING_FAILED, status))
-            else -> p.completeExceptionally(RadioException("The Clicker refused that. Try again.", status))
+            else -> p.completeExceptionally(RadioException("The Tappet Keyboard refused that. Try again.", status))
         }
     }
 
@@ -228,7 +231,7 @@ class BleClickerRadio(private val ctx: Context) : ClickerRadio {
 
     /** Runs one GATT operation and waits for its callback. */
     private suspend fun op(what: String, start: (BluetoothGatt) -> Boolean): ByteArray? = ops.withLock {
-        val g = gatt ?: throw RadioException("The Bluetooth link to the Clicker closed. Try again.")
+        val g = gatt ?: throw RadioException("The Bluetooth link to the Tappet Keyboard closed. Try again.")
         val d = CompletableDeferred<ByteArray?>()
         pending = d
         try {
@@ -236,7 +239,7 @@ class BleClickerRadio(private val ctx: Context) : ClickerRadio {
             if (!started) throw RadioException("Bluetooth is busy. Try again.")
             withTimeout(OP_MS) { d.await() }
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-            throw RadioException("The Clicker didn't answer. Keep it close and try again.")
+            throw RadioException("The Tappet Keyboard didn't answer. Keep it close and try again.")
         } finally { pending = null }
     }
 
@@ -253,7 +256,7 @@ class BleClickerRadio(private val ctx: Context) : ClickerRadio {
                 delay(600)
                 op("discover again") { it.discoverServices() }
             }
-            if (service(g) == null) throw RadioException("This Clicker can't be set up from the phone yet. Update the Clicker, then try again.")
+            if (service(g) == null) throw RadioException("This Tappet Keyboard can't be set up from the phone yet. Update the Keyboard, then try again.")
             for (uuid in listOf(SetupContract.STATUS_UUID, SetupContract.NETWORKS_UUID)) enableNotify(g, uuid)
             readStatus()
             ready?.complete(Unit)
@@ -264,7 +267,7 @@ class BleClickerRadio(private val ctx: Context) : ClickerRadio {
     }
 
     private suspend fun enableNotify(g: BluetoothGatt, uuid: String) {
-        val c = ch(g, uuid) ?: throw RadioException("This Clicker can't be set up from the phone yet. Update the Clicker, then try again.")
+        val c = ch(g, uuid) ?: throw RadioException("This Tappet Keyboard can't be set up from the phone yet. Update the Keyboard, then try again.")
         g.setCharacteristicNotification(c, true)
         val cccd = c.getDescriptor(CCCD) ?: return
         val v = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
@@ -276,7 +279,7 @@ class BleClickerRadio(private val ctx: Context) : ClickerRadio {
 
     override suspend fun readStatus(): SetupStatus {
         val raw = op("read status") { g -> ch(g, SetupContract.STATUS_UUID)?.let { g.readCharacteristic(it) } ?: false }
-            ?: throw RadioException("The Clicker didn't say how it is. Try again.")
+            ?: throw RadioException("The Tappet Keyboard didn't say how it is. Try again.")
         return SetupMessages.status(raw).also { current.value = it }
     }
 

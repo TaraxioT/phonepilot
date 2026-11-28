@@ -1,6 +1,6 @@
 // Lane R. /api/recipes*, /hooks/*, /internal/recipes.
 import {
-  HookRunRequest, HubError, hubErrorCode, RecipeDraft, type RecipeListResponse, type RecipeSummary, RunRecipeRequest, type SaveRecipeResponse, SaveRecipeRequest, ScheduleRequest,
+  HookRunRequest, HubError, RecipeDraft, type RecipeListResponse, type RecipeSummary, RunRecipeRequest, type SaveRecipeResponse, SaveRecipeRequest, ScheduleRequest,
   type StartRunResponse, type WebhookTokenResponse,
 } from "@esp-auto/contracts";
 import { bearer, newToken, requireAccess, requireInternal, safeEqual, sha256Hex } from "../auth.js";
@@ -36,7 +36,7 @@ async function schedulePhone(env: Env, s: { phoneId?: string | undefined; rigId?
   if (s.phoneId) return phoneOr404(env, s.phoneId);
   const clicker = (await getClicker(env.DB, s.rigId ?? "")) ?? notFound(`rig ${s.rigId}`);
   const phone = clicker.activePhoneId ? await getPhone(env.DB, clicker.activePhoneId) : null;
-  if (!phone) throw new HubError("needs_clicker", "No phone is using this Clicker. Pick the phone the routine runs on.");
+  if (!phone) throw new HubError("needs_clicker", "No phone is using this Tappet Keyboard. Pick the phone the routine runs on.");
   return phone;
 }
 
@@ -138,8 +138,9 @@ export const handleRecipes: Handler = async (req, env) => {
     return await api(req, env, pathname);
   } catch (e) {
     if (e instanceof RecipeConflict) return conflict(e.message);
-    // needs_clicker and friends carry a sentence for people; keep it free of the "<code>: " prefix.
-    if (hubErrorCode(e) === "needs_clicker") return hubErrorResponse(e)!;
+    // Hub errors carry a sentence for people; keep it free of the "<code>: " prefix, as /api/* does.
+    const res = hubErrorResponse(e);
+    if (res) return res;
     throw e;
   }
 };

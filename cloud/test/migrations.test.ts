@@ -46,6 +46,8 @@ describe("migration 0004_phones_first", () => {
     ]);
 
     await apply(byPrefix("0004"));
+    // The current code reads the columns 0005 adds (unattended), so apply it too before reading back.
+    await apply(byPrefix("0005"));
 
     // Phones: same ids, names, platforms and token hashes, attached to their board.
     const phones = await listClickerPhones(db, "rig1");
@@ -54,6 +56,8 @@ describe("migration 0004_phones_first", () => {
         { id: "ph_rig1", name: "iPhone", platform: "ios", clickerId: "rig1", attachState: "attached", setup: {} },
         { id: "ph_two", name: "iQOO", platform: "android", clickerId: "rig1", attachState: "attached", setup: {} },
       ]);
+    // 0005: no unlock-code bit and no learned share point yet.
+    expect(phones.map((p) => [p.unlockEnter, p.sharePoint])).toEqual([[null, null], [null, null]]);
     // A paired phone keeps working: its token finds it through the new index, and its hub is still its board.
     const iqoo = await getPhoneByTokenHash(db, await sha256Hex(iqooToken));
     expect(iqoo?.id).toBe("ph_two");

@@ -88,6 +88,8 @@ public final class BroadcastStatsWriter: @unchecked Sendable {
     }
 
     public func state(_ s: HubClient.State) {
+        // The app brings up the Start Broadcast sheet by itself only once sharing has worked here (SharePrompter).
+        if case .connected = s { defaults.set(true, forKey: SharedConfig.sharedOnceKey) }
         update(event: "state", detail: "\(s)") {
             switch s {
             case .connecting: $0.state = "connecting"; $0.connected = false

@@ -8,7 +8,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 sealed interface FrameResult {
-    /** [response]'s `id` is replaced with the request's id. */
+    /** [response]'s `id` is replaced with the request's id, and its `fg` cut to [Messages.FG_MAX]. */
     data class Ok(val response: FrameResponse) : FrameResult
     data class Err(val code: FrameErrorCode) : FrameResult
 }
@@ -46,6 +46,15 @@ class PhoneProtocol(
         suspend fun launcherApps(): List<LaunchApp> = emptyList()
         /** Starts [pkg]'s launch activity. False (or a throw) when Android had no launch intent or refused. */
         suspend fun startApp(pkg: String): Boolean = false
+        /** The screen right now, or null when unknown. */
+        fun screen(): ScreenFacts? = null
+        /**
+         * wake_req: screen on, unlock prompt when locked, keep-awake deadline [keepAwakeS] from now (0 = release).
+         * Returns once done or given up ([Wake.settle]). ok = false when the phone can't (no accessibility service).
+         * [wake] false: only the keep-awake deadline moves, and the answer is the screen as it is, at once ([Wake.plan]).
+         */
+        suspend fun wake(keepAwakeS: Int, wake: Boolean = true): WakeOutcome =
+            screen().let { WakeOutcome(ok = false, screenOn = it?.screenOn ?: false, locked = it?.locked ?: false) }
     }
 
     private val imageWork = Mutex() // one frame / saved image at a time: each holds a full-screen bitmap
@@ -58,6 +67,7 @@ class PhoneProtocol(
         is WaitRequest -> wait(msg)
         is SaveImageRequest -> imageWork.withLock { saveImage(msg) }
         is LaunchRequest -> launch(msg)
+        is WakeRequest -> wake(msg)
         else -> null
     }
 
@@ -79,12 +89,20 @@ class PhoneProtocol(
         return runCatching { Messages.encode(msg) }.getOrElse { launchErr(req.id, LaunchErrorCode.internal) }
     }
 
+    private suspend fun wake(req: WakeRequest): String {
+        val t0 = now()
+        val o = guard { port.wake(req.keepAwakeS, req.wake) }
+            ?: (guard { port.screen() }).let { WakeOutcome(ok = false, screenOn = it?.screenOn ?: false, locked = it?.locked ?: false) }
+        log("wake ${req.id} keepAwakeS=${req.keepAwakeS} wake=${req.wake} ok=${o.ok} screenOn=${o.screenOn} locked=${o.locked} total=${now() - t0}ms")
+        return Messages.encode(WakeResponse(id = req.id, ok = o.ok, screenOn = o.screenOn, locked = o.locked))
+    }
+
     private fun launchErr(id: String, code: LaunchErrorCode) = Messages.encode(LaunchResponse(id = id, ok = false, err = code))
 
     private suspend fun frame(req: FrameRequest): String {
         val result = guard { port.frame(req) } ?: FrameResult.Err(FrameErrorCode.internal)
         return when (result) {
-            is FrameResult.Ok -> runCatching { Messages.encode(result.response.copy(id = req.id)) }
+            is FrameResult.Ok -> runCatching { Messages.encode(result.response.copy(id = req.id, fg = result.response.fg?.take(Messages.FG_MAX))) }
                 .getOrElse { Messages.encode(FrameError(id = req.id, err = FrameErrorCode.internal)) }
             is FrameResult.Err -> Messages.encode(FrameError(id = req.id, err = result.code))
         }

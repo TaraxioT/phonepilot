@@ -2,6 +2,7 @@ package pb.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HubCloseTest {
@@ -19,6 +20,13 @@ class HubCloseTest {
         assertEquals(HubClose.Next.RECONNECT_NOW, HubClose.onClose(4002))
         assertEquals(HubClose.Next.RECONNECT_NOW, HubClose.onClose(4003))
         for (code in listOf(1000, 1001, 1006, 1011, 4000, 4001)) assertEquals("$code", HubClose.Next.BACKOFF, HubClose.onClose(code))
+    }
+
+    @Test fun `a connection that ends after stop or removal doesn't show as reconnecting`() {
+        assertTrue(HubClose.showsReconnecting(stopped = false, removed = false))
+        assertFalse(HubClose.showsReconnecting(stopped = true, removed = false))
+        assertFalse(HubClose.showsReconnecting(stopped = false, removed = true))
+        assertFalse(HubClose.showsReconnecting(stopped = true, removed = true))
     }
 
     @Test fun `a refused upgrade with 401 or 403 means the phone is gone`() {

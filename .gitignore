@@ -1,8 +1,5 @@
 node_modules
 dist
-!web/dist
-web/dist/*
-!web/dist/index.html
 .wrangler
 .pio
 build
@@ -19,6 +16,11 @@ local.properties
 .env.*
 !.env.example
 
-# Claude Code session worktrees
-.claude/
+# Claude Code session worktrees and local settings. Root only: agent/workspace/.claude/skills and .claude/launch.json
+# are tracked, so a bare `.claude/` would hide new files there.
+/.claude/worktrees/
+.claude/settings.local.json
 docs/backups/
+
+# Local build output of the bt-keepalive tool
+bt-keepalive/bt-keepalive

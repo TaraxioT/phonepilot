@@ -22,7 +22,9 @@ export const PhoneHello = z.object({ t: z.literal("hello"), role: z.literal("pho
     /** Can save the current screen to the phone's gallery (save_image_req). */
     saveImage: z.boolean().default(false),
     /** Can open an app by name itself (launch_req), no keyboard or app drawer needed. */
-    launch: z.boolean().default(false) }) });
+    launch: z.boolean().default(false),
+    /** Answers wake_req and sends `state` messages (Android): it can turn its own screen on and keep it on. */
+    wake: z.boolean().default(false) }) });
 export const FrameOptions = z.object({ maxSide: z.number().int().min(256).max(1600).default(1024), quality: z.number().min(0.3).max(0.95).default(0.7),
   ocr: z.boolean().default(true), a11y: z.boolean().default(true), settleMs: z.number().int().min(0).max(3000).default(300),
   /**
@@ -82,6 +84,27 @@ export const LaunchResponse = z.object({ t: z.literal("launch"), id: z.string(),
   err: z.enum(["not_found", "ambiguous", "internal"]).optional(),
   candidates: z.array(LaunchCandidate).max(8).optional() });
 
+// ── Unattended phones ("unattended", 2026-11-25): screen state, waking ──
+/**
+ * phone → hub (caps.wake), right after the hello and again on every change. screenOn = the display is on; locked = the
+ * lock screen is up; secure = a PIN / pattern / password is set (so `locked` needs the unlock code). A phone that never
+ * sends it has an unknown screen state (the iPhone app: its only socket lives in the screen-sharing extension).
+ */
+export const PhoneState = z.object({ t: z.literal("state"), screenOn: z.boolean(), locked: z.boolean(), secure: z.boolean().optional() });
+/**
+ * hub → phone (caps.wake): turn the screen on, bring up the unlock prompt when the phone is locked, and keep the screen
+ * on until keepAwakeS seconds after this message (0 = let it time out as usual). Sent again while someone is using the
+ * phone, so the deadline keeps moving. The answer says how it ended; `state` messages follow as things change.
+ */
+export const WakeRequest = z.object({ t: z.literal("wake_req"), id: z.string(), keepAwakeS: z.number().int().min(0).max(3600).default(120),
+  /**
+   * false = keep-awake only: move the deadline (0 releases it) and change nothing else. The phone must not turn a dark
+   * screen on and must not bring up the unlock prompt. This is what a hub sends while someone is merely watching or
+   * using a phone that is already on, so a phone that was locked on purpose stays locked. Default true = really wake.
+   */
+  wake: z.boolean().default(true) });
+export const WakeResponse = z.object({ t: z.literal("wake"), id: z.string(), ok: z.boolean(), screenOn: z.boolean(), locked: z.boolean() });
+
 /** Max JPEG payload in bytes (stays under the 1 MiB Workers WebSocket message limit after base64). */
 export const MAX_JPEG_BYTES = 512 * 1024;
 
@@ -107,4 +130,7 @@ export type SaveImageResponse = z.infer<typeof SaveImageResponse>;
 export type LaunchRequest = z.infer<typeof LaunchRequest>;
 export type LaunchCandidate = z.infer<typeof LaunchCandidate>;
 export type LaunchResponse = z.infer<typeof LaunchResponse>;
+export type PhoneState = z.infer<typeof PhoneState>;
+export type WakeRequest = z.infer<typeof WakeRequest>;
+export type WakeResponse = z.infer<typeof WakeResponse>;
 export type Frame = Omit<z.infer<typeof FrameResponse>, "t" | "id" | "jpegB64"> & { frameKey: string; jpeg: Uint8Array };

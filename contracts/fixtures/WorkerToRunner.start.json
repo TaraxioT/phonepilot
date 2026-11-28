@@ -1,0 +1,10 @@
+{
+  "t": "start",
+  "run": {
+    "runId": "run_01",
+    "rigId": "rig_01",
+    "kind": "agent",
+    "prompt": "Open Settings and tell me the iOS version",
+    "platform": "ios"
+  }
+}

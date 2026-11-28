@@ -8,7 +8,7 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 DOMAIN="gui/$(id -u)"
 
 if launchctl print "$DOMAIN/$LABEL" > /dev/null 2>&1; then
-  # SIGTERM: active runs end as failed ("the local runner was stopped") with their done events.
+  # SIGTERM: active runs end as failed ("The AI was stopped …", runner.ts RunStop "shutdown") with their done events.
   launchctl bootout "$DOMAIN/$LABEL" || true
   echo "Stopped $LABEL."
 else

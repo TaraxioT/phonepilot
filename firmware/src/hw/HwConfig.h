@@ -16,6 +16,9 @@ constexpr uint8_t kScreenW = 72, kScreenH = 40;
 constexpr uint8_t kAddrA = 0x3C, kAddrB = 0x3D;
 constexpr uint8_t kBoardSda = 41, kBoardScl = 40;  // schematic + factory firmware
 constexpr uint8_t kBoardLedPin = 39;              // WS2812B-1515 on the board
+// N16R8 bench boards (DevKitC-1 class, octal PSRAM, `s3` env; no screen of their own): the large WS2812 RGB LED is
+// on GPIO48, GRB order. Confirmed on the headless N16R8 board by driving GPIO48 (F-53).
+constexpr uint8_t kDevkitLedPin = 48;
 constexpr uint8_t kButtonPin = 0;                 // B (BOOT)
 
 struct I2cPins {
@@ -35,17 +38,25 @@ struct Config {
   uint8_t detSda = 0, detScl = 0, detAddr = 0;
   LedMode led = LedMode::Auto;
   uint8_t ledPin = kBoardLedPin;  // Ws2812
+  // fw 0.3.6 (F-57): draw the screen turned 180°. A Keyboard that was never told otherwise is flipped (the owner's
+  // boards are mounted that way): a stored value without the field, or no stored value, reads as true.
+  bool flip = true;
 };
 std::string serialize(const Config& c);
-/** Unknown or damaged text → defaults (Auto / Auto). */
+/** Unknown or damaged text → defaults (Auto / Auto, flipped). */
 Config parse(const std::string& s);
+
+/** set_hw outcome: Rejected = a patch apply() refuses (acked bad_command); SaveFailed = the NVS write failed (acked
+ *  internal: the request was fine, the Clicker could not store it). */
+enum class SetResult : uint8_t { Ok, Rejected, SaveFailed };
 
 /** set_hw fields (contract DeviceCommand set_hw); absent = keep. */
 struct Patch {
   std::optional<bool> screen;
   std::optional<uint8_t> sda, scl, addr;
-  std::optional<bool> ws2812;  // led: "ws2812" → true, "none" → false
+  std::optional<bool> ws2812;  // led: "ws2812" → true, "none" → false (ws2812 without ledPin: the board's LED pin)
   std::optional<uint8_t> ledPin;
+  std::optional<bool> flip;  // fw 0.3.6: true = screen upside down
 };
 /**
  * Applies a set_hw patch to the stored config, given the screen in use now (for pins the patch leaves out).
@@ -67,10 +78,15 @@ struct Report {
   bool ws2812 = false;
   uint8_t ledPin = 0;
   bool rgbOrder = false;  // the board's LED takes RGB byte order (factory sketch: NEO_RGB); external ones GRB
+  std::optional<bool> flip;  // fw 0.3.6: the screen is drawn upside down (reported in screen.flip when a screen is in use)
 };
-/** LED for a config once the screen probe is done: Auto = the board's LED when the board's own screen was found. */
-void resolveLed(const Config& c, Report& r);
-/** ClickerHw JSON object text: {"screen":{sda,scl,addr,w,h}|null,"led":"none"|"ws2812","ledPin"?}. */
+/** The LED pin Auto uses without a screen: the bench board's GPIO48 on an octal-PSRAM build, else -1 (none). The
+ *  screen probe skips I2C pairs on this pin, so the LED's data line is never driven as I2C. */
+int autoLedPin(bool octalPsram);
+/** LED for a config once the screen probe is done. Auto = the 01Space board's LED (GPIO39) when its own screen was
+ *  found, else the bench board's LED (autoLedPin) on an octal-PSRAM build, else none. */
+void resolveLed(const Config& c, Report& r, bool octalPsram);
+/** ClickerHw JSON object text: {"screen":{sda,scl,addr,w,h,flip?}|null,"led":"none"|"ws2812","ledPin"?}. */
 std::string reportJson(const Report& r);
 
 }  // namespace hw

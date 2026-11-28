@@ -74,10 +74,12 @@ static void test_consumer_usages() {
   struct { const char* n; uint16_t u; } cases[] = {
     {"HOME", 0x0223}, {"BACK", 0x0224}, {"SEARCH", 0x0221}, {"VOL_UP", 0x00E9}, {"VOL_DOWN", 0x00EA},
     {"MUTE", 0x00E2}, {"PLAY_PAUSE", 0x00CD}, {"NEXT", 0x00B5}, {"PREV", 0x00B6}, {"EJECT", 0x00B8},
+    {"POWER", 0x0030},  // fw 0.3.5 (F-56)
   };
   for (auto& k : cases) { uint16_t u = 0; TEST_ASSERT_TRUE(keymap::consumerUsage(k.n, u)); TEST_ASSERT_EQUAL_HEX16(k.u, u); }
   uint16_t u;
-  TEST_ASSERT_FALSE(keymap::consumerUsage("POWER", u));
+  TEST_ASSERT_FALSE(keymap::consumerUsage("SLEEP", u));
+  TEST_ASSERT_FALSE(keymap::consumerUsage("power", u));
 }
 
 static void test_logical_bounds() {

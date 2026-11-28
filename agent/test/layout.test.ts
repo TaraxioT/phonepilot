@@ -81,6 +81,8 @@ describe("blank and hidden screens", () => {
     expect(blankImage(frame({ jpeg: blackJpeg }))).toBe(true);
     expect(blankNotice(frame({ jpeg: blackJpeg, a11y: whatsapp }))).toMatch(/^The app in front hides its screen from screen sharing/);
     expect(blankNotice(frame({ jpeg: blackJpeg }))).toMatch(/^The image is black and there is no layout/);
+    // A dark, locked or unshared screen is not a reason to stop: the notice points at wake_phone.
+    expect(blankNotice(frame({ jpeg: blackJpeg }))).toContain("Call wake_phone");
   });
 
   it("a normal screenshot is not blank", () => {

@@ -52,7 +52,6 @@ void WsClient::handleEvent(int type, uint8_t* payload, size_t length) {
       watchdog_.onRx(now);
       lastPing_ = now;
       if (hello) ws.sendTXT(hello().c_str());
-      if (onOpen) onOpen();
       break;
     case WStype_DISCONNECTED: {
       const std::string reason = payload && length ? std::string((const char*)payload, length) : std::string();
@@ -107,8 +106,8 @@ void WsClient::diagnose() {
 }
 
 void WsClient::drop() {
-  if (open_) ws.disconnect();
-  closed();
+  if (open_) ws.disconnect();  // fires WStype_DISCONNECTED → closed() when the TCP socket is still up
+  if (open_) closed();         // it was already down: run the link-down path here, once
 }
 
 void WsClient::loop(uint32_t now) {

@@ -5,6 +5,7 @@ import {
   ApiError, AppBridgeTokenResponse, AppNewClickerResponse, ClickerListResponse, CreatePhoneResponse, DeviceAck, hubErrorCode,
   PhoneListResponse, PhoneSummary, RigStatus, SnapshotResponse,
 } from "@esp-auto/contracts";
+import helloV036 from "@esp-auto/contracts/fixtures/BridgeHello.v036.json";
 import { describe, expect, it } from "vitest";
 import { phoneForToken, sha256Hex } from "../../src/auth.js";
 import { getClicker, getPhone, insertRun, newRunId } from "../../src/db.js";
@@ -26,7 +27,7 @@ async function expectError(res: Response, httpStatus: number, code: string, deta
   if (typeof detail === "string") expect(body.detail).toBe(detail);
   else if (detail) expect(body.detail).toMatch(detail);
 }
-const NEEDS = "Attach a Clicker so the AI can work on this phone.";
+const NEEDS = "Attach a Tappet Keyboard so the AI can work on this phone.";
 
 describe("Add phone (POST /api/phones)", () => {
   it("returns the phone's id, its token once, and the new pairing links; only the hash is stored", async () => {
@@ -155,7 +156,7 @@ describe("attach / move / detach (4005) and the attach state machine", () => {
     const st = (await ui2.next((m) => m.t === "status")).status as RigStatus;
     expect(st.rigId).toBe(c.clickerId);
     expect(st.phones!.find((x) => x.id === p.phoneId)).toMatchObject({ active: true, attach: "pending" });
-    expect(st.clicker).toMatchObject({ id: c.clickerId, name: "Clicker EEFF", fw: "0.2.0", features: { selectPhone: false, ui: false, iosAttach: false } });
+    expect(st.clicker).toMatchObject({ id: c.clickerId, name: "Tappet Keyboard EEFF", fw: "0.2.0", features: { selectPhone: false, ui: false, iosAttach: false } });
 
     // Bluetooth connects in the phone's mode → attached (and pushed live).
     bridge.send({ t: "evt", kind: "ble_connected" });
@@ -400,11 +401,20 @@ describe("PhoneSummary and ClickerSummary", () => {
     const bridge = await openBridge(c.clickerId, c.bridgeToken, { fw: "0.3.0", name: "Clicker-F429", hw, mode: "touch" });
     autoAck(bridge);
     await waitFor(async () => (await getClicker(env.DB, c.clickerId))!.fw === "0.3.0");
-    expect(await getClicker(env.DB, c.clickerId)).toMatchObject({ clickerName: "Clicker F429", fw: "0.3.0", hw });
+    expect(await getClicker(env.DB, c.clickerId)).toMatchObject({ clickerName: "Tappet Keyboard F429", fw: "0.3.0", hw });
     bridge.ws.close();
     await waitFor(async () => !(await hubFor(env, c.clickerId).status()).bridge.online);
     const list = ClickerListResponse.parse(await (await api("/api/clickers")).json());
-    expect(list.clickers.find((x) => x.id === c.clickerId)).toMatchObject({ name: "Clicker F429", online: false, fw: "0.3.0", hw });
+    expect(list.clickers.find((x) => x.id === c.clickerId)).toMatchObject({ name: "Tappet Keyboard F429", online: false, fw: "0.3.0", hw });
+  });
+  it("a 0.3.6 hello's name (Tappet Keyboard XXXX) is stored as the same display name", async () => {
+    const c = await addClicker();
+    const { name, fw, hw, mode } = helloV036;
+    const bridge = await openBridge(c.clickerId, c.bridgeToken, { fw, name, hw, mode });
+    autoAck(bridge);
+    await waitFor(async () => (await getClicker(env.DB, c.clickerId))!.fw === "0.3.6");
+    expect(await getClicker(env.DB, c.clickerId)).toMatchObject({ clickerName: "Tappet Keyboard F429", fw: "0.3.6", hw });
+    bridge.ws.close();
   });
 });
 

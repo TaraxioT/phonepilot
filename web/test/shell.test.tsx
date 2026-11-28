@@ -1,5 +1,10 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
+import { api } from "../src/api";
+import { Sidebar } from "../src/components/Sidebar";
+import { isPanelPolling, setPanelPolling } from "../src/live";
 import { BANNED, mock, path, renderApp, setWidth } from "./util";
 
 describe("the app window", () => {
@@ -18,9 +23,9 @@ describe("the app window", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "iQOO" })).toBeInTheDocument();
     expect(path()).toBe("/phones/ph_iqoo");
     const phones = screen.getByRole("navigation", { name: "Your phones" });
-    expect(within(phones).getByRole("link", { name: /^iQOO, Ready, Clicker F429/ })).toHaveAttribute("aria-current", "page");
-    expect(within(phones).getByRole("link", { name: /^iPhone, Ready, Clicker on iQOO/ })).toBeInTheDocument();
-    expect(within(phones).getByText("Clicker on iQOO")).toBeInTheDocument();
+    expect(within(phones).getByRole("link", { name: /^iQOO, Ready, Tappet Keyboard F429/ })).toHaveAttribute("aria-current", "page");
+    expect(within(phones).getByRole("link", { name: /^iPhone, Ready, Tappet Keyboard on iQOO/ })).toBeInTheDocument();
+    expect(within(phones).getByText("Tappet Keyboard on iQOO")).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Main" })).toHaveTextContent("RoutinesHistorySettings");
   });
 
@@ -75,6 +80,29 @@ describe("the app window", () => {
     await user.click(screen.getByRole("button", { name: "Hide the phone panel" }));
     expect(screen.queryByRole("complementary", { name: "Phone panel" })).not.toBeInTheDocument();
     expect(localStorage.getItem("esp.panel")).toBe("false");
+  });
+
+  it("the open phone's panel refreshes its screen, and only while it is shown", async () => {
+    mock();
+    const { user } = renderApp("/phones/ph_iqoo");
+    await screen.findByRole("complementary", { name: "Phone panel" });
+    await waitFor(() => expect(isPanelPolling("ph_iqoo")).toBe(true));
+    expect(isPanelPolling("ph_iphone")).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Hide the phone panel" }));
+    expect(isPanelPolling("ph_iqoo")).toBe(false);
+  });
+
+  it("the sidebar's mini screens skip the phone the open panel already refreshes", async () => {
+    const { posts } = mock();
+    const { phones } = await api.phones();
+    setPanelPolling("ph_iqoo", true);
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter><Sidebar phones={phones} onAddPhone={() => undefined} /></MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(posts("/api/phones/ph_iphone/snapshot")).toHaveLength(1));
+    expect(posts("/api/phones/ph_iqoo/snapshot")).toHaveLength(0);
   });
 
   it("old rig, run and recipe links land on their new places", async () => {

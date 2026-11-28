@@ -13,7 +13,6 @@ coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-androi
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 junit = { module = "junit:junit", version.ref = "junit" }
-androidx-core = { module = "androidx.core:core-ktx", version = "1.17.0" }
 mlkit-text = { module = "com.google.mlkit:text-recognition", version = "16.0.1" }
 compose-bom = { module = "androidx.compose:compose-bom", version = "2026.06.01" }
 compose-ui = { module = "androidx.compose.ui:ui" }
@@ -21,8 +20,6 @@ compose-google-fonts = { module = "androidx.compose.ui:ui-text-google-fonts" }
 compose-foundation = { module = "androidx.compose.foundation:foundation" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
 compose-icons = { module = "androidx.compose.material:material-icons-core", version = "1.7.8" }
-compose-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
-compose-tooling = { module = "androidx.compose.ui:ui-tooling" }
 activity-compose = { module = "androidx.activity:activity-compose", version = "1.12.4" }
 gms-code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version = "16.1.0" }
 

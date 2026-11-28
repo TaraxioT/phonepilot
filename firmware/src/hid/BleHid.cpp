@@ -21,21 +21,27 @@ class ServerCallbacks : public NimBLEServerCallbacks {
  public:
   explicit ServerCallbacks(BleHid& h) : hid_(h) {}
   void onConnect(NimBLEServer* s, NimBLEConnInfo& info) override {
-    log_i("BLE connect %s handle=%u", info.getAddress().toString().c_str(), info.getConnHandle());
+    log_i("BLE connect %s handle=%u interval=%u latency=%u timeout=%u", info.getAddress().toString().c_str(),
+          info.getConnHandle(), info.getConnInterval(), info.getConnLatency(), info.getConnTimeout());
     if (!hid_.linkUp(info.getConnHandle(), info.getAddress().toString())) {
       log_i("BLE connect: both slots taken, dropping handle=%u", info.getConnHandle());
       s->disconnect(info.getConnHandle());
       return;
     }
-    // HID hosts usually pick 15–30 ms; ask for 7.5–15 ms so 15 ms report spacing is not throttled.
-    s->updateConnParams(info.getConnHandle(), 6, 12, 0, 400);
+    // No connection parameter request (F-58): the phone (central) picks them. Asking here, before encryption, collided
+    // with the iPhone's own update and asserted the closed BT controller (lld_con.c 3275, core 0 interrupt WDT).
+  }
+  void onConnParamsUpdate(NimBLEConnInfo& info) override {
+    log_i("BLE conn params handle=%u interval=%u (x1.25 ms) latency=%u timeout=%u (x10 ms)", info.getConnHandle(),
+          info.getConnInterval(), info.getConnLatency(), info.getConnTimeout());
   }
   void onDisconnect(NimBLEServer*, NimBLEConnInfo& info, int reason) override {
     log_i("BLE disconnect %s handle=%u reason 0x%x", info.getAddress().toString().c_str(), info.getConnHandle(), reason);
     hid_.linkDown(info.getConnHandle());  // loop() restarts advertising (bonds::planAdvertising)
   }
   void onAuthenticationComplete(NimBLEConnInfo& info) override {
-    log_i("BLE auth encrypted=%d bonded=%d id=%s", info.isEncrypted(), info.isBonded(), info.getIdAddress().toString().c_str());
+    log_i("BLE auth encrypted=%d bonded=%d id=%s interval=%u latency=%u timeout=%u", info.isEncrypted(), info.isBonded(),
+          info.getIdAddress().toString().c_str(), info.getConnInterval(), info.getConnLatency(), info.getConnTimeout());
     if (!info.isEncrypted()) {
       // Usually a phone that still holds a bond this Clicker no longer has (key missing): the phone has to forget
       // the Clicker and pair again. The opposite case (the Clicker holds a bond the phone lost) re-pairs by itself:

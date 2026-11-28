@@ -160,19 +160,21 @@ describe("POST /app/test-tap", () => {
     await expectError(await app("/app/test-tap", rig.rigId, rig.phoneToken, { method: "POST", body: "not json" }), 400, "bad_request");
   });
 
-  it("refuses while a run holds the rig (busy) and while the rig is paused", async () => {
+  it("refuses while a run holds the rig (busy); while the AI is stopped (paused) it is the person's own tap and goes through", async () => {
     const rig = await createRig();
     const bridge = await openBridge(rig.rigId, rig.bridgeToken);
     autoAck(bridge);
     const hub = hubFor(env, rig.rigId);
     expect(await hub.claimRun("01RUNHOLDINGTHERIG0000000")).toBe(true);
     await expectError(await app("/app/test-tap", rig.rigId, rig.phoneToken, { method: "POST", body: JSON.stringify({ x: 0.5, y: 0.5 }) }),
-      429, "busy");
+      409, "busy");
     await hub.releaseRun("01RUNHOLDINGTHERIG0000000");
-    await hub.stop();
-    await expectError(await app("/app/test-tap", rig.rigId, rig.phoneToken, { method: "POST", body: JSON.stringify({ x: 0.5, y: 0.5 }) }),
-      409, "paused");
     expect(bridge.all((m) => m.t === "cmd" && (m.cmd as { op: string }).op === "tap")).toHaveLength(0);
+    await hub.stop();
+    const res = await app("/app/test-tap", rig.rigId, rig.phoneToken, { method: "POST", body: JSON.stringify({ x: 0.5, y: 0.5 }) });
+    expect(res.status).toBe(200);
+    expect(DeviceAck.parse(await res.json()).ok).toBe(true);
+    expect(bridge.all((m) => m.t === "cmd" && (m.cmd as { op: string }).op === "tap")).toHaveLength(1);
     bridge.ws.close();
   });
 });

@@ -96,6 +96,35 @@ final class HubCloseTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(1500))
         XCTAssertEqual(hub.accepted, 1, "no reconnect after 4004")
     }
+
+    /// A phone removed while it had no socket open: the Worker refuses the upgrade with 401 (cloud routes/ws.ts).
+    func testUpgradeRefusedWith401StopsForGood() async throws {
+        let server = try RawHTTPServer(status: 401, reason: "Unauthorized", body: #"{"error":"unauthorized","detail":"bad phone token"}"#)
+        defer { server.stop() }
+        let states = StateLog()
+        let client = HubClient(url: server.url(path: "/ws/phone"), token: "dead", hello: .sample) { _ in nil }
+        client.onState = { states.add($0) }
+        client.start()
+        defer { client.stop() }
+        for _ in 0..<50 where !states.all.contains(.removed) { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(states.all.last, .removed)
+        try await Task.sleep(for: .milliseconds(1500))
+        XCTAssertEqual(server.requests, 1, "no reconnect after 401")
+    }
+
+    func testUpgradeRefusedOtherwiseBacksOff() async throws {
+        let server = try RawHTTPServer(status: 503, reason: "Service Unavailable", body: #"{"error":"internal"}"#)
+        defer { server.stop() }
+        let states = StateLog()
+        let client = HubClient(url: server.url(path: "/ws/phone"), token: "tok", hello: .sample) { _ in nil }
+        client.onState = { states.add($0) }
+        client.start()
+        defer { client.stop() }
+        let waiting = { states.all.contains { if case .waiting = $0 { true } else { false } } }
+        for _ in 0..<50 where !waiting() { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(waiting())
+        XCTAssertFalse(states.all.contains(.removed))
+    }
 }
 
 final class StateLog: @unchecked Sendable {

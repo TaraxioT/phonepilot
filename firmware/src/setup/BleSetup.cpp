@@ -35,7 +35,8 @@ NimBLECharacteristic* controlChr = nullptr;
 std::mutex mu;                       // guards everything below that the BLE host / Wi-Fi event tasks touch
 struct Queued {
   bridgesetup::Command cmd;
-  bonds::Addr peer;  // identity address of the link that wrote it (claim)
+  bonds::Addr peer;      // identity address of the link that wrote it (claim)
+  bool serial = false;   // came in as a `setup` line on the serial console (F-55)
 };
 std::deque<Queued> queue;
 struct Sub { std::string peer; bool on; };
@@ -49,7 +50,15 @@ int pendingRc = 0;  // BLE host task only: the ATT result of the control write b
 
 uint32_t joinDeadline = 0, scanStarted = 0, lastPoll = 0, lastRefresh = 0;
 bool scanning = false;
-std::string lastKey;
+bool serialScan = false;  // a scan_wifi from the serial console is waiting for this scan's result (loop only)
+std::string lastKey, lastSerialKey;
+
+/** One whole line on the serial console, in a single write (loop context only). */
+void printLine(const std::string& line) {
+  std::string out = line;
+  out += '\n';
+  Serial.write(reinterpret_cast<const uint8_t*>(out.data()), out.size());
+}
 
 // ── GATT ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 class ControlCallbacks : public NimBLECharacteristicCallbacks {
@@ -64,7 +73,7 @@ class ControlCallbacks : public NimBLECharacteristicCallbacks {
     if (queue.size() >= kMaxQueued) { pendingRc = kAttBusy; return; }
     std::string id = info.getIdAddress().toString();
     std::transform(id.begin(), id.end(), id.begin(), [](unsigned char ch) { return (char)std::tolower(ch); });
-    queue.push_back(Queued{cmd, bonds::Addr{id, (uint8_t)(info.getIdAddress().getType() & 1)}});
+    queue.push_back(Queued{cmd, bonds::Addr{id, (uint8_t)(info.getIdAddress().getType() & 1)}, false});
     log_i("setup command %d from %s", (int)cmd.op, info.getAddress().toString().c_str());
   }
 };
@@ -149,11 +158,18 @@ void finishScan(int n) {
   const std::string json = bridgesetup::networksJson(std::move(nets));
   log_i("scan: %d found, %u bytes", n, (unsigned)json.size());
   publish(networksChr, json, true);
+  if (serialScan) printLine(bridgesetup::serialNetworksLine(json));
+  serialScan = false;
 }
 
-void run(const bridgesetup::Command& c, const bonds::Addr& peer, uint32_t now) {
+bridgesetup::Status status();
+std::string serialName() { return deps.name ? deps.name() : ""; }
+bool serialPairing() { return deps.pairing && deps.pairing(); }
+
+void run(const bridgesetup::Command& c, const bonds::Addr& peer, bool fromSerial, uint32_t now) {
   switch (c.op) {
     case bridgesetup::Op::ScanWifi: {
+      if (fromSerial) serialScan = true;
       if (scanning) break;  // the running scan answers this one too
       const int16_t r = WiFi.scanNetworks(true /* async */, false /* no hidden */);
       if (r == WIFI_SCAN_RUNNING) { scanning = true; scanStarted = now; }
@@ -163,7 +179,7 @@ void run(const bridgesetup::Command& c, const bonds::Addr& peer, uint32_t now) {
     case bridgesetup::Op::SetWifi: {
       log_i("setup: join %s", c.ssid.c_str());
       provisioning::stopPortal();
-      if (scanning) { esp_wifi_scan_stop(); WiFi.scanDelete(); scanning = false; }
+      if (scanning) { esp_wifi_scan_stop(); WiFi.scanDelete(); scanning = false; serialScan = false; }
       {
         std::lock_guard<std::mutex> l(mu);
         wifi.state = WifiState::Connecting;
@@ -188,13 +204,26 @@ void run(const bridgesetup::Command& c, const bonds::Addr& peer, uint32_t now) {
       deps.restart(300);
       break;
     case bridgesetup::Op::Forget:
-      log_w("setup: forget Wi-Fi and server (bonds kept)");
+      log_w("setup: forget Wi-Fi, server and unlock codes (bonds kept)");
       provisioning::forget();
+      if (deps.forgetSecrets) deps.forgetSecrets();
       deps.restart(300);
       break;
     case bridgesetup::Op::Claim:
       log_i("setup: %s claims to be %s", peer.mac.c_str(), c.phoneId.c_str());
       if (deps.claim) deps.claim(c.phoneId, peer);
+      break;
+    case bridgesetup::Op::Status: {  // serial only
+      const bridgesetup::Status s = status();
+      const std::string name = serialName();
+      const bool pairing = serialPairing();
+      lastSerialKey = bridgesetup::serialStatusJson(s, name, pairing, false);
+      printLine(bridgesetup::serialStatusLine(s, name, pairing));
+      break;
+    }
+    case bridgesetup::Op::Pair:  // serial only; the next status poll prints the new pairing state
+      log_i("setup: pairing mode from the serial console");
+      if (deps.pair) deps.pair();
       break;
   }
 }
@@ -250,8 +279,10 @@ void begin(const Deps& d) {
   deps = d;
   WiFi.onEvent(onWifiEvent);
   if (statusChr) {
-    lastKey = bridgesetup::statusJson(status(), false);
-    publish(statusChr, bridgesetup::statusJson(status()), false);
+    const bridgesetup::Status s = status();
+    lastKey = bridgesetup::statusJson(s, false);
+    lastSerialKey = bridgesetup::serialStatusJson(s, serialName(), serialPairing(), false);
+    publish(statusChr, bridgesetup::statusJson(s), false);
   }
 }
 
@@ -265,7 +296,7 @@ void loop(uint32_t now) {
       q = queue.front();
       queue.pop_front();
     }
-    run(q.cmd, q.peer, now);
+    run(q.cmd, q.peer, q.serial, now);
   }
   if (scanning) {
     const int16_t n = WiFi.scanComplete();
@@ -289,8 +320,32 @@ void loop(uint32_t now) {
     lastKey = key;
     lastRefresh = now;
     publish(statusChr, bridgesetup::statusJson(s), changed);
-    if (changed) log_i("setup status %s", key.c_str());
   }
+  // Serial: the same change detection (no rssi) plus name and pairing; the line doubles as the status log.
+  const std::string name = serialName();
+  const bool pairing = serialPairing();
+  const std::string serialKey = bridgesetup::serialStatusJson(s, name, pairing, false);
+  if (serialKey != lastSerialKey) {
+    lastSerialKey = serialKey;
+    printLine(bridgesetup::serialStatusLine(s, name, pairing));
+  }
+}
+
+bool serialInput(const std::string& line, bool truncated) {
+  bridgesetup::Command cmd;
+  const bridgesetup::SerialLine p = bridgesetup::parseSerialLine(line, truncated, cmd);
+  if (p == bridgesetup::SerialLine::NotSetup) return false;
+  if (p != bridgesetup::SerialLine::Ok) { printLine(bridgesetup::serialErrLine(p)); return true; }
+  bool busy;
+  {
+    std::lock_guard<std::mutex> l(mu);
+    busy = queue.size() >= kMaxQueued;
+    if (!busy) queue.push_back(Queued{cmd, bonds::Addr{}, true});
+  }
+  if (busy) { printLine(bridgesetup::serialBusyLine()); return true; }
+  log_i("setup command %s from serial", bridgesetup::opName(cmd.op));
+  printLine(bridgesetup::serialOkLine(cmd.op));
+  return true;
 }
 
 WifiState wifiState() {

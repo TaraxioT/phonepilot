@@ -24,9 +24,15 @@ final class AppApiTests: XCTestCase {
     func testRoutesMatchTheContract() {
         // contracts/src/setup.ts APP_ROUTES
         XCTAssertEqual(AppApiClient.Route.allCases.map(\.rawValue).sorted(), [
-            "GET /app/activity", "GET /app/status", "POST /app/attach", "POST /app/clickers", "POST /app/detach",
-            "POST /app/setup-progress", "POST /app/test-tap", "POST /app/use-clicker",
+            "GET /app/activity", "GET /app/status", "POST /app/attach", "POST /app/bridge-token", "POST /app/clickers", "POST /app/detach",
+            "POST /app/setup-progress", "POST /app/share-prompt", "POST /app/test-tap", "POST /app/use-clicker",
         ])
+    }
+
+    func testClientsShareOneSession() {
+        // The app makes a client per poll; each must not bring its own URLSession (new connection, never invalidated).
+        XCTAssertTrue(AppApiClient(pairing: pairing).session === AppApiClient(pairing: pairing).session)
+        XCTAssertTrue(AppApiClient(origin: pairing.origin, token: "x").session === AppApiClient.defaultSession)
     }
 
     func testGetHasNoBodyAndPostDefaultsToEmptyJson() {
@@ -45,6 +51,8 @@ final class AppApiTests: XCTestCase {
         XCTAssertEqual(try json(AppApiClient.encode(SetupReport(.testTap, .failed, detail: "The Clicker didn't answer. Check it's on and near the phone."))),
                        try json(Fixtures.data("SetupProgressRequest.failed.json")))
         XCTAssertEqual(try json(AppApiClient.encode(AppTestTapRequest(x: 0.5, y: 0.5))), ["x": 0.5, "y": 0.5])
+        XCTAssertEqual(try json(AppApiClient.encode(SharePromptRequest(.shown))), try json(Fixtures.data("SharePromptRequest.default.json")))
+        XCTAssertEqual(try json(AppApiClient.encode(SharePromptRequest(.stopped))), ["state": "stopped"])
     }
 
     func testEverySetupStepIsInTheContract() throws {
@@ -77,6 +85,26 @@ final class AppApiTests: XCTestCase {
         XCTAssertEqual(s.clicker, RigStatus.Clicker(id: "rig_01", name: "Clicker F429", fw: "0.3.0",
                                                      features: .init(selectPhone: true, ui: true, iosAttach: true)))
         XCTAssertNil(s.servedElsewhere)
+    }
+
+    func testDecodesBringUpStatus() throws {
+        // Unattended (2026-11-25): bringUp and phones[].screen/passcode/shareLearned are optional and read when present.
+        let s = try AppApiClient.decode(Fixtures.data("RigStatus.bring_up.json"), status: 200)
+        XCTAssertEqual(s.bringUp, RigStatus.BringUp(phoneId: "ph_01", step: "waking", startedAt: 1764086400000))
+        XCTAssertTrue(s.bringingMeUp)
+        XCTAssertEqual(s.me?.screen, "off")
+        XCTAssertEqual(s.me?.passcode, true)
+        XCTAssertEqual(s.me?.shareLearned, false)
+        XCTAssertEqual(s.clicker?.name, "Clicker F429")
+        // Older hubs: none of it.
+        let old = try AppApiClient.decode(Fixtures.data("RigStatus.phones_first.json"), status: 200)
+        XCTAssertNil(old.bringUp)
+        XCTAssertFalse(old.bringingMeUp)
+        XCTAssertNil(old.me?.shareLearned)
+        // A bring-up of another phone isn't this one's.
+        var other = s
+        other.bringUp?.phoneId = "ph_02"
+        XCTAssertFalse(other.bringingMeUp)
     }
 
     func testDecodesPhoneOnlyStatus() throws {
@@ -119,15 +147,15 @@ final class AppApiTests: XCTestCase {
     func testErrorsSayWhatHappenedAndWhatToDo() {
         func message(_ status: Int, _ body: String) -> String { AppApiClient.error(Data(body.utf8), status: status).message }
         XCTAssertEqual(message(401, #"{"error":"unauthorized","detail":"phone token required"}"#), AppApiError.removedMessage)
-        XCTAssertEqual(message(409, #"{"error":"busy","detail":"A task is using this Clicker. Stop it or wait for it to finish."}"#),
-                       "A task is using this Clicker. Stop it or wait for it to finish.")
+        XCTAssertEqual(message(409, #"{"error":"busy","detail":"A task is using this Tappet Keyboard. Stop it or wait for it to finish."}"#),
+                       "A task is using this Tappet Keyboard. Stop it or wait for it to finish.")
         XCTAssertEqual(message(409, #"{"error":"conflict","detail":"Update the Clicker to 0.3.0 to switch between two iPhones (or two Android phones)."}"#),
                        "Update the Clicker to 0.3.0 to switch between two iPhones (or two Android phones).")
-        XCTAssertEqual(message(409, #"{"error":"needs_clicker"}"#), "Attach a Clicker so the AI can work on this phone.")
-        XCTAssertEqual(message(404, #"{"error":"not_found","detail":"Clicker"}"#), "That Clicker isn't in your account.")
-        XCTAssertEqual(message(404, #"{"error":"not_found","detail":"POST /app/test-tap"}"#), "esp-auto needs an update to do this.")
+        XCTAssertEqual(message(409, #"{"error":"needs_clicker"}"#), "Attach a Tappet Keyboard so the AI can work on this phone.")
+        XCTAssertEqual(message(404, #"{"error":"not_found","detail":"Clicker"}"#), "That Tappet Keyboard isn't in your account.")
+        XCTAssertEqual(message(404, #"{"error":"not_found","detail":"POST /app/test-tap"}"#), "Tappet needs an update to do this.")
         XCTAssertEqual(message(503, #"{"error":"bridge_offline","detail":"bridge offline"}"#),
-                       "The Clicker is offline. Check that it is plugged in and on Wi-Fi.")
+                       "The Tappet Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again.")
         XCTAssertEqual(message(502, "<html>"), "Something went wrong. Try again.")
         XCTAssertTrue(AppApiClient.error(Data(), status: 401).isRemoved)
         for word in ["rig", "board", "bridge", "hub", "token", "device"] {
@@ -154,6 +182,15 @@ final class AppApiTests: XCTestCase {
         StubProtocol.respond { _ in (204, "") }
         try await AppApiClient(pairing: pairing, session: StubProtocol.session()).setupProgress(SetupReport(.screen, .done))
         XCTAssertEqual(try json(StubProtocol.lastBody), ["step": "screen", "state": "done"])
+    }
+
+    func testSharePromptOverTheWire() async throws {
+        StubProtocol.respond { _ in (204, "") }
+        try await AppApiClient(pairing: pairing, session: StubProtocol.session()).sharePrompt(.shown)
+        XCTAssertEqual(StubProtocol.lastRequest?.httpMethod, "POST")
+        XCTAssertEqual(StubProtocol.lastRequest?.url?.path, "/app/share-prompt")
+        XCTAssertEqual(StubProtocol.lastRequest?.value(forHTTPHeaderField: "Authorization"), "Bearer pt_secret")
+        XCTAssertEqual(try json(StubProtocol.lastBody), ["state": "shown"])
     }
 
     func testRemovedPhoneOverTheWire() async {

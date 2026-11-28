@@ -15,20 +15,32 @@ export class InternalApi {
     this.base = base.replace(/\/+$/, "");
   }
 
-  async call(method: "GET" | "POST", path: string, body?: unknown, timeoutMs = this.timeoutMs): Promise<unknown> {
+  /**
+   * `signal` (the run's cancel) ends the call at once, alongside the timeout. `onHeaders` sees the headers of every answer,
+   * an error answer included (the hub client reads USER_ACTIONS_HEADER there).
+   */
+  async call(method: "GET" | "POST", path: string, body?: unknown, timeoutMs = this.timeoutMs, signal?: AbortSignal,
+    onHeaders?: (headers: Headers) => void): Promise<unknown> {
+    const timeout = AbortSignal.timeout(timeoutMs);
     let res: Response;
     try {
       res = await this.fetchImpl(`${this.base}${path}`, {
         method,
         headers: { authorization: `Bearer ${this.token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
       });
     } catch (e) {
+      if (signal?.aborted && !timeout.aborted) throw new Error(`internal: ${method} ${path.split("?")[0]} was cancelled`);
       if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) {
         throw new Error(`internal: ${method} ${path.split("?")[0]} got no answer within ${timeoutMs / 1000} s`);
       }
       throw e;
+    }
+    try {
+      onHeaders?.(res.headers);
+    } catch {
+      // reading a header never fails the call
     }
     const text = await res.text();
     if (!res.ok) throw new Error(errorMessage(res.status, text));
@@ -47,10 +59,10 @@ export class InternalApi {
     return CreateApprovalResponse.parse(await this.call("POST", "/internal/approvals", req));
   }
 
-  /** Long-polls: returns early when decided, else the current status after waitMs. */
-  async waitApproval(approvalId: string, waitMs: number): Promise<ApprovalStatusResponse> {
+  /** Long-polls: returns early when decided, else the current status after waitMs. `signal` ends the poll at once. */
+  async waitApproval(approvalId: string, waitMs: number, signal?: AbortSignal): Promise<ApprovalStatusResponse> {
     return ApprovalStatusResponse.parse(await this.call("GET", `/internal/approvals/${encodeURIComponent(approvalId)}?waitMs=${waitMs}`,
-      undefined, waitMs + this.timeoutMs));
+      undefined, waitMs + this.timeoutMs, signal));
   }
 }
 

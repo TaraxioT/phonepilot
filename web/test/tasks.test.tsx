@@ -66,6 +66,21 @@ describe("tasks", () => {
     expect(await screen.findByText("The AI was stopped on iQOO. Your next task carries on.")).toBeInTheDocument();
   });
 
+  it("a task that was already working when the page opened counts its earlier steps when it finishes", async () => {
+    const { sim, db } = mock("working");
+    renderApp("/phones/ph_iqoo");
+    const runId = db.runs.find((r) => r.status === "running")!.id;
+    const task = await taskOf(runId);
+    const bubble = await within(task).findByRole("article", { name: "The AI's steps" });
+    await waitFor(() => expect(within(bubble).getByRole("status")).toHaveTextContent("Working · Step 03"));
+    act(() => sim.emit(runId, { type: "action", action: { op: "tap_text", text: "Do Not Disturb", occurrence: 1, approve: false }, ok: true }));
+    await within(bubble).findByText("Tapped “Do Not Disturb”");
+    act(() => sim.finish(runId, "succeeded", "Do Not Disturb is on."));
+    expect(await within(task).findByRole("status", { name: "Answer" })).toHaveTextContent("Do Not Disturb is on.");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(within(task).getByText(/^Done · 3 steps/)).toBeInTheDocument();
+  });
+
   it("the Stop button stops; the next task resumes the phone first", async () => {
     const { posts, calls } = mock("working");
     const { user } = renderApp("/phones/ph_iqoo");
@@ -88,7 +103,7 @@ describe("tasks", () => {
     db.clickers[0]!.activePhoneId = "ph_iphone";
     await user.type(box, "Check the battery");
     await user.click(screen.getByRole("button", { name: "Send" }));
-    await waitFor(() => expect(screen.getByRole("region", { name: "Composer" })).toHaveTextContent("Clicker on iPhone"));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Composer" })).toHaveTextContent("Tappet Keyboard on iPhone"));
     const composer = screen.getByRole("region", { name: "Composer" });
     expect(within(composer).getByRole("button", { name: "Use it here" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();

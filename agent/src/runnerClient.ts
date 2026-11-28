@@ -26,6 +26,8 @@ export interface Timers {
 }
 
 const WS_OPEN = 1;
+/** A socket that has not opened by now is given up and retried (undici's own handshake limit is 300 s). */
+export const HANDSHAKE_TIMEOUT_MS = 15_000;
 
 /**
  * Node's global WebSocket (undici) accepts a non-standard `headers` init option; verified on Node 26 against a local
@@ -58,6 +60,8 @@ export interface RunnerClientOptions {
   heartbeatMs?: number;
   /** No frame from the Worker (not even a pong) for this long = dead socket; reconnect. */
   staleMs?: number;
+  /** The socket must open within this long, else it is closed and retried with backoff (default HANDSHAKE_TIMEOUT_MS). */
+  handshakeMs?: number;
   backoff?: { initialMs: number; maxMs: number };
 }
 
@@ -96,6 +100,7 @@ export class RunnerClient {
   private attempt = 0;
   private reconnectTimer: unknown = null;
   private heartbeatTimer: unknown = null;
+  private handshakeTimer: unknown = null;
   private lastInboundAt = 0;
   private state: "idle" | "connecting" | "open" | "waiting" = "idle";
   private readonly timers: Timers;
@@ -103,6 +108,7 @@ export class RunnerClient {
   private readonly log: (msg: string) => void;
   private readonly heartbeatMs: number;
   private readonly staleMs: number;
+  private readonly handshakeMs: number;
   private readonly backoff: { initialMs: number; maxMs: number };
   private readonly random: () => number;
   private now = (): number => Date.now();
@@ -113,6 +119,7 @@ export class RunnerClient {
     this.log = opts.log ?? ((m) => console.log(m));
     this.heartbeatMs = opts.heartbeatMs ?? RUNNER_HEARTBEAT_MS;
     this.staleMs = opts.staleMs ?? this.heartbeatMs * 3;
+    this.handshakeMs = opts.handshakeMs ?? HANDSHAKE_TIMEOUT_MS;
     this.backoff = opts.backoff ?? { initialMs: 1000, maxMs: 30_000 };
     this.random = opts.random ?? Math.random;
     if (opts.now) this.now = opts.now;
@@ -137,6 +144,7 @@ export class RunnerClient {
     if (this.reconnectTimer !== null) this.timers.clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
     this.stopHeartbeat();
+    this.clearHandshake();
     const ws = this.ws;
     this.ws = null;
     this.state = "idle";
@@ -192,8 +200,22 @@ export class RunnerClient {
       return;
     }
     this.ws = ws;
+    this.handshakeTimer = this.timers.setTimeout(() => {
+      this.handshakeTimer = null;
+      if (this.ws !== ws || this.state !== "connecting") return;
+      this.log(`runner socket: no answer from ${url} within ${Math.round(this.handshakeMs / 1000)} s; retrying`);
+      ws.onclose = ws.onmessage = ws.onerror = ws.onopen = null;
+      this.ws = null;
+      try {
+        ws.close(4000, "handshake timeout");
+      } catch {
+        // not open yet, or already closed
+      }
+      this.scheduleReconnect();
+    }, this.handshakeMs);
     ws.onopen = () => {
       if (this.ws !== ws) return;
+      this.clearHandshake();
       this.state = "open";
       this.attempt = 0;
       this.lastInboundAt = this.now();
@@ -214,6 +236,7 @@ export class RunnerClient {
       const wasOpen = this.state === "open";
       this.ws = null;
       this.stopHeartbeat();
+      this.clearHandshake();
       this.log(`runner socket: ${wasOpen ? "disconnected" : "connect failed"} (code ${ev.code}${ev.reason ? ` ${ev.reason}` : ""})` +
         `${this.active.size ? `; ${this.active.size} run(s) continue over HTTP` : ""}`);
       this.scheduleReconnect();
@@ -248,6 +271,11 @@ export class RunnerClient {
       this.send({ t: "heartbeat", activeRunIds: this.activeRunIds });
       this.ping();
     }, this.heartbeatMs);
+  }
+
+  private clearHandshake(): void {
+    if (this.handshakeTimer !== null) this.timers.clearTimeout(this.handshakeTimer);
+    this.handshakeTimer = null;
   }
 
   private stopHeartbeat(): void {
@@ -297,7 +325,7 @@ export class RunnerClient {
     if (sameHub) {
       const [otherId, other] = sameHub;
       const detail = samePhone ? `run ${otherId} is already working on ${label}`
-        : `run ${otherId} is using the Clicker on ${other.label}; a Clicker works on one phone at a time`;
+        : `run ${otherId} is using the Tappet Keyboard on ${other.label}; a Keyboard works on one phone at a time`;
       this.log(`run ${input.runId} rejected: ${detail}`);
       this.send({ t: "rejected", runId: input.runId, error: "busy", detail });
       return;

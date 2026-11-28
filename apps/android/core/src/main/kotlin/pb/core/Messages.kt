@@ -49,6 +49,8 @@ data class Caps(
     val saveImage: Boolean = false,
     /** Answers launch_req: opens an app by name itself. */
     val launch: Boolean = false,
+    /** Answers wake_req and sends `state` messages: it can turn its own screen on and keep it on. */
+    val wake: Boolean = false,
 )
 
 @Serializable
@@ -206,6 +208,27 @@ data class LaunchResponse(
     val candidates: List<LaunchCandidate>? = null,
 )
 
+// ── Unattended phones (caps.wake): screen state and waking ──
+
+/**
+ * phone → hub, right after the hello and on every change. screenOn = the display is interactive; locked = the lock
+ * screen is up (also while the unlock prompt shows); secure = a PIN / pattern / password is set.
+ * (pb.app has its own PhoneState for the UI; app code names this one pb.core.PhoneState.)
+ */
+@Serializable
+data class PhoneState(val t: String = "state", val screenOn: Boolean, val locked: Boolean, val secure: Boolean? = null)
+
+/**
+ * hub → phone: screen on, unlock prompt up when locked, and keep the screen on until keepAwakeS after this (0 = release).
+ * [wake] false = keep-awake only: move the deadline and change nothing else (no screen on, no unlock prompt). Absent =
+ * true, so older hubs keep working.
+ */
+@Serializable data class WakeRequest(val t: String = "wake_req", val id: String, val keepAwakeS: Int = 120, val wake: Boolean = true)
+
+/** How a wake_req ended. */
+@Serializable
+data class WakeResponse(val t: String = "wake", val id: String, val ok: Boolean, val screenOn: Boolean, val locked: Boolean)
+
 object Messages {
     /** Max JPEG payload in bytes (MAX_JPEG_BYTES). */
     const val MAX_JPEG_BYTES = 512 * 1024
@@ -217,7 +240,8 @@ object Messages {
     const val LABEL_MAX = 100
     const val PKG_MAX = 200
     const val CANDIDATES_MAX = 8
-    /** Keep-alive text the phone sends every 20 s; the DeviceHub auto-replies "pong". */
+    const val KEEP_AWAKE_MAX_S = 3600
+    /** Keep-alive text the phone sends every 10 s (PING_INTERVAL_MS); the DeviceHub auto-replies "pong". */
     const val PING = "ping"
     const val PONG = "pong"
     /** Liveness pings every 10 s; no answer within 8 s means the socket is dead (see Liveness). */
@@ -240,6 +264,7 @@ object Messages {
             "wait_req" -> json.decodeFromJsonElement(WaitRequest.serializer(), obj)
             "save_image_req" -> json.decodeFromJsonElement(SaveImageRequest.serializer(), obj)
             "launch_req" -> json.decodeFromJsonElement(LaunchRequest.serializer(), obj)
+            "wake_req" -> json.decodeFromJsonElement(WakeRequest.serializer(), obj)
             else -> null
         }?.also(::validate)
     }.getOrNull()
@@ -253,6 +278,8 @@ object Messages {
     fun encode(msg: TreeError) = enc(TreeError.serializer(), msg)
     fun encode(msg: SaveImageResponse) = enc(SaveImageResponse.serializer(), validate(msg))
     fun encode(msg: LaunchResponse) = enc(LaunchResponse.serializer(), validate(msg))
+    fun encode(msg: PhoneState) = enc(PhoneState.serializer(), validate(msg))
+    fun encode(msg: WakeResponse) = enc(WakeResponse.serializer(), validate(msg))
 
     private fun <T> enc(s: KSerializer<T>, v: T) = json.encodeToString(s, v)
 
@@ -312,12 +339,19 @@ object Messages {
                     c.forEach { require(it.label.length <= LABEL_MAX && it.pkg.length <= PKG_MAX) { "candidate too long" } }
                 }
             }
+            is WakeRequest -> {
+                require(m.t == "wake_req")
+                require(m.keepAwakeS in 0..KEEP_AWAKE_MAX_S) { "keepAwakeS" }
+            }
+            is PhoneState -> require(m.t == "state")
+            is WakeResponse -> require(m.t == "wake")
             is PhoneHello -> require(m.t == "hello" && m.role == "phone")
             is FrameResponse -> {
                 require(m.t == "frame")
                 m.ocr.forEach { require(norm(it.x, it.y, it.w, it.h) && it.conf in 0.0..1.0) { "ocr box out of range" } }
                 m.a11y?.forEach { require(norm(it.x, it.y, it.w, it.h)) { "a11y node out of range" } }
                 m.pointer?.let { require(norm(it.x, it.y)) { "pointer out of range" } }
+                m.fg?.let { require(it.length <= FG_MAX) { "fg too long" } }
             }
         }
         return m

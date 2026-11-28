@@ -4,7 +4,7 @@ import { CmdEnvelope, FrameRequest, hubErrorCode, InternalFrameResponse, MAX_JPE
 import { describe, expect, it } from "vitest";
 import { hubFor } from "../../src/hub/client.js";
 import type { DeviceHub } from "../../src/hub/DeviceHub.js";
-import { decodeBase64, encodeBase64, frameKey, isLandscape } from "../../src/hub/frames.js";
+import { decodeBase64, encodeBase64, frameKey } from "../../src/hub/frames.js";
 import { api, createRig, internal } from "../routes/helpers.js";
 import { openBridge, openPhone, openUi, sleep, type TestSocket } from "./sockets.js";
 
@@ -35,10 +35,8 @@ async function rigWithPhone(platform: "ios" | "android" = "ios") {
 }
 
 describe("frames", () => {
-  it("helpers: base64 round trip, landscape check, key layout", () => {
+  it("helpers: base64 round trip, key layout", () => {
     expect(decodeBase64(encodeBase64(JPEG))).toEqual(JPEG);
-    expect(isLandscape({ w: 2622, h: 1206 })).toBe(true);
-    expect(isLandscape({ w: 1206, h: 2622 })).toBe(false);
     expect(frameKey("rig1", new Date("2026-11-12T10:00:00Z"), "01J0000000000000000000000X")).toBe("frames/rig1/20261112/01J0000000000000000000000X.jpg");
   });
 

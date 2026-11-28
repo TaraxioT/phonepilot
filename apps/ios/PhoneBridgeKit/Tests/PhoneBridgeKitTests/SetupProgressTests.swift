@@ -85,20 +85,21 @@ final class SetupProgressTests: XCTestCase {
         XCTAssertEqual(fake.sent.map(\.step), [.screen])
         let stopped = await r.stopped
         XCTAssertTrue(stopped)
-        await r.reset()
-        await r.report(.linked, .done)
-        await r.flush()
+        // A new link builds a new reporter, which reports again.
+        let next = SetupProgressReporter(retryDelay: .zero) { report throws(AppApiError) in try fake.send(report) }
+        await next.report(.linked, .done)
+        await next.flush()
         XCTAssertEqual(fake.sent.map(\.step), [.screen, .linked])
     }
 
-    func testResetReportsEveryStepAgain() async {
+    func testANewReporterReportsEveryStepAgain() async {
         let fake = FakeSend()
         let r = SetupProgressReporter(retryDelay: .zero) { report throws(AppApiError) in try fake.send(report) }
         await r.report(.linked, .done)
         await r.flush()
-        await r.reset()
-        await r.report(.linked, .done)
-        await r.flush()
+        let next = SetupProgressReporter(retryDelay: .zero) { report throws(AppApiError) in try fake.send(report) }
+        await next.report(.linked, .done)
+        await next.flush()
         XCTAssertEqual(fake.sent.count, 2)
     }
 
@@ -132,18 +133,21 @@ final class SetupProgressTests: XCTestCase {
         XCTAssertEqual(fake.sent.map(\.state), [.active, .failed, .active])
     }
 
-    func testResetWhileSendingDoesNotSwallowTheNextReport() async {
+    func testANewReporterWhileTheOldOneIsSendingDoesNotSwallowTheNextReport() async {
         let fake = FakeSend()
-        let r = SetupProgressReporter(retryDelay: .zero) { report throws(AppApiError) in
+        let slowSend: SetupProgressReporter.Send = { report throws(AppApiError) in
             try? await Task.sleep(for: .milliseconds(20))
             try fake.send(report)
         }
+        let r = SetupProgressReporter(retryDelay: .zero, send: slowSend)
         await r.report(.linked, .done)
         try? await Task.sleep(for: .milliseconds(5))   // now in flight
-        await r.reset()
-        await r.report(.clickerFound, .active)
+        let next = SetupProgressReporter(retryDelay: .zero, send: slowSend)
+        await next.report(.clickerFound, .active)
         await r.flush()
-        XCTAssertEqual(fake.sent.map(\.step), [.linked, .clickerFound])
+        await next.flush()
+        XCTAssertEqual(Set(fake.sent.map(\.step)), [.linked, .clickerFound])
+        XCTAssertEqual(fake.sent.count, 2)
     }
 
     @MainActor func testTheQueueKeepsCallOrderAndFlushes() async {

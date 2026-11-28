@@ -26,7 +26,7 @@ sealed interface ClickerCard {
         fun of(r: RigStatus?, platform: String = PLATFORM): ClickerCard {
             if (r == null) return Loading
             if (r.phoneOnly) return None
-            val name = r.clicker?.name?.takeIf { it.isNotBlank() } ?: "Clicker"
+            val name = r.clicker?.name?.takeIf { it.isNotBlank() } ?: "Tappet Keyboard"
             val me = me(r)
             if (me?.attach == "pending") return Finish(name)
             val active = r.phones?.firstOrNull { it.active }
@@ -70,14 +70,14 @@ sealed interface ClickerCard {
             val sameKind = r.phones.orEmpty().any { it.id != you && (it.platform ?: PLATFORM) == platform }
             if (!sameKind) return null
             val kind = if (platform == "ios") "two iPhones" else "two Android phones"
-            return "Update the Clicker to ${SetupContract.CLICKER_FEATURES_FW} to switch between $kind"
+            return "Update the Tappet Keyboard to ${SetupContract.CLICKER_FEATURES_FW} to switch between $kind"
         }
 
         /** Words for a refused Use it here, by ApiError code (the server's own detail wins when it has one). */
         fun explainUseError(code: String, detail: String?): String = when (code) {
-            "busy" -> "A task is using this Clicker. Try again when it ends."
-            "needs_clicker" -> detail ?: "Attach a Clicker first."
-            else -> detail ?: "The Clicker couldn't switch to this phone. Try again."
+            "busy" -> StepWords.BUSY
+            "needs_clicker" -> detail ?: "Attach a Tappet Keyboard so the AI can work on this phone."
+            else -> detail ?: "The Tappet Keyboard couldn't switch to this phone. Try again."
         }
     }
 }

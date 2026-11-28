@@ -59,7 +59,7 @@ int restarts = 0, statusCalls = 0, otaCalls = 0, uiCalls = 0, selectCalls = 0, a
 PointerMode restartMode;
 std::string lastSelect, lastUiPhone;
 bool lastSelectNull = false, selectResult = true;
-const char* setHwResult = nullptr;
+hw::SetResult setHwResult = hw::SetResult::Ok;
 hw::Patch lastHw;
 Command lastAction;
 
@@ -76,7 +76,7 @@ void fresh(PointerMode mode) {
   hooks.ota = [](const std::string&, const std::string&) { otaCalls++; };
   uiCalls = selectCalls = actionCalls = 0;
   selectResult = true;
-  setHwResult = nullptr;
+  setHwResult = hw::SetResult::Ok;
   hooks.selectPhone = [](const Command& c) { selectCalls++; lastSelect = c.phoneId; lastSelectNull = c.phoneNull; return selectResult; };
   hooks.ui = [](const Command& c) { uiCalls++; lastUiPhone = c.uiPhone; };
   hooks.setHw = [](const hw::Patch& p) { lastHw = p; return setHwResult; };
@@ -379,10 +379,15 @@ static void test_select_phone_and_set_hw_hooks() {
   submit(readFixtureCmd("set_hw")); run();
   TEST_ASSERT_TRUE(sink.last.ok);
   TEST_ASSERT_EQUAL(16, *lastHw.ledPin);
-  setHwResult = "set_hw: led pin not usable";
+  setHwResult = hw::SetResult::Rejected;  // e.g. an LED on a USB pin
   submit(env(ID1, R"({"op":"set_hw","ledPin":20})")); run();
   TEST_ASSERT_FALSE(sink.last.ok);
   TEST_ASSERT_EQUAL_STRING("bad_command", sink.last.err.c_str());
+  // a valid request the Clicker could not store (NVS write failed) is not the hub's fault: internal
+  setHwResult = hw::SetResult::SaveFailed;
+  submit(env(ID2, R"({"op":"set_hw","ledPin":16})")); run();
+  TEST_ASSERT_FALSE(sink.last.ok);
+  TEST_ASSERT_EQUAL_STRING("internal", sink.last.err.c_str());
 }
 static void test_action_hook_only_for_hid_commands_that_run() {
   fresh(PointerMode::Touch);

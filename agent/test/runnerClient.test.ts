@@ -2,7 +2,7 @@ import { RUNNER_HEARTBEAT_MS, RunnerToWorker, type StartAgentRun } from "@esp-au
 import startFixture from "@esp-auto/contracts/fixtures/StartAgentRun.agent.json" with { type: "json" };
 import byPhoneFixture from "@esp-auto/contracts/fixtures/StartAgentRun.by_phone.json" with { type: "json" };
 import { describe, expect, it } from "vitest";
-import { backoffDelay, phoneKeyOf, phoneLabelOf, RunnerClient, runnerSocketUrl, type Timers, type WsLike } from "../src/runnerClient.js";
+import { backoffDelay, HANDSHAKE_TIMEOUT_MS, phoneKeyOf, phoneLabelOf, RunnerClient, runnerSocketUrl, type Timers, type WsLike } from "../src/runnerClient.js";
 
 class FakeTimers implements Timers {
   now = 0;
@@ -224,7 +224,7 @@ describe("RunnerClient", () => {
     ws().deliver({ t: "start", run: run({ runId: "run_a", rigId: "rig_1", phoneId: "ph_1", phoneName: "iQOO" }) });
     ws().deliver({ t: "start", run: run({ runId: "run_b", rigId: "rig_1", phoneId: "ph_2", phoneName: "iPhone" }) });
     expect(ws().messages.at(-1)).toEqual({ t: "rejected", runId: "run_b", error: "busy",
-      detail: 'run run_a is using the Clicker on "iQOO"; a Clicker works on one phone at a time' });
+      detail: 'run run_a is using the Tappet Keyboard on "iQOO"; a Keyboard works on one phone at a time' });
     ws().deliver({ t: "start", run: run({ runId: "run_c", rigId: "rig_2", phoneId: "ph_3", phoneName: "Pixel" }) });
     expect(ws().messages.at(-1)).toEqual({ t: "accepted", runId: "run_c" });
     expect(started.map((s) => s.input.runId)).toEqual(["run_a", "run_c"]);
@@ -247,7 +247,7 @@ describe("RunnerClient", () => {
     expect(logs).toContain("run run_a started on the phone on hub rig_1 (agent)");
     ws().deliver({ t: "start", run: run({ runId: "run_b", rigId: "rig_1", phoneId: "ph_1", phoneName: "iQOO" }) });
     expect(ws().messages.at(-1)).toMatchObject({ t: "rejected", runId: "run_b", error: "busy" });
-    expect(JSON.stringify(ws().messages.at(-1))).not.toMatch(/\brig\b|board/);
+    expect(JSON.stringify(ws().messages.at(-1))).not.toMatch(/\brig\b|\bboard\b|Clicker/);
   });
 
   it("phoneKeyOf and phoneLabelOf fall back to the hub for an older Worker", () => {
@@ -327,6 +327,45 @@ describe("RunnerClient", () => {
     timers.advance(RUNNER_HEARTBEAT_MS * 4 + 1000);
     expect(first.closed).toMatchObject({ code: 4000 });
     expect(sockets.length).toBeGreaterThan(1);
+  });
+
+  it("a socket that never opens is closed after 15 s and retried with the usual backoff", () => {
+    const { client, sockets, ws, timers, logs } = setup({ random: () => 1 });
+    client.start();
+    const first = ws();
+    timers.advance(HANDSHAKE_TIMEOUT_MS - 1);
+    expect(first.closed).toBeNull();
+    timers.advance(1);
+    expect(first.closed).toMatchObject({ code: 4000 });
+    expect(first.onclose).toBeNull();
+    expect(logs.at(-2)).toContain("within 15 s");
+    expect(timers.pending).toEqual([{ in: 1000, every: undefined }]);
+    timers.advance(1000);
+    expect(sockets).toHaveLength(2);
+    // The next try still backs off further when it hangs too.
+    timers.advance(HANDSHAKE_TIMEOUT_MS);
+    expect(ws().closed).toMatchObject({ code: 4000 });
+    expect(timers.pending).toEqual([{ in: 2000, every: undefined }]);
+  });
+
+  it("the handshake timer is cleared once the socket opens, closes or the client stops", () => {
+    const opened = setup();
+    opened.client.start();
+    opened.ws().open();
+    expect(opened.timers.pending).toEqual([{ in: RUNNER_HEARTBEAT_MS, every: RUNNER_HEARTBEAT_MS }]);
+    opened.timers.advance(HANDSHAKE_TIMEOUT_MS * 2);
+    expect(opened.ws().closed).toBeNull();
+    expect(opened.sockets).toHaveLength(1);
+
+    const failed = setup();
+    failed.client.start();
+    failed.ws().drop();
+    expect(failed.timers.pending).toEqual([{ in: 1000, every: undefined }]);
+
+    const stopped = setup();
+    stopped.client.start();
+    stopped.client.stop();
+    expect(stopped.timers.pending).toEqual([]);
   });
 
   it("invalid frames are ignored; an unreadable start that names a runId is rejected bad_request", () => {

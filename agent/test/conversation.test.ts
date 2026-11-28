@@ -6,9 +6,11 @@ import type { StartAgentRun } from "@esp-auto/contracts";
 import { FakeHub } from "@esp-auto/core/testing";
 import { describe, expect, it } from "vitest";
 import { CHAT_CONTEXT_LIMIT, chatKey, Chats, chatWindowMs, DEFAULT_CHAT_MINUTES } from "../src/conversation.js";
-import { promptText } from "../src/prompt.js";
-import { type QueryFn, runAgent } from "../src/runner.js";
+import { promptText, staticPrompt } from "../src/prompt.js";
+import { type QueryFn, rulesKey, runAgent } from "../src/runner.js";
 
+/** The rules a run on the test phone (Android, no approvals) records, for chats seeded by hand. */
+const RULES = rulesKey(staticPrompt("android"));
 const task = (prompt: string, over: Partial<StartAgentRun> = {}): StartAgentRun =>
   ({ runId: `run_${prompt.length}`, rigId: "rig_01", phoneId: "ph_01", phoneName: "iQOO", kind: "agent", prompt, platform: "android", ...over });
 
@@ -49,6 +51,24 @@ describe("chats", () => {
     expect(chats.continued(task("x")).link).toMatchObject({ sessionId: "s1", tasks: 2, contextTokens: 5000 });
   });
 
+  it("a chat begun under other rules (prompt or tools) is not continued", () => {
+    const chats = new Chats(null, 60 * 60_000, () => 1);
+    chats.record(task("a"), "s1", 100, 0, "rulesA");
+    expect(chats.continued(task("b"), "rulesA").link?.sessionId).toBe("s1");
+    expect(chats.continued(task("b"), "rulesB")).toEqual({ why: "the agent's rules changed since the last task" });
+    chats.record(task("a"), "s0", 100);
+    expect(chats.continued(task("b"), "rulesA").link).toBeUndefined();
+  });
+
+  it("the runner records the rules, so the next task under the same rules continues", async () => {
+    const chats = new Chats(null, 60 * 60_000, () => 1);
+    const { q, seen } = fakeSdk(ok);
+    await run(task("first"), chats, q);
+    await run(task("second"), chats, q);
+    expect(seen[1]!.resume).toBe("s1");
+    expect(chats.continued(task("x"), "other")).toEqual({ why: "the agent's rules changed since the last task" });
+  });
+
   it("a continued task reports only its own cost (the SDK's figure covers the whole chat)", async () => {
     const chats = new Chats(null, 60 * 60_000, () => 1);
     const costs = [0.05, 0.06];
@@ -83,7 +103,7 @@ describe("chats", () => {
 
   it("a session that cannot be resumed costs nothing: the task runs in a fresh chat", async () => {
     const chats = new Chats(null, 60 * 60_000, () => 1);
-    chats.record(task("a"), "gone", 100);
+    chats.record(task("a"), "gone", 100, 0, RULES);
     const { q, seen } = fakeSdk((o) => (o.resume ? [result("error_during_execution", "", ["No conversation found with session ID: gone"])] : ok()));
     const out = await run(task("next"), chats, q);
     expect(seen.map((o) => o.resume)).toEqual(["gone", undefined]);
@@ -91,9 +111,23 @@ describe("chats", () => {
     expect(chats.continued(task("x")).link?.sessionId).toBe("s1");
   });
 
+  it("a fresh chat after a failed resume does not inherit the old session's cost", async () => {
+    const chats = new Chats(null, 60 * 60_000, () => 1);
+    chats.record(task("a"), "gone", 100, 0.4, RULES);
+    const resumeFailed = { type: "result", subtype: "error_during_execution", result: "", is_error: true, num_turns: 1,
+      errors: ["No conversation found"], total_cost_usd: 0.7 } as unknown as SDKMessage;
+    // The fresh session starts (init) and answers, but ends without a result message: no cost of its own.
+    const { q, seen } = fakeSdk((o) => (o.resume ? [resumeFailed] : [init("?"), assistant("Working.")]));
+    await run(task("next"), chats, q);
+    expect(seen.map((o) => o.resume)).toEqual(["gone", undefined]);
+    const link = chats.continued(task("x")).link;
+    expect(link?.sessionId).toBe("s1");
+    expect(link?.costUsd).toBe(0);
+  });
+
   it("a resume that throws before any answer also falls back to a fresh chat", async () => {
     const chats = new Chats(null, 60 * 60_000, () => 1);
-    chats.record(task("a"), "bad", 100);
+    chats.record(task("a"), "bad", 100, 0, RULES);
     const { q, seen } = fakeSdk((o) => (o.resume ? new Error("Claude Code process exited with code 1") : ok()));
     expect((await run(task("next"), chats, q)).outcome).toBe("succeeded");
     expect(seen).toHaveLength(2);
@@ -101,7 +135,7 @@ describe("chats", () => {
 
   it("a resumed task that fails after the model answered is not retried", async () => {
     const chats = new Chats(null, 60 * 60_000, () => 1);
-    chats.record(task("a"), "s9", 100);
+    chats.record(task("a"), "s9", 100, 0, RULES);
     const { q, seen } = fakeSdk(() => [init("?"), assistant("Trying."), result("error_during_execution", "", ["boom"])]);
     expect((await run(task("next"), chats, q)).outcome).toBe("failed");
     expect(seen).toHaveLength(1);

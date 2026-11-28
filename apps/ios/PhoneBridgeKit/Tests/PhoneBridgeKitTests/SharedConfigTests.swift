@@ -13,6 +13,32 @@ final class SharedConfigTests: XCTestCase {
         XCTAssertNil(makeConfig().0.pairing)
     }
 
+    func testStartSharingWhenOpenedIsOnByDefaultAndPersists() {
+        let (config, secrets, defaults) = makeConfig()
+        XCTAssertTrue(config.autoShare)
+        XCTAssertFalse(config.sharedOnce)
+        config.autoShare = false
+        config.sharedOnce = true
+        // Another reader of the same App Group defaults (the next launch) sees both.
+        let again = SharedConfig(defaults: defaults, secrets: secrets)
+        XCTAssertFalse(again.autoShare)
+        XCTAssertTrue(again.sharedOnce)
+        again.autoShare = true
+        XCTAssertTrue(config.autoShare)
+    }
+
+    func testTheExtensionMarksSharingAsDoneOnceConnected() {
+        let (config, _, defaults) = makeConfig()
+        let writer = BroadcastStatsWriter(defaults: defaults, probe: { 0 }, available: { nil }, logURL: nil)
+        writer.started()
+        writer.state(.connecting)
+        XCTAssertFalse(config.sharedOnce)
+        writer.state(.connected)
+        XCTAssertTrue(config.sharedOnce)
+        writer.state(.stopped)
+        XCTAssertTrue(config.sharedOnce, "stays set after sharing ends")
+    }
+
     func testSaveAndLoadKeepsTokenOutOfDefaults() throws {
         let (config, secrets, defaults) = makeConfig()
         let p = try PairingPayload.parse("phonebridge://pair?u=https%3A%2F%2Fa.dev&p=ph_1&t=secret_tok")

@@ -53,11 +53,18 @@ public struct RigStatus: Codable, Equatable, Sendable {
         public var attach: String?
         /// This phone is active and the Clicker is online and connected to it over Bluetooth in its mode.
         public var clickerConnected: Bool?
+        /// Unattended (all optional): "on" | "off" | "locked" (absent = unknown, always so for an iPhone); the Clicker
+        /// holds this phone's unlock code; the hub knows where this iPhone's Start Broadcast button is.
+        public var screen: String?
+        public var passcode: Bool?
+        public var shareLearned: Bool?
 
         public init(id: String, name: String, platform: String, online: Bool = true, active: Bool, lastSeen: Int64? = nil,
-                    setup: [String: StepRecord]? = nil, attach: String? = nil, clickerConnected: Bool? = nil) {
+                    setup: [String: StepRecord]? = nil, attach: String? = nil, clickerConnected: Bool? = nil,
+                    screen: String? = nil, passcode: Bool? = nil, shareLearned: Bool? = nil) {
             self.id = id; self.name = name; self.platform = platform; self.online = online; self.active = active
             self.lastSeen = lastSeen; self.setup = setup; self.attach = attach; self.clickerConnected = clickerConnected
+            self.screen = screen; self.passcode = passcode; self.shareLearned = shareLearned
         }
     }
 
@@ -79,6 +86,15 @@ public struct RigStatus: Codable, Equatable, Sendable {
         }
     }
 
+    /// A bring-up in progress: the Clicker is waking a phone, unlocking it, opening the app or starting the sharing.
+    public struct BringUp: Codable, Equatable, Sendable {
+        public var phoneId: String
+        /// "waking" | "unlocking" | "opening_app" | "starting_share" | "checking"
+        public var step: String
+        public var startedAt: Int64
+        public init(phoneId: String, step: String, startedAt: Int64) { self.phoneId = phoneId; self.step = step; self.startedAt = startedAt }
+    }
+
     public var rigId: String
     public var paused: Bool
     public var activeRunId: String?
@@ -90,17 +106,21 @@ public struct RigStatus: Codable, Equatable, Sendable {
     public var clicker: Clicker?
     /// Only on /app/* responses: the calling phone's id.
     public var you: String?
+    /// Unattended: a bring-up running on this hub (optional; older hubs omit it).
+    public var bringUp: BringUp?
 
     public init(rigId: String, paused: Bool = false, activeRunId: String? = nil, bridge: Bridge, phone: Phone,
-                phones: [HubPhone]? = nil, clicker: Clicker? = nil, you: String? = nil) {
+                phones: [HubPhone]? = nil, clicker: Clicker? = nil, you: String? = nil, bringUp: BringUp? = nil) {
         self.rigId = rigId; self.paused = paused; self.activeRunId = activeRunId; self.bridge = bridge; self.phone = phone
-        self.phones = phones; self.clicker = clicker; self.you = you
+        self.phones = phones; self.clicker = clicker; self.you = you; self.bringUp = bringUp
     }
 
     /// The calling phone's entry.
     public var me: HubPhone? { you.flatMap { id in phones?.first { $0.id == id } } }
     /// The phone the Clicker serves now, when it isn't this one.
     public var servedElsewhere: HubPhone? { phones?.first { $0.active && $0.id != you } }
+    /// The computer is bringing this phone up (waking, unlocking, opening PhoneBridge, starting the sharing).
+    public var bringingMeUp: Bool { you != nil && bringUp?.phoneId == you }
 }
 
 // MARK: - Other /app shapes
@@ -140,6 +160,12 @@ public struct AppNewClickerResponse: Codable, Equatable, Sendable {
     }
 }
 
+/// `POST /app/bridge-token`: a fresh key for this phone's attached Clicker (the old one stops working), for `set_server`.
+public struct AppBridgeTokenResponse: Codable, Equatable, Sendable {
+    public var bridgeToken: String
+    public init(bridgeToken: String) { self.bridgeToken = bridgeToken }
+}
+
 public struct AppTestTapRequest: Codable, Equatable, Sendable {
     public var x: Double, y: Double
     public init(x: Double, y: Double) { self.x = x; self.y = y }
@@ -168,7 +194,6 @@ public struct AppApiError: Error, Equatable, Sendable {
 
     /// The server no longer knows this phone's token: it was removed from the account.
     public var isRemoved: Bool { code == "unauthorized" || status == 401 }
-    public var isBusy: Bool { code == "busy" }
     public var isNetwork: Bool { code == "network" }
 
     public static let removedMessage = "This phone was removed. Scan a new code to link it again."
@@ -177,19 +202,19 @@ public struct AppApiError: Error, Equatable, Sendable {
     public var message: String {
         if isRemoved { return Self.removedMessage }
         switch code {
-        case "network": return "Can't reach esp-auto. Check this iPhone's internet connection."
-        case "busy": return "A task is using this Clicker. Stop it or wait for it to finish."
-        case "bridge_offline": return "The Clicker is offline. Check that it is plugged in and on Wi-Fi."
+        case "network": return "Can't reach Tappet. Check this iPhone's internet connection."
+        case "busy": return "A task is using this Tappet Keyboard. Stop it or wait for it to finish."
+        case "bridge_offline": return "The Tappet Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again."
         case "paused": return "Tasks are paused on the computer. Resume them there, then try again."
-        case "timeout": return "The Clicker didn't answer in time. Try again."
-        case "bad_response": return "esp-auto sent something this app can't read. Update PhoneBridge."
+        case "timeout": return "The Tappet Keyboard didn't answer in time. Try again."
+        case "bad_response": return "Tappet sent something this app can't read. Update the Tappet app."
         // Both carry a sentence written for people ("Attach a Clicker…", "Update the Clicker to 0.3.0…").
         case "needs_clicker", "conflict":
-            return Self.plain(detail) ?? "Attach a Clicker so the AI can work on this phone."
+            return Self.plain(detail) ?? "Attach a Tappet Keyboard so the AI can work on this phone."
         case "not_found":
             // An unknown route answers not_found with "METHOD /path": an older server.
-            if let d = detail, d.hasPrefix("GET /") || d.hasPrefix("POST /") { return "esp-auto needs an update to do this." }
-            return "That Clicker isn't in your account."
+            if let d = detail, d.hasPrefix("GET /") || d.hasPrefix("POST /") { return "Tappet needs an update to do this." }
+            return "That Tappet Keyboard isn't in your account."
         default:
             return Self.plain(detail) ?? "Something went wrong. Try again."
         }
@@ -211,10 +236,12 @@ public struct AppApiClient: Sendable {
         case setupProgress = "POST /app/setup-progress"
         case attach = "POST /app/attach"
         case newClicker = "POST /app/clickers"
+        case bridgeToken = "POST /app/bridge-token"
         case useClicker = "POST /app/use-clicker"
         case detach = "POST /app/detach"
         case testTap = "POST /app/test-tap"
         case activity = "GET /app/activity"
+        case sharePrompt = "POST /app/share-prompt"
 
         public var method: String { String(rawValue.split(separator: " ")[0]) }
         public var path: String { String(rawValue.split(separator: " ")[1]) }
@@ -222,15 +249,19 @@ public struct AppApiClient: Sendable {
 
     public let origin: URL
     public let token: String
-    private let session: URLSession
+    let session: URLSession
 
-    public init(origin: URL, token: String, session: URLSession = URLSession(configuration: .ephemeral)) {
+    /// One session for every client: the app makes a client per poll (every 2–3 s), and a session per client would open
+    /// a new connection (and TLS handshake) each time and is never invalidated.
+    public static let defaultSession = URLSession(configuration: .ephemeral)
+
+    public init(origin: URL, token: String, session: URLSession = AppApiClient.defaultSession) {
         self.origin = origin
         self.token = token
         self.session = session
     }
 
-    public init(pairing: PairingPayload, session: URLSession = URLSession(configuration: .ephemeral)) {
+    public init(pairing: PairingPayload, session: URLSession = AppApiClient.defaultSession) {
         self.init(origin: pairing.origin, token: pairing.token, session: session)
     }
 
@@ -257,6 +288,12 @@ public struct AppApiClient: Sendable {
     public func status() async throws(AppApiError) -> RigStatus { try await call(.status) }
     public func activity() async throws(AppApiError) -> AppActivity { try await call(.activity) }
 
+    /// Where screen sharing stands on this iPhone (shown: iOS's Start Broadcast sheet is up; stopped: sharing ended while
+    /// the app was in front) → 204.
+    public func sharePrompt(_ state: SharePromptRequest.State) async throws(AppApiError) {
+        _ = try await send(.sharePrompt, body: Self.encode(SharePromptRequest(state)))
+    }
+
     /// Reports one onboarding step → 204.
     public func setupProgress(_ report: SetupReport) async throws(AppApiError) {
         _ = try await send(.setupProgress, body: Self.encode(report))
@@ -269,6 +306,15 @@ public struct AppApiClient: Sendable {
 
     /// A brand-new Clicker: created, attached to this phone, its server settings returned once.
     public func newClicker() async throws(AppApiError) -> AppNewClickerResponse { try await call(.newClicker) }
+
+    /// A fresh key for this phone's attached Clicker (the old one stops working). needs_clicker without one.
+    public func bridgeToken() async throws(AppApiError) -> AppBridgeTokenResponse { try await call(.bridgeToken) }
+
+    /// The origin a Clicker is given in `set_server` for this esp-auto: the link's origin, without a trailing slash.
+    public var setupOrigin: String {
+        let s = origin.absoluteString
+        return s.hasSuffix("/") ? String(s.dropLast()) : s
+    }
 
     /// "Use it here": this phone's Clicker serves this phone now.
     public func useClicker() async throws(AppApiError) -> RigStatus { try await call(.useClicker) }

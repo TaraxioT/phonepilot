@@ -6,6 +6,7 @@ import {
 import { performAction } from "@esp-auto/core";
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
 import type { Env } from "../env.js";
+import { frameMeta } from "../hub/frames.js";
 import { workflowDeps } from "./runs.js";
 
 export interface RecipeRunParams {
@@ -69,10 +70,6 @@ const MAX_APPROVAL_POLLS = Math.ceil(APPROVAL_TTL_MS / APPROVAL_POLL_MS) + 2;
 const REPAIRABLE: ActionError[] = ["text_not_found", "expect_timeout"];
 
 const defaultPointerMode = (r: Recipe): PointerMode => (r.platform === "ios" ? "abs_mouse" : "touch");
-const meta = (f: Frame): FrameMeta => {
-  const { jpeg: _jpeg, ...rest } = f;
-  return rest;
-};
 /** performAction only reads w/h of lastFrame; step results can't carry the JPEG. */
 const asFrame = (m: FrameMeta): Frame => ({ ...m, jpeg: new Uint8Array() });
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -80,8 +77,8 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const FAILURE_TEXT: Record<string, string> = {
   text_not_found: "The AI couldn't find the text on the screen.",
   expect_timeout: "The screen never showed what the routine expected.",
-  phone_offline: "The phone isn't connected. Open PhoneBridge on it.",
-  bridge_offline: "The Clicker is offline. Check that it is plugged in and on Wi-Fi.",
+  phone_offline: "The phone isn't connected. Open Tappet on it.",
+  bridge_offline: "The Tappet Keyboard is offline. Check that it is plugged in and on Wi-Fi.",
   paused: "The AI was stopped on this phone.",
   approval_denied: "You declined this step.",
   approval_required: "This step needs your approval.",
@@ -174,7 +171,7 @@ export async function runRecipe(p: RecipeRunParams, deps: RecipeRunDeps, step: S
         const err = res.ok ? {} : { error: res.error, detail: res.detail };
         await deps.emit({ type: "action", action, ok: res.ok, ...err });
         await deps.emit({ type: "recipe_step", index: i, ok: res.ok, ...(res.ok ? {} : { error: res.error }) });
-        return { ok: res.ok, ...err, ...(res.frame ? { frame: meta(res.frame) } : {}) };
+        return { ok: res.ok, ...err, ...(res.frame ? { frame: frameMeta(res.frame) } : {}) };
       });
       if (out.frame) lastFrame = out.frame;
       if (!out.ok) failure = { index: i, error: out.error ?? "bridge_error", detail: out.detail ?? "" };

@@ -4,10 +4,12 @@
 //   (phonebridge://pair?u=&p=&t=).
 // - Android: the App Link opens PhoneBridge directly; landing here means the app isn't installed.
 // - A computer: show the same link as a code for the phone's camera.
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { useLocation } from "react-router";
-import { QrCode } from "../components/QrCode";
 import { Button, Card, PhoneGlyph } from "../components/ui";
+
+/** The QR library loads only when a code is shown, in its own chunk. */
+const QrCode = lazy(() => import("../components/QrCode").then((m) => ({ default: m.QrCode })));
 
 /** `#p=<phoneId>&t=<token>`, or the older `#r=<rigId>&t=<token>` (still accepted: the server resolves by token). */
 export type Pairing = { phoneId?: string; rigId?: string; token: string };
@@ -46,33 +48,37 @@ export function Pair() {
   return (
     <div className="pair">
       <main className="pair-body">
-        <p className="wordmark pair-mark">esp-auto</p>
+        <p className="wordmark pair-mark">Tappet</p>
         {!pairing ? (
           <Card className="pair-card">
             <h1 className="title">This link is incomplete</h1>
-            <p>Make a new one: on the computer, open esp-auto and press Add phone.</p>
+            <p>Make a new one: on the computer, open Tappet and press Add phone.</p>
           </Card>
         ) : device === "iphone" ? (
           <Card className="pair-card">
             <span className="pair-glyph"><PhoneGlyph platform="ios" size={48} /></span>
-            <h1 className="title">Link this iPhone to esp-auto</h1>
-            <p>PhoneBridge links the iPhone, then shows you how to let the AI see the screen.</p>
-            <Button kind="primary" size="lg" href={appPairingUri(origin, pairing)}>Open in PhoneBridge</Button>
-            <p className="muted">Nothing happens? PhoneBridge isn't on this iPhone yet. Ask whoever set up esp-auto to install it, then scan the code again.</p>
+            <h1 className="title">Link this iPhone to Tappet</h1>
+            <p>Tappet links the iPhone, then shows you how to let the AI see the screen.</p>
+            <Button kind="primary" size="lg" href={appPairingUri(origin, pairing)}>Open in Tappet</Button>
+            <p className="muted">Nothing happens? The Tappet app isn't on this iPhone yet. Ask whoever set up Tappet to install it, then scan the code again.</p>
           </Card>
         ) : device === "android" ? (
           <Card className="pair-card">
             <span className="pair-glyph"><PhoneGlyph platform="android" size={48} /></span>
-            <h1 className="title">Get PhoneBridge first</h1>
-            <p>With PhoneBridge installed, this link opens it and links the phone by itself. Install it, then scan the code on the computer again.</p>
-            <p className="muted">Ask whoever set up esp-auto for the PhoneBridge app.</p>
-            <Button kind="secondary" href={appPairingUri(origin, pairing)}>Open in PhoneBridge</Button>
+            <h1 className="title">Get the Tappet app first</h1>
+            <p>With Tappet installed, this link opens it and links the phone by itself. Install it, then scan the code on the computer again.</p>
+            <p className="muted">Ask whoever set up Tappet for the Tappet app.</p>
+            <Button kind="secondary" href={appPairingUri(origin, pairing)}>Open in Tappet</Button>
           </Card>
         ) : (
           <Card className="pair-card">
             <h1 className="title">Open this link on the phone</h1>
-            <p>Scan this with the phone's camera. PhoneBridge opens and links the phone.</p>
-            <div className="pair-qr"><QrCode value={`${origin}/pair${hash}`} label="Code for the phone's camera" /></div>
+            <p>Scan this with the phone's camera. Tappet opens and links the phone.</p>
+            <div className="pair-qr">
+              <Suspense fallback={<div className="qr qr-loading" aria-hidden />}>
+                <QrCode value={`${origin}/pair${hash}`} label="Code for the phone's camera" />
+              </Suspense>
+            </div>
           </Card>
         )}
         <p className="pair-foot">This page doesn't send the link's code anywhere.</p>

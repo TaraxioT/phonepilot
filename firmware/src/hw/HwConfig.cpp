@@ -28,6 +28,7 @@ std::string serialize(const Config& c) {
   if (c.detected) { JsonArray a = d["det"].to<JsonArray>(); a.add(c.detSda); a.add(c.detScl); a.add(c.detAddr); }
   d["l"] = c.led == LedMode::None ? "none" : c.led == LedMode::Ws2812 ? "ws2812" : "auto";
   if (c.led == LedMode::Ws2812) d["lp"] = c.ledPin;
+  d["f"] = c.flip;  // fw 0.3.6; absent (older firmware's value) reads as flipped
   std::string out;
   serializeJson(d, out);
   return out;
@@ -70,6 +71,7 @@ Config parse(const std::string& s) {
     uint8_t p;
     if (pinField(d["lp"], p)) { c.led = LedMode::Ws2812; c.ledPin = p; }
   }
+  if (d["f"].is<bool>()) c.flip = d["f"].as<bool>();
   return c;
 }
 
@@ -103,18 +105,21 @@ const char* apply(const Config& cur, const Patch& p, bool octalPsram, Config& ou
     if (p.ledPin) return "set_hw: ledPin with led:none";
     c.led = LedMode::None;
   } else if ((p.ws2812 && *p.ws2812) || p.ledPin) {
-    c.ledPin = p.ledPin.value_or(cur.led == LedMode::Ws2812 ? cur.ledPin : kBoardLedPin);
+    c.ledPin = p.ledPin.value_or(cur.led == LedMode::Ws2812 ? cur.ledPin : octalPsram ? kDevkitLedPin : kBoardLedPin);
     c.led = LedMode::Ws2812;
   }
   if (c.led == LedMode::Ws2812) {
     if (!pinUsable(c.ledPin, octalPsram)) return "set_hw: led pin not usable";
     if (c.screen == ScreenMode::Pins && (c.ledPin == c.sda || c.ledPin == c.scl)) return "set_hw: led pin is an I2C pin";
   }
+  if (p.flip) c.flip = *p.flip;
   out = c;
   return nullptr;
 }
 
-void resolveLed(const Config& c, Report& r) {
+int autoLedPin(bool octalPsram) { return octalPsram ? kDevkitLedPin : -1; }
+
+void resolveLed(const Config& c, Report& r, bool octalPsram) {
   r.ws2812 = false;
   r.ledPin = 0;
   r.rgbOrder = false;
@@ -124,6 +129,9 @@ void resolveLed(const Config& c, Report& r) {
   } else if (c.led == LedMode::Auto && r.screen && r.sda == kBoardSda && r.scl == kBoardScl) {
     r.ws2812 = true;  // the board identified by its screen wiring carries its RGB LED on GPIO39
     r.ledPin = kBoardLedPin;
+  } else if (c.led == LedMode::Auto && autoLedPin(octalPsram) >= 0) {
+    r.ws2812 = true;  // N16R8 bench board: its large RGB LED, with or without a screen
+    r.ledPin = (uint8_t)autoLedPin(octalPsram);
   }
   if (r.ws2812 && r.screen && (r.ledPin == r.sda || r.ledPin == r.scl)) { r.ws2812 = false; r.ledPin = 0; }
   r.rgbOrder = r.ws2812 && r.ledPin == kBoardLedPin;
@@ -134,6 +142,7 @@ std::string reportJson(const Report& r) {
   if (r.screen) {
     JsonObject s = d["screen"].to<JsonObject>();
     s["sda"] = r.sda; s["scl"] = r.scl; s["addr"] = r.addr; s["w"] = kScreenW; s["h"] = kScreenH;
+    if (r.flip) s["flip"] = *r.flip;
   } else {
     d["screen"] = nullptr;
   }

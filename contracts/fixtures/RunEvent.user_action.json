@@ -1,0 +1,10 @@
+{
+  "type": "user_action",
+  "cmd": {
+    "op": "tap",
+    "x": 0.42,
+    "y": 0.61,
+    "holdMs": 60
+  },
+  "ok": true
+}

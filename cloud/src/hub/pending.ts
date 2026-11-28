@@ -24,8 +24,12 @@ interface Entry {
 export class Pending {
   private readonly map = new Map<string, Entry>();
 
-  /** Registers `id` before the request is sent; rejects with `onTimeout` after `timeoutMs`, after calling `expired`. */
+  /**
+   * Registers `id` before the request is sent; rejects with `onTimeout` after `timeoutMs`, after calling `expired`.
+   * Reusing an id that is still waiting supersedes it: the old waiter's timer stops and it rejects with internal.
+   */
   wait<T>(id: string, ws: WebSocket, timeoutMs: number, onTimeout: HubErrorCode, detail: string, expired?: () => void): Promise<T> {
+    this.reject(id, new HubError("internal", "superseded"));
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.map.delete(id);

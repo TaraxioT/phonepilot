@@ -54,18 +54,21 @@ public struct A11yNode: Codable, Equatable, Sendable {
     public var cls: String
     public var clickable: Bool, editable: Bool
     public var x: Double, y: Double, w: Double, h: Double
+    /// State flags (Android); absent means not applicable or false. `checked` is present only on checkable nodes.
+    public var checked: Bool?, selected: Bool?, focused: Bool?, disabled: Bool?
 }
 
 public struct PhoneHello: Codable, Equatable, Sendable {
     public struct Screen: Codable, Equatable, Sendable { public var w: Int, h: Int; public init(w: Int, h: Int) { self.w = w; self.h = h } }
     public struct Caps: Codable, Equatable, Sendable {
         public var ocr: Bool, a11y: Bool, findPointer: Bool, clipboard: Bool
-        /// Android-only capabilities (tree/wait events, save to gallery, launch by name); absent means false.
-        public var events: Bool?, saveImage: Bool?, launch: Bool?
+        /// Android-only capabilities (tree/wait events, save to gallery, launch by name, wake_req/state); absent means
+        /// false. The iPhone never sets `wake`: its only socket lives in the screen-sharing extension.
+        public var events: Bool?, saveImage: Bool?, launch: Bool?, wake: Bool?
         public init(ocr: Bool, a11y: Bool, findPointer: Bool, clipboard: Bool,
-                    events: Bool? = nil, saveImage: Bool? = nil, launch: Bool? = nil) {
+                    events: Bool? = nil, saveImage: Bool? = nil, launch: Bool? = nil, wake: Bool? = nil) {
             self.ocr = ocr; self.a11y = a11y; self.findPointer = findPointer; self.clipboard = clipboard
-            self.events = events; self.saveImage = saveImage; self.launch = launch
+            self.events = events; self.saveImage = saveImage; self.launch = launch; self.wake = wake
         }
     }
     public var platform: Platform
@@ -126,7 +129,7 @@ public struct FrameRequest: Codable, Equatable, Sendable {
     public var settleMs: Int
     public var findPointer: FindPointer?
 
-    public init(id: String, maxSide: Int = 1024, quality: Double = 0.7, ocr: Bool = true, a11y: Bool = false,
+    public init(id: String, maxSide: Int = 1024, quality: Double = 0.7, ocr: Bool = true, a11y: Bool = true,
                 settleMs: Int = 300, findPointer: FindPointer? = nil) {
         self.id = id; self.maxSide = maxSide; self.quality = quality; self.ocr = ocr; self.a11y = a11y
         self.settleMs = settleMs; self.findPointer = findPointer
@@ -141,7 +144,7 @@ public struct FrameRequest: Codable, Equatable, Sendable {
         maxSide = try c.decodeIfPresent(Int.self, forKey: .maxSide) ?? 1024
         quality = try c.decodeIfPresent(Double.self, forKey: .quality) ?? 0.7
         ocr = try c.decodeIfPresent(Bool.self, forKey: .ocr) ?? true
-        a11y = try c.decodeIfPresent(Bool.self, forKey: .a11y) ?? false
+        a11y = try c.decodeIfPresent(Bool.self, forKey: .a11y) ?? true
         settleMs = try c.decodeIfPresent(Int.self, forKey: .settleMs) ?? 300
         findPointer = try c.decodeIfPresent(FindPointer.self, forKey: .findPointer)
         try check((256...1600).contains(maxSide), "maxSide")
@@ -171,12 +174,18 @@ public struct FrameResponse: Codable, Equatable, Sendable {
     public var ocr: [OcrBox]
     public var a11y: [A11yNode]?
     public var pointer: NormPoint??
+    /// Foreground app (Android package / iOS bundle id) when the phone knows it; at most 200 characters.
+    public var fg: String?
+    /// True when the image is blank because the foreground app hides itself from screen sharing.
+    public var hidden: Bool?
 
-    public init(id: String, ts: Int64, w: Int, h: Int, jpegB64: String, ocr: [OcrBox], a11y: [A11yNode]? = nil, pointer: NormPoint?? = .none) {
+    public init(id: String, ts: Int64, w: Int, h: Int, jpegB64: String, ocr: [OcrBox], a11y: [A11yNode]? = nil, pointer: NormPoint?? = .none,
+                fg: String? = nil, hidden: Bool? = nil) {
         self.id = id; self.ts = ts; self.w = w; self.h = h; self.jpegB64 = jpegB64; self.ocr = ocr; self.a11y = a11y; self.pointer = pointer
+        self.fg = fg; self.hidden = hidden
     }
 
-    enum CodingKeys: String, CodingKey { case t, id, ts, w, h, jpegB64, ocr, a11y, pointer }
+    enum CodingKeys: String, CodingKey { case t, id, ts, w, h, jpegB64, ocr, a11y, pointer, fg, hidden }
 
     public init(from decoder: Decoder) throws {
         try checkType(decoder, "frame")
@@ -193,6 +202,9 @@ public struct FrameResponse: Codable, Equatable, Sendable {
         } else {
             pointer = .none
         }
+        fg = try c.decodeIfPresent(String.self, forKey: .fg)
+        hidden = try c.decodeIfPresent(Bool.self, forKey: .hidden)
+        try check((fg?.utf16.count ?? 0) <= 200, "fg")
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -210,6 +222,8 @@ public struct FrameResponse: Codable, Equatable, Sendable {
         case .some(.none): try c.encodeNil(forKey: .pointer)
         case .some(.some(let p)): try c.encode(p, forKey: .pointer)
         }
+        try c.encodeIfPresent(fg, forKey: .fg)
+        try c.encodeIfPresent(hidden, forKey: .hidden)
     }
 }
 

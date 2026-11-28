@@ -17,13 +17,15 @@ import { z } from "zod";
 export const HubErrorCode = z.enum(["bridge_offline", "phone_offline", "paused", "busy", "timeout", "unsupported_on_platform",
   "bad_request", "unauthorized", "not_found", "not_implemented", "internal", "runner_offline",
   /** The phone has no attached, active Clicker, so the AI can't work on it. */
-  "needs_clicker"]);
+  "needs_clicker",
+  /** The phone is locked and could not be unlocked (no unlock code on the Clicker, the code was refused, or too many tries). */
+  "phone_locked"]);
 export type HubErrorCode = z.infer<typeof HubErrorCode>;
 
 export const HUB_ERROR_STATUS: Record<HubErrorCode, number> = {
   bad_request: 400, unauthorized: 401, not_found: 404, paused: 409, busy: 429, unsupported_on_platform: 422,
   internal: 500, not_implemented: 501, bridge_offline: 503, phone_offline: 503, runner_offline: 503, timeout: 504,
-  needs_clicker: 409,
+  needs_clicker: 409, phone_locked: 409,
 };
 
 export class HubError extends Error {

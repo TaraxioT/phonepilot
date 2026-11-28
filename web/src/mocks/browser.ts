@@ -6,6 +6,7 @@ import { network } from "virtual:msw";
 import { createMockDb, type Scenario } from "./db";
 import { DevPanel } from "./DevPanel";
 import { createMock } from "./handlers";
+import { setUsbOpener } from "../serial";
 
 const SCENARIO_KEY = "esp.sim.scenario";
 const SCENARIOS: Scenario[] = ["first-run", "two-phones", "working"];
@@ -49,6 +50,8 @@ export async function enableMocks() {
   const mock = createMock(createMockDb(scenario), { autoplay: true });
   network.configure({ handlers: mock.handlers });
   await network.enable();
+  // "Set up over USB" talks to the simulated Clicker (the dev panel picks which), not to a real port.
+  setUsbOpener(mock.usb.open);
   const el = document.createElement("div");
   el.id = "sim-root";
   document.body.appendChild(el);

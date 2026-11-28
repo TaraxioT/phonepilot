@@ -32,6 +32,8 @@ constexpr Consumer kConsumer[] = {
   {"NEXT", 0x00B5},       // Scan Next Track
   {"PREV", 0x00B6},       // Scan Previous Track
   {"EJECT", 0x00B8},      // Eject (iOS: toggles the on-screen keyboard)
+  {"POWER", 0x0030},      // Power (fw 0.3.5): locks a phone whose screen is on, wakes one whose screen is off. Inside the
+                          // consumer report's declared 0x000-0x3FF range, so the report map is unchanged (F-5, F-56).
 };
 }  // namespace
 

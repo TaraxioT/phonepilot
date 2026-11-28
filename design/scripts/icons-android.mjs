@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Generates Android vector drawables (design/icons/android/ic_<name>.xml) from the Neo stroke icons in design/icons/*.svg.
+// Generates Android vector drawables (apps/android/app/src/main/res/drawable/ic_<name>.xml) from the Neo stroke icons
+// in design/icons/*.svg, writing straight into the app.
 // Handles exactly what the Neo icons use: <path d> and <rect x y width height rx>, stroked (2 units, round caps/joins)
 // unless the element says fill="currentColor" stroke="none". Colour is black; tint it in Compose (Icon(tint = …)).
 // Usage: node design/scripts/icons-android.mjs
@@ -8,7 +9,7 @@ import { dirname, join, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "icons");
-const out = join(dir, "android");
+const out = join(dir, "..", "..", "apps", "android", "app", "src", "main", "res", "drawable");
 mkdirSync(out, { recursive: true });
 
 const attr = (tag, name) => (new RegExp(`\\s${name}="([^"]*)"`).exec(tag) || [])[1];
@@ -45,5 +46,5 @@ ${items.join("\n")}
 </vector>
 `;
   writeFileSync(join(out, `${name}.xml`), xml);
-  console.log(`${file} → android/${name}.xml (${items.length} paths)`);
+  console.log(`${file} → apps/android/app/src/main/res/drawable/${name}.xml (${items.length} paths)`);
 }

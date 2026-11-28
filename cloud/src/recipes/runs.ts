@@ -55,7 +55,7 @@ export async function startRecipeRun(env: Env, i: { phoneId?: string | undefined
   const runId = newRunId();
   const hub = hubFor(env, clickerId);
   // The Clicker's DeviceHub owns "one run per Clicker" for agent and recipe runs alike (lane C ruling 7).
-  if (!(await hub.claimRun(runId))) throw new RecipeConflict("A task is already using this Clicker. Stop it or wait for it to finish.");
+  if (!(await hub.claimRun(runId))) throw new RecipeConflict("A task is already using this Tappet Keyboard. Stop it or wait for it to finish.");
   try {
     await insertRun(env.DB, { id: runId, rigId: clickerId, kind: "recipe", status: "queued", prompt: null,
       recipeId: recipe.id, recipeVersion: version, summary: null, startedAt: Date.now(), endedAt: null, phoneId: phone.id, phoneName: phone.name });

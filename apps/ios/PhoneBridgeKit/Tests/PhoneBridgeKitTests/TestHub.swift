@@ -52,7 +52,6 @@ final class TestHub: @unchecked Sendable {
     private var pending: [Conn] = []
     private var waiters: [CheckedContinuation<Conn, Never>] = []
     private let lock = NSLock()
-    private var headers: [ObjectIdentifier: (String?, String?)] = [:]
 
     init() throws {
         let ws = NWProtocolWebSocket.Options()
@@ -116,4 +115,38 @@ func withTimeout<T: Sendable>(_ seconds: Double, _ op: @escaping @Sendable () as
         g.cancelAll()
         return r
     }
+}
+
+/// Plain-TCP server that answers every request with one raw HTTP response and closes: stands in for the Worker refusing
+/// a WebSocket upgrade (a removed phone's token gets `401 unauthorized` before any socket exists).
+final class RawHTTPServer: @unchecked Sendable {
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "rawhttp")
+    private let lock = NSLock()
+    private var count = 0
+
+    init(status: Int, reason: String, body: String) throws {
+        let response = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\n"
+            + "Connection: close\r\n\r\n\(body)"
+        listener = try NWListener(using: .tcp, on: .any)
+        let ready = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
+        listener.newConnectionHandler = { [weak self] nw in
+            self?.lock.withLock { self?.count += 1 }
+            nw.start(queue: self?.queue ?? .main)
+            // Read the request head, then answer and close.
+            nw.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { _, _, _, _ in
+                nw.send(content: Data(response.utf8), completion: .contentProcessed { _ in nw.cancel() })
+            }
+        }
+        listener.start(queue: queue)
+        _ = ready.wait(timeout: .now() + 5)
+    }
+
+    /// Requests received so far.
+    var requests: Int { lock.withLock { count } }
+
+    func url(path: String) -> URL { URL(string: "ws://127.0.0.1:\(listener.port!.rawValue)\(path)")! }
+
+    func stop() { listener.cancel() }
 }

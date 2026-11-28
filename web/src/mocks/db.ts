@@ -2,6 +2,7 @@
 // phones, hubs (a Clicker with its phones, or one phone alone), runs by phone. Seeded from contracts/fixtures; every
 // record leaves through its contract schema (handlers.ts), so a shape drift fails loudly.
 import {
+  type BringUp,
   clickerFeatures,
   type ClickerHw,
   type PhoneSummary,
@@ -30,11 +31,29 @@ export type MockPhone = {
   /** Whether it shares its screen (setup "screen" done): snapshots fail with phone_offline until it does. */
   sharing: boolean;
   scene: Scene; appVer: string;
+  // ── unattended (all optional, so older literals in tests stay valid) ──
+  /** What the screen really shows: on, dark, or the lock screen. Android reports it; an iPhone stops sharing when not on. */
+  power?: "on" | "off" | "locked";
+  /** The unlock code the simulated Clicker holds for this phone (never leaves the mock). */
+  passcode?: string;
+  /** iPhone: the hub knows where Start Sharing is. */
+  shareLearned?: boolean;
+  /** Text typed into the open chat's message field; what was typed on the lock screen. */
+  typed?: string;
+  /** The last tap or swipe on the phone, drawn on the next live frames. */
+  touch?: { x: number; y: number; x2?: number; y2?: number; at: number };
+  /** Dev switches: wake can't reach the phone; the saved unlock code is wrong; Teach can't find the button. */
+  unreachable?: boolean;
+  wrongCode?: boolean;
+  teachFails?: boolean;
+  unlockTries?: number;
 };
 export type MockClicker = {
   id: string; name: string; fw: string; online: boolean; activePhoneId: string | null; lastSeen: number | null; hw?: ClickerHw;
+  /** The key its set_server carries (setup over USB); never shown. */
+  bridgeToken?: string;
 };
-export type MockHub = { paused: boolean; activeRunId: string | null };
+export type MockHub = { paused: boolean; activeRunId: string | null; bringUp?: BringUp | null };
 export type MockDb = {
   phones: MockPhone[];
   clickers: MockClicker[];
@@ -46,6 +65,11 @@ export type MockDb = {
   seq: number;
   frameN: number;
   now: () => number;
+  /** How long each simulated bring-up step takes (ms); tests make it tiny. */
+  bringUpStepMs: number;
+  /** Commands closer together than this are refused with 429 busy (a dev switch; 0 = off). */
+  commandGapMs: number;
+  lastCommandAt: number;
 };
 
 export type Scenario = "first-run" | "two-phones" | "working";
@@ -96,8 +120,13 @@ export function hubStatus(db: MockDb, hubId: string): RigStatus {
         ...(active.online ? { screen: active.platform === "ios" ? { w: 1206, h: 2622 } : { w: 1260, h: 2800 } } : {}) }
       : { online: false, lastSeen: null },
     phones: phones.map((p) => ({ id: p.id, name: p.name, platform: p.platform, online: p.online, active: p.id === activeId, lastSeen: p.lastSeen,
-      setup: p.setup, attach: clicker ? p.attachState : null, clickerConnected: connected(p) })),
+      setup: p.setup, attach: clicker ? p.attachState : null, clickerConnected: connected(p),
+      // Android's PhoneBridge reports its screen; an iPhone doesn't (absent = unknown).
+      ...(p.platform === "android" && p.online ? { screen: p.power ?? "on" } : {}),
+      ...(clicker && clickerFeatures(clicker.fw).unlock ? { passcode: !!p.passcode } : {}),
+      ...(p.platform === "ios" ? { shareLearned: !!p.shareLearned } : {}) })),
     clicker: clicker ? { id: clicker.id, name: clicker.name, fw: clicker.fw, features: clickerFeatures(clicker.fw), ...(clicker.hw ? { hw: clicker.hw } : {}) } : null,
+    bringUp: h.bringUp ?? null,
   });
 }
 
@@ -131,9 +160,10 @@ export function createMockDb(scenario: Scenario = "two-phones", now: () => numbe
   const t = now();
   const db: MockDb = {
     phones: [], clickers: [], hubs: new Map(), runs: [], events: new Map(), recipes: [], seq: 100, frameN: 0, now,
+    bringUpStepMs: 700, commandGapMs: 0, lastCommandAt: 0,
     runner: { online: true, host: "Mac", version: "esp-auto-runner/0.2.0", connectedAt: t - 600_000, lastSeenAt: t - 5_000, activeRunIds: [] },
   };
-  db.clickers.push({ id: "clk_f429", name: "Clicker F429", fw: "0.3.0", online: true, activePhoneId: null, lastSeen: t - 3_000,
+  db.clickers.push({ id: "clk_f429", name: "Tappet Keyboard F429", fw: "0.3.5", online: true, activePhoneId: null, lastSeen: t - 3_000,
     hw: { screen: { sda: 41, scl: 40, addr: 60, w: 72, h: 40 }, led: "ws2812", ledPin: 39 } });
   if (scenario === "first-run") {
     seedRecipes(db, t, null);
@@ -185,6 +215,7 @@ export function createMockDb(scenario: Scenario = "two-phones", now: () => numbe
     db.runs.push(Run.parse({ id, rigId: "clk_f429", kind: "agent", status: "running", prompt: "Turn on Do Not Disturb", recipeId: null, recipeVersion: null,
       summary: null, startedAt: t - 20_000, endedAt: null, phoneId: iqoo.id, phoneName: iqoo.name }));
     hub(db, "clk_f429").activeRunId = id;
+    iqoo.scene = "dnd";
     const events: RunEvent[] = [
       { type: "status", status: "running" },
       { type: "agent_text", text: "Opening Settings." },

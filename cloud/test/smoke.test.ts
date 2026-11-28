@@ -21,9 +21,9 @@ describe("worker skeleton", () => {
     expect(res.status).toBe(401);
   });
 
-  it("GET / returns the placeholder HTML", async () => {
+  it("GET / serves web/dist/index.html (the built website, or scripts/ensure-web-dist.mjs's placeholder)", async () => {
     const res = await exports.default.fetch("https://esp-auto.test/");
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain("esp-auto");
+    expect(await res.text()).toContain("<title>Tappet</title>");
   });
 });

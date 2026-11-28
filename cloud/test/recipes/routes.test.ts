@@ -78,6 +78,19 @@ describe("recipe storage", () => {
     expect((await api(`/api/recipes/${id}`, put(draft({ platform: "android" })))).status).toBe(400);
   });
 
+  it("every hub error comes back as ApiError with a bare detail (no \"<code>: \" prefix), as on /api/*", async () => {
+    const id = await createRecipe();
+    const wrong = await api(`/api/recipes/${id}`, put(draft({ platform: "android" })));
+    expect(wrong.status).toBe(400);
+    expect(await wrong.json()).toEqual({ error: "bad_request", detail: "This routine is for an iPhone." });
+    const gone = await api("/api/recipes/nope");
+    expect(gone.status).toBe(404);
+    expect(await gone.json()).toEqual({ error: "not_found", detail: "That routine isn't there any more." });
+    const agentGone = await internal("/internal/recipes", post({ runId: "run_z", recipeId: "nope", draft: draft() }));
+    expect(agentGone.status).toBe(404);
+    expect(await agentGone.json()).toEqual({ error: "not_found", detail: "That routine isn't there any more." });
+  });
+
   it("GET /api/recipes lists summaries", async () => {
     const id = await createRecipe(draft({ name: "Listed" }));
     const res = await api("/api/recipes");

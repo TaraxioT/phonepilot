@@ -1,6 +1,7 @@
 // Per-run tool state. One RunState per runAgent call.
 import type { A11yNode, Frame, OcrBox, TreeSnapshot } from "@esp-auto/contracts";
 import { type TreeSupport, treeView, usefulNodes, viewSize } from "@esp-auto/core";
+import type { OwnerAction } from "../userActions.js";
 
 /**
  * The latest screen Claude was told about: a screenshot (with OCR and maybe a layout) or a layout read from the
@@ -40,12 +41,46 @@ export class RunState {
   approvedToken: string | null = null;
   /** Set by the finish tool; runAgent prefers it over the SDK result. */
   finish: { outcome: "succeeded" | "failed"; summary: string } | undefined;
+  /** Phone tool calls this run, finish excluded: a run that gives up before any of them has not looked at the phone. */
+  phoneCalls = 0;
+  /** Set when finish turned down a failure that came before any phone tool call; the next failure is accepted. */
+  blindFailureNudged = false;
 
   /**
    * Set when retries for an offline phone or Clicker ran out, or the hub said needs_clicker; cleared by the next tool call
    * that reaches them. The summary is what the user reads when the run ends on it.
    */
   offline: { code: "phone_offline" | "bridge_offline" | "needs_clicker"; summary: string } | undefined;
+
+  /**
+   * What the person did on the phone by hand since the AI was last told (USER_ACTIONS_HEADER on the hub's answers), oldest
+   * first. The hub client adds to it; the phone tools' wrapper drains it after each tool call.
+   */
+  private ownerActions: OwnerAction[] = [];
+  /**
+   * True once the person used the phone after the last look: observation and prevLayout were dropped, so pointer tools,
+   * tap_text and the approval gate wait for a fresh look, and the next layout is a full list rather than a diff.
+   * Cleared by the next look.
+   */
+  viewStale = false;
+
+  addOwnerActions(actions: OwnerAction[]): void {
+    if (actions.length) this.ownerActions.push(...actions);
+  }
+
+  /** The queued owner actions (oldest first), emptying the queue. */
+  takeOwnerActions(): OwnerAction[] {
+    const out = this.ownerActions;
+    this.ownerActions = [];
+    return out.sort((a, b) => a.ts - b.ts);
+  }
+
+  /** The person changed the screen: what the AI last saw no longer describes it. The view space itself stays. */
+  invalidateView(): void {
+    this.observation = undefined;
+    this.prevLayout = undefined;
+    this.viewStale = true;
+  }
 
   /** Last time the run showed signs of life (an SDK message, a tool starting or ending, an approval poll). */
   lastProgressAt = Date.now();
@@ -63,6 +98,7 @@ export class RunState {
   /** Records a frame whose image was returned to Claude. */
   shown(frame: Frame): void {
     const view = this.ensureView(frame);
+    this.viewStale = false;
     this.lastFrame = frame;
     this.observation = { source: "image", w: frame.w, h: frame.h, ocr: frame.ocr,
       ...(frame.a11y ? { a11y: frame.a11y } : {}), ...(frame.hidden !== undefined ? { hidden: frame.hidden } : {}), ...(frame.fg ? { fg: frame.fg } : {}) };
@@ -72,6 +108,7 @@ export class RunState {
   /** Records a tree Claude was told about as text (no image). */
   observed(tree: TreeSnapshot): void {
     const view = this.ensureView(tree);
+    this.viewStale = false;
     const v = treeView(tree);
     this.observation = { source: "tree", w: tree.w, h: tree.h, ocr: [], a11y: v.a11y, ...(tree.fg ? { fg: tree.fg } : {}) };
     this.prevLayout = { ...(tree.fg ? { fg: tree.fg } : {}), ...view, nodes: usefulNodes(tree.a11y) };

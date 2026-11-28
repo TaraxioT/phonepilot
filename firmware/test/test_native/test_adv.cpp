@@ -1,5 +1,5 @@
 // F-46: the setup service UUID is in the scan response in every pointer mode and advertising state; the primary advert
-// keeps flags, appearance, HID UUID and the name. Pure payload construction (hid/AdvPayload).
+// keeps flags, appearance, HID UUID and the name (shortened to `Tappet Keyboard` from 0.3.6, F-57). Pure payload construction (hid/AdvPayload).
 #include <unity.h>
 #include <cstring>
 #include "hid/AdvPayload.h"
@@ -67,11 +67,13 @@ static void test_adv_every_mode_and_state() {
       TEST_ASSERT_TRUE(findAd(p.adv, 0x03, d, n));  // complete 16-bit UUIDs
       TEST_ASSERT_EQUAL_UINT32(2, n);
       TEST_ASSERT_EQUAL_HEX16(0x1812, (uint16_t)(d[0] | d[1] << 8));
-      TEST_ASSERT_TRUE(findAd(p.adv, 0x09, d, n));  // complete local name
-      TEST_ASSERT_EQUAL_UINT32(name.size(), n);
-      TEST_ASSERT_EQUAL_INT(0, memcmp(name.data(), d, n));
+      // fw 0.3.6 (F-57): "Tappet Keyboard F429-<M>" does not fit; the shortened name is exactly the prefix.
+      TEST_ASSERT_FALSE(findAd(p.adv, 0x09, d, n));
+      TEST_ASSERT_TRUE(findAd(p.adv, 0x08, d, n));  // shortened local name
+      TEST_ASSERT_EQUAL_UINT32(15, n);
+      TEST_ASSERT_EQUAL_INT(0, memcmp("Tappet Keyboard", d, n));
       TEST_ASSERT_EQUAL_CHAR(m == PointerMode::Touch ? 'T' : m == PointerMode::AbsMouse ? 'A' : 'R', name.back());
-      TEST_ASSERT_EQUAL_STRING_LEN("Clicker-F429-", name.c_str(), 13);
+      TEST_ASSERT_EQUAL_STRING("Tappet Keyboard F429-", name.substr(0, name.size() - 1).c_str());
       TEST_ASSERT_FALSE(findAd(p.adv, 0x07, d, n));  // the setup UUID is not (and cannot fit) in the primary advert
     }
   }

@@ -21,7 +21,7 @@ describe("fixtures", () => {
     const names = new Set(valid.map((v) => v.schema));
     for (const s of ["CmdEnvelope", "DeviceAck", "BridgeHello", "BridgeEvent", "PhoneHello", "FrameRequest", "FrameResponse",
       "FrameError", "ClipboardSet", "PhoneAck", "Action", "Recipe", "RecipeDraft", "RunEvent", "StoredRunEvent", "RigStatus",
-      "CommandInput", "StartAgentRun"]) {
+      "CommandInput", "StartAgentRun", "RunnerToWorker", "WorkerToRunner", "RunnerStatus"]) {
       expect(names, s).toContain(s);
     }
   });
@@ -111,4 +111,39 @@ describe("contract change 2026-11-12 (lane W)", () => {
     expect(C.UiMessage.parse({ t: "event", event }).t).toBe("event");
     expect(C.UiMessage.safeParse(status).success).toBe(false); // bare payloads are not valid UI messages
   });
+});
+
+// "Either side" (2026-11-25): setup over USB.
+test("serialSetupLine writes one setup line and fills defaults", () => {
+  expect(C.serialSetupLine({ op: "status" })).toBe('setup {"op":"status"}');
+  expect(C.serialSetupLine({ op: "set_wifi", ssid: "Cafe" })).toBe('setup {"op":"set_wifi","ssid":"Cafe","password":""}');
+  expect(() => C.serialSetupLine({ op: "claim", phoneId: "ph_1" } as never)).toThrow();
+});
+test("parseSerialSetupLine reads the Clicker's setup lines and skips everything else", () => {
+  expect(C.parseSerialSetupLine("setup-ok set_wifi\r")).toEqual({ t: "ok", op: "set_wifi" });
+  expect(C.parseSerialSetupLine("setup-err bad_json")).toEqual({ t: "err", code: "bad_json" });
+  expect(C.parseSerialSetupLine("setup-err nonsense")).toBeNull();
+  expect(C.parseSerialSetupLine('setup-status {"fw":"0.3.4","mode":"touch","wifi":"unset","server":"unset","bleConnected":false,"name":"Clicker-F429","pairing":true}'))
+    .toEqual({ t: "status", status: { fw: "0.3.4", mode: "touch", wifi: "unset", server: "unset", bleConnected: false, name: "Clicker-F429", pairing: true } });
+  expect(C.parseSerialSetupLine('setup-networks {"networks":[{"ssid":"Home","rssi":-40,"secure":true}]}'))
+    .toEqual({ t: "networks", networks: [{ ssid: "Home", rssi: -40, secure: true }] });
+  expect(C.parseSerialSetupLine("setup-status {not json")).toBeNull();
+  expect(C.parseSerialSetupLine("[  1234][I][WsClient.cpp:88] connected")).toBeNull();
+  expect(C.parseSerialSetupLine("")).toBeNull();
+});
+
+// The Keyboard's Bluetooth name (fw 0.3.6).
+test("clickerIdFromName reads the id from every generation of the Bluetooth name", () => {
+  expect(C.clickerIdFromName("Tappet Keyboard F429-A")).toBe("F429");
+  expect(C.clickerIdFromName("Tappet Keyboard f429")).toBe("F429");
+  expect(C.clickerIdFromName("Clicker-3B9D-T")).toBe("3B9D");
+  expect(C.clickerIdFromName("Clicker-3B9D")).toBe("3B9D");
+  expect(C.clickerIdFromName("PhoneBridge-00AF-R")).toBe("00AF");
+  for (const no of ["Tappet Keyboard", "Tappet Keyboard F4", "Tappet Keyboard F429-AB", "Office F429", "Clicker", "", null, undefined]) {
+    expect(C.clickerIdFromName(no), String(no)).toBeNull();
+  }
+  expect(C.isClickerBleName("Tappet Keyboard")).toBe(true);
+  expect(C.isClickerBleName("Tappet Keyboard F429-A")).toBe(true);
+  expect(C.isClickerBleName("Clicker-F429-T")).toBe(true);
+  expect(C.isClickerBleName("Magic Keyboard")).toBe(false);
 });

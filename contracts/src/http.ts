@@ -10,8 +10,8 @@
 //   POST /api/recipes/:id/run       RunRecipeRequest → StartRunResponse
 //   WS   /api/rigs/:rigId/ws        server → client: UiMessage (JSON text); "ping"/"pong" keepalive is plain text
 import { z } from "zod";
-import { RunKind, RunStatus, RigStatus, StoredRunEvent } from "./api.js";
-import { ClickerFeatures, ClickerHw, PointerMode } from "./device.js";
+import { BringUp, RunKind, RunStatus, RigStatus, StoredRunEvent } from "./api.js";
+import { ClickerFeatures, ClickerHw, DeviceCommand, PointerMode } from "./device.js";
 import { FrameResponse, Platform } from "./phone.js";
 import { SetupProgress } from "./setup.js";
 import { Recipe, RecipeDraft } from "./recipe.js";
@@ -60,7 +60,59 @@ export const PhoneSummary = z.object({ id: z.string(), name: z.string(), platfor
     fw: z.string().optional(), features: ClickerFeatures.optional(), updateTo: z.string().optional() }),
   activeRunId: z.string().nullable(), paused: z.boolean(),
   /** The newest task on this phone, for the sidebar's last-activity line. */
-  lastActivity: z.object({ runId: z.string(), text: z.string(), status: RunStatus, at: Ts }).nullable() });
+  lastActivity: z.object({ runId: z.string(), text: z.string(), status: RunStatus, at: Ts }).nullable(),
+  // ── unattended (2026-11-25); all defaulted, so older summaries stay valid ──
+  /** The phone's screen as its app reports it; "unknown" when it doesn't (iPhone). */
+  screen: z.enum(["on", "off", "locked", "unknown"]).default("unknown"),
+  /** supported = the phone's Clicker can keep and type an unlock code (fw ≥ UNLOCK_FW); saved = it holds one for this phone. */
+  unlock: z.object({ supported: z.boolean(), saved: z.boolean() }).default({ supported: false, saved: false }),
+  /**
+   * Whether screen sharing can start with nobody there. not_needed = this phone shares without a per-session step
+   * (Android) · ready = the hub knows where this iPhone's Start Broadcast button is · needs_learning = it doesn't yet:
+   * start sharing by hand once, then POST …/learn-share.
+   */
+  autoShare: z.enum(["not_needed", "ready", "needs_learning"]).default("not_needed"),
+  /** The bring-up running for this phone now, if any ("Waking iQOO…"). */
+  bringUp: BringUp.nullable().default(null) });
+
+// Unattended: remote control, waking, unlock code (route table in contracts/src/api.ts)
+/** POST /api/phones/:phoneId/live-frame. A small, fast frame for the remote-control view: no OCR, no layout, no settle. */
+export const LiveFrameRequest = z.object({ maxSide: z.number().int().min(256).max(1280).default(720), quality: z.number().min(0.3).max(0.9).default(0.5) });
+/** Response headers of live-frame (the body is the JPEG): pixel size of the frame and when the phone took it (ms). */
+export const LIVE_FRAME_HEADERS = { w: "x-frame-w", h: "x-frame-h", ts: "x-frame-ts" } as const;
+/**
+ * POST /api/phones/:phoneId/wake. Runs a bring-up and answers when it ended: the screen is on, the phone is unlocked
+ * (unlock false = don't type the unlock code) and its screen reaches the hub. 409 phone_locked when it stays locked;
+ * 503 phone_offline / bridge_offline when the phone or the Clicker can't be reached; needs_clicker without one.
+ * The same bring-up runs by itself, at most once a minute per phone, when a task or routine asks for the screen and the
+ * phone is offline, dark or locked.
+ */
+export const WakePhoneRequest = z.object({ unlock: z.boolean().default(true) });
+/**
+ * POST /api/phones/:phoneId/unlock (no body) and POST /internal/rigs/:rigId/unlock: wake the screen, bring up the code
+ * prompt and type the unlock code (use it when a lock screen is on view). A phone that reports its state and is not
+ * locked is left alone: success, nothing typed. 409 phone_locked when the Clicker holds no code for the phone,
+ * UNLOCK_MAX_ATTEMPTS is used up, or the hub has stopped trying after repeated failures (the sentence says which).
+ * 409 paused for the AI's route while the AI is stopped; 429 busy for the person's commands while a wake or unlock runs.
+ *
+ * POST /api/phones/:phoneId/learn-share, iPhone only, while it is sharing its screen: the hub opens PhoneBridge, taps its
+ * "Stop sharing" button, reads where iOS's sheet puts the Stop Broadcast button (Start Broadcast sits in the same place)
+ * and closes the sheet again without stopping. With x and y it skips all that and stores the point given.
+ */
+export const LearnShareRequest = z.object({ x: z.number().min(0).max(1).optional(), y: z.number().min(0).max(1).optional() });
+/** PUT /api/phones/:phoneId/passcode. Printable ASCII, "" forgets it. Passed straight to the Clicker (set_secret), which
+ *  must be online; the server keeps nothing. 422 unsupported_on_platform with "Update the Clicker…" on older firmware. */
+export const SetPasscodeRequest = z.object({ passcode: z.string().max(64).regex(/^[\x20-\x7E]*$/) });
+/**
+ * What the person did on the phone from the website since the AI's last request, oldest first, at most
+ * USER_ACTIONS_MAX (older ones are dropped). `type` text longer than 200 characters is cut. Sent to the AI as the
+ * USER_ACTIONS_HEADER response header (encodeURIComponent of the UserActions JSON) on every /internal/rigs/:rigId/*
+ * answer to a request that carried the run's runId, and removed from the hub once sent. No header = nothing happened.
+ */
+export const UserAction = z.object({ ts: Ts, cmd: DeviceCommand, ok: z.boolean() });
+export const UserActions = z.object({ actions: z.array(UserAction).max(20) });
+export const USER_ACTIONS_HEADER = "x-user-actions";
+export const USER_ACTIONS_MAX = 20;
 /** GET /api/phones — oldest first (the order phones were added). */
 export const PhoneListResponse = z.object({ phones: z.array(PhoneSummary) });
 /** A Clicker of the account. activePhoneId = the phone it serves now; phoneIds = every phone attached to it. */
@@ -171,6 +223,12 @@ export type CreatePhoneResponse = z.infer<typeof CreatePhoneResponse>;
 export type RenamePhoneRequest = z.infer<typeof RenamePhoneRequest>;
 export type PhoneSummary = z.infer<typeof PhoneSummary>;
 export type PhoneListResponse = z.infer<typeof PhoneListResponse>;
+export type LiveFrameRequest = z.infer<typeof LiveFrameRequest>;
+export type WakePhoneRequest = z.infer<typeof WakePhoneRequest>;
+export type SetPasscodeRequest = z.infer<typeof SetPasscodeRequest>;
+export type LearnShareRequest = z.infer<typeof LearnShareRequest>;
+export type UserAction = z.infer<typeof UserAction>;
+export type UserActions = z.infer<typeof UserActions>;
 export type ClickerSummary = z.infer<typeof ClickerSummary>;
 export type ClickerListResponse = z.infer<typeof ClickerListResponse>;
 export type SaveScreenshotResponse = z.infer<typeof SaveScreenshotResponse>;

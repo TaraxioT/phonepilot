@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes, useParams } from "react-router";
 import { AppShell } from "./components/AppShell";
+import { ControlView } from "./routes/ControlView";
 import { History } from "./routes/History";
 import { Home, NotFound } from "./routes/Home";
 import { Pair } from "./routes/Pair";
@@ -21,6 +22,7 @@ export function AppRoutes() {
       <Route element={<AppShell />}>
         <Route index element={<Home />} />
         <Route path="phones/:phoneId" element={<PhoneView />} />
+        <Route path="phones/:phoneId/screen" element={<ControlView />} />
         <Route path="routines" element={<Routines />} />
         <Route path="routines/new" element={<NewRoutine />} />
         <Route path="routines/:id" element={<Routine />} />

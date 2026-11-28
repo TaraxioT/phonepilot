@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.job
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -35,6 +36,7 @@ import java.util.concurrent.TimeUnit
  * Close codes follow [HubClose]: 4005 (moved to another hub) reconnects at once with the same token and calls
  * [onMoved]; 4004 (phone removed) or a refused token stops for good and calls [onRemoved]. Other failures reconnect
  * with backoff 1→30 s until [stop].
+ * Right after each hello, [onOpened] runs (the screen `state` goes out there); [send] sends anything else unasked.
  */
 class HubClient(
     private val context: Context,
@@ -44,6 +46,7 @@ class HubClient(
     private val protocol: PhoneProtocol,
     private val onMoved: () -> Unit = {},
     private val onRemoved: () -> Unit = {},
+    private val onOpened: (HubClient) -> Unit = {},
 ) {
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -56,6 +59,8 @@ class HubClient(
     @Volatile private var reconnectNow = false
     /** The phone is gone from the account: never reconnect. */
     @Volatile private var removed = false
+    /** The socket once its hello went out; null while connecting or closed. */
+    @Volatile private var open: WebSocket? = null
     private var loop: Job? = null
     private val cm = context.getSystemService(ConnectivityManager::class.java)
     private var network: Network? = null
@@ -91,11 +96,15 @@ class HubClient(
     fun stop() {
         stopped = true
         runCatching { cm?.unregisterNetworkCallback(netCallback) }
+        open = null
         ws?.close(1000, "stopped")
         ws = null
         loop?.cancel()
         PhoneState.update { it.copy(hub = if (it.hub == PhoneState.Hub.REMOVED) it.hub else PhoneState.Hub.OFF) }
     }
+
+    /** Sends [text] on the open socket. False while connecting or closed (the next hello's [onOpened] catches up). */
+    fun send(text: String): Boolean = open?.send(text) ?: false
 
     /** Throws the current socket away; its failure callback ends this connection and the loop reconnects at once. */
     private fun drop(why: String) {
@@ -113,14 +122,17 @@ class HubClient(
             .build()
         val live = Liveness(Messages.PING_INTERVAL_MS, Messages.PONG_TIMEOUT_MS)
         var watchdog: Job? = null
-        // This connection's requests: cancelled when the socket ends, so a pending wait_req stops with it.
-        val requests = SupervisorJob(scope.coroutineContext.job)
+        // This connection's requests: a child scope of the service's, cancelled when the socket ends, so a pending
+        // wait_req stops with it. Supervised, so one failed request doesn't cancel the others.
+        val requestScope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext.job))
         ws = http.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 backoff.reset()
                 live.opened(SystemClock.elapsedRealtime())
                 Log.i(TAG, "open")
                 webSocket.send(Messages.encode(hello())) // every (re)connect: the hub marks the phone online
+                open = webSocket
+                runCatching { onOpened(this@HubClient) }.onFailure { Log.w(TAG, "after hello", it) }
                 PhoneState.update { it.copy(hub = PhoneState.Hub.CONNECTED, lastError = null) }
                 watchdog = scope.launch {
                     while (isActive) {
@@ -139,7 +151,7 @@ class HubClient(
                 if (text == Messages.PONG) return
                 // One coroutine per request: PhoneProtocol runs frames one at a time but tree reads, waits and
                 // clipboard writes alongside them, so a 60 s wait_req never holds up a frame.
-                scope.launch(requests) {
+                requestScope.launch {
                     val reply = protocol.handle(text) ?: return@launch
                     if (!webSocket.send(reply)) Log.w(TAG, "send failed (${reply.length} chars)")
                 }
@@ -158,13 +170,13 @@ class HubClient(
                     HubClose.Next.REMOVED -> gone()
                     HubClose.Next.BACKOFF -> Unit
                 }
-                done("closed $code $reason")
+                done(webSocket, "closed $code $reason")
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 val code = response?.code
                 if (HubClose.onRefused(code) == HubClose.Next.REMOVED) gone()
-                done("failure ${code ?: ""} ${t.javaClass.simpleName}: ${t.message}")
+                done(webSocket, "failure ${code ?: ""} ${t.javaClass.simpleName}: ${t.message}")
             }
 
             private fun gone() {
@@ -173,13 +185,14 @@ class HubClient(
                 onRemoved()
             }
 
-            private fun done(why: String) {
+            private fun done(webSocket: WebSocket, why: String) {
                 Log.i(TAG, why)
+                if (open === webSocket) open = null
                 watchdog?.cancel()
-                requests.cancel()
-                PhoneState.update {
-                    it.copy(hub = if (it.hub == PhoneState.Hub.REMOVED) it.hub else PhoneState.Hub.CONNECTING,
-                        lastError = if (it.hub == PhoneState.Hub.REMOVED) it.lastError else why)
+                requestScope.cancel()
+                // After stop() the service already said OFF; the close handshake must not turn it back to CONNECTING.
+                if (HubClose.showsReconnecting(stopped, removed)) PhoneState.update {
+                    if (it.hub == PhoneState.Hub.REMOVED) it else it.copy(hub = PhoneState.Hub.CONNECTING, lastError = why)
                 }
                 closed.complete(Unit)
             }

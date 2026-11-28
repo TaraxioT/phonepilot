@@ -5,4 +5,13 @@
         <item name="android:windowBackground">@color/neo_canvas</item>
         <item name="android:colorAccent">@color/neo_accent</item>
     </style>
+    <!-- WakeActivity: nothing of ours on screen, no open/close animation. -->
+    <style name="Theme.PhoneBridge.Wake" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
 </resources>

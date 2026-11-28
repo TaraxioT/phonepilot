@@ -43,7 +43,6 @@ class PhoneChannel {
   private retry = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
-  connected = false;
   constructor(readonly phoneId: string, private readonly on: () => SocketHandlers | null) {}
 
   retain() {
@@ -54,7 +53,6 @@ class PhoneChannel {
   }
 
   private setConnected(v: boolean) {
-    this.connected = v;
     this.on()?.connected(this.phoneId, v);
   }
 
@@ -104,7 +102,6 @@ class PhoneChannel {
     const ws = this.socket;
     this.socket = null;
     ws?.close();
-    this.connected = false;
   }
 }
 

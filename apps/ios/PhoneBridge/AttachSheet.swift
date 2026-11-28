@@ -24,8 +24,8 @@ final class AttachController: AttachPrompts {
     @ObservationIgnored private var wifiAnswer: CheckedContinuation<WifiAnswer, Never>?
     @ObservationIgnored private var mouseAnswer: CheckedContinuation<Bool, Never>?
     @ObservationIgnored private var targetShown: CheckedContinuation<Void, Never>?
-    @ObservationIgnored private var tapped: CheckedContinuation<Bool, Never>?
-    @ObservationIgnored private var tapToken = UUID()
+    /// Armed when the target appears, before the tap is asked for: the Keyboard's tap lands before its ack comes back.
+    @ObservationIgnored private let tapLatch = TestTapLatch()
     @ObservationIgnored private let picker = ClickerPicker()
 
     func start(_ entry: AttachEntry, model: AppModel) {
@@ -37,7 +37,7 @@ final class AttachController: AttachPrompts {
         guard let api = model.api else {
             // Nothing to report to: there is no link.
             log.error("start(\(String(describing: entry), privacy: .public)) refused: this iPhone isn't linked (no pairing)")
-            phase = .failed(AttachFailure(message: "This iPhone isn't linked to esp-auto. Scan the code on the computer's Add phone screen first."))
+            phase = .failed(AttachFailure(message: "This iPhone isn't linked to Tappet. Scan the code on the computer's Add phone screen first."))
             return
         }
         log.notice("""
@@ -97,10 +97,13 @@ final class AttachController: AttachPrompts {
         Log.attach.notice("cancel (\(why, privacy: .public)): run \(self.run == nil ? "idle" : "running", privacy: .public), phase \(String(describing: self.phase), privacy: .public)")
         run?.cancel()
         run = nil
+        // The flow holds this controller strongly (as its prompts): drop it, or the closed sheet's controller, flow and
+        // accessory session never go away.
+        flow = nil
         wifiAnswer?.resume(returning: .cancel); wifiAnswer = nil
         mouseAnswer?.resume(returning: false); mouseAnswer = nil
         targetShown?.resume(); targetShown = nil
-        tapped?.resume(returning: false); tapped = nil
+        tapLatch.cancel()
         wifiPrompt = nil; askingMouse = false; showTarget = false
     }
 
@@ -133,32 +136,22 @@ final class AttachController: AttachPrompts {
         await withCheckedContinuation { targetShown = $0 }
     }
 
-    /// The full-screen target appeared.
+    /// The full-screen target appeared: from now on a tap on it counts, also one that lands before the flow waits.
     func targetAppeared() {
+        tapLatch.arm()
         targetShown?.resume()
         targetShown = nil
     }
 
     func tapLanded(within timeout: Duration) async -> Bool {
-        let token = UUID()
-        tapToken = token
-        let landed = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
-            tapped = c
-            Task { [weak self] in
-                try? await Task.sleep(for: timeout)
-                guard let self, self.tapToken == token else { return }
-                self.tapped?.resume(returning: false)
-                self.tapped = nil
-            }
-        }
+        let landed = await tapLatch.wait(timeout: timeout)
         showTarget = false
         return landed
     }
 
     /// The Clicker's tap reached the target.
     func targetTapped() {
-        tapped?.resume(returning: true)
-        tapped = nil
+        tapLatch.tapped()
     }
 
     func phoneSSID() async -> String? { await PhoneWifi.currentSSID() }
@@ -183,7 +176,7 @@ struct AttachSheet: View {
                 .padding(Space.gutter)
             }
             .background(Neo.surface)
-            .navigationTitle(request.entry == .finish ? "Finish attaching" : "Attach Clicker")
+            .navigationTitle(request.entry == .finish ? "Finish attaching" : "Attach Tappet Keyboard")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -196,7 +189,9 @@ struct AttachSheet: View {
         .presentationDragIndicator(.visible)
         .overlay(alignment: .top) { Rectangle().fill(Neo.border).frame(height: Border.strong).ignoresSafeArea() }
         .onAppear { controller.start(request.entry, model: model) }
-        .onDisappear { controller.cancel("sheet disappeared") }
+        // A full-screen cover (the test tap's target) hides the sheet and SwiftUI may report that as a disappearance:
+        // that is not the sheet closing, so the attach goes on.
+        .onDisappear { if !controller.showTarget { controller.cancel("sheet disappeared") } }
         .onChange(of: controller.phase) { _, p in if p == .cancelled { dismiss() } }
         .sheet(isPresented: Binding(get: { controller.wifiPrompt != nil }, set: { if !$0 { controller.answerWifi(.cancel) } })) {
             if let prompt = controller.wifiPrompt {
@@ -217,8 +212,8 @@ struct AttachSheet: View {
         HStack(alignment: .center, spacing: Space.s4) {
             ClickerGlyph(state: controller.phase == .done ? .attached : .base, size: Size.glyphHero).foregroundStyle(Neo.ink)
             Text(request.entry == .finish
-                 ? "The computer attached a Clicker to this iPhone. Finish the Bluetooth part here."
-                 : "Keep the Clicker plugged in and close to this iPhone.")
+                 ? "The computer attached a Tappet Keyboard to this iPhone. Finish attaching it here."
+                 : "Keep the Tappet Keyboard plugged in and close to this iPhone.")
                 .neo(.body).foregroundStyle(Neo.inkMuted).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -230,19 +225,41 @@ struct AttachSheet: View {
             Card { waitingLine }
         case .pickMouse:
             Card(label: "One more pick") {
-                Text("The Clicker restarted for this iPhone. Pick it once more so iOS connects it.")
+                Text("The Tappet Keyboard restarted for this iPhone. Pick it once more so iOS connects it.")
                     .neo(.body).foregroundStyle(Neo.ink).fixedSize(horizontal: false, vertical: true)
             }
         case .settings(let bt):
             Card(label: "In Settings") {
                 VStack(alignment: .leading, spacing: Space.s3) {
-                    Text("Open Settings → Bluetooth and tap \(Text(bt ?? "the Clicker whose name ends in -A").bold()).")
-                        .neo(.body).foregroundStyle(Neo.ink).fixedSize(horizontal: false, vertical: true)
-                    Text("Then come back. This step ticks by itself once the Clicker is connected.")
+                    Group {
+                        if let bt {
+                            Text("Open Settings → Bluetooth and tap \(Text(bt).bold()).")
+                        } else {
+                            Text("Open Settings → Bluetooth and tap \(ClickerFirmware.bluetoothNameFallback).")
+                        }
+                    }
+                    .neo(.body).foregroundStyle(Neo.ink).fixedSize(horizontal: false, vertical: true)
+                    if let bt, let former = ClickerFirmware.formerBluetoothName(bt) {
+                        Text("iOS may still list it under its old name, \(former).")
+                            .neo(.small).foregroundStyle(Neo.inkMuted).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text("Then come back. This step ticks by itself once the Tappet Keyboard is connected.")
                         .neo(.small).foregroundStyle(Neo.inkMuted).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: Space.s3) {
                         StatusDot(state: .attaching)
-                        Text("Waiting for the Clicker").neo(.small).foregroundStyle(Neo.inkMuted)
+                        Text("Waiting for the Tappet Keyboard").neo(.small).foregroundStyle(Neo.inkMuted)
+                    }
+                }
+            }
+        case .waitingOnline(let text):
+            Card(label: "On the computer") {
+                VStack(alignment: .leading, spacing: Space.s3) {
+                    Text(text).neo(.body).foregroundStyle(Neo.ink).fixedSize(horizontal: false, vertical: true)
+                    Text("This step ticks by itself once the Tappet Keyboard is online.")
+                        .neo(.small).foregroundStyle(Neo.inkMuted).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: Space.s3) {
+                        StatusDot(state: .attaching)
+                        Text("Waiting for the Tappet Keyboard").neo(.small).foregroundStyle(Neo.inkMuted)
                     }
                 }
             }
@@ -250,7 +267,7 @@ struct AttachSheet: View {
             Card {
                 HStack(spacing: Space.s4) {
                     Stamp(state: .done, size: Size.stampLarge)
-                    Text("The Clicker is attached. The AI can tap on this iPhone now.").neo(.bodyStrong).foregroundStyle(Neo.ink)
+                    Text("Ready. The AI can tap and type on this phone.").neo(.bodyStrong).foregroundStyle(Neo.ink)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -259,7 +276,7 @@ struct AttachSheet: View {
         case .unavailable(let text):
             problem(text)
         case .failed(let f):
-            problem(f.message)
+            problem(f.message, note: failedAtSetup ? ClickerSetupText.onComputer : nil)
         case .cancelled:
             EmptyView()
         }
@@ -276,22 +293,32 @@ struct AttachSheet: View {
     private var waitingText: String {
         switch controller.phase {
         case .preparing(let line): line
-        case .picking: "Pick your Clicker in the list iOS shows."
+        case .picking: "Pick your Tappet Keyboard in the list iOS shows."
         case .connecting(let name): "Connecting to \(name)…"
-        case .wifi: "Choose the Wi-Fi for the Clicker."
-        case .joiningWifi(let ssid): "The Clicker is joining \(ssid)…"
-        case .goingOnline: "The Clicker is connecting to esp-auto…"
-        case .waitingConnected: "Waiting for iOS to connect the Clicker…"
-        case .testTap: "Test tap: hands off the screen."
+        case .wifi: "Choose the Wi-Fi network for the Tappet Keyboard"
+        case .joiningWifi(let ssid): "The Tappet Keyboard is joining \(ssid)…"
+        case .goingOnline: "The Tappet Keyboard is connecting to Tappet…"
+        case .waitingConnected: "Waiting for iOS to connect the Tappet Keyboard…"
+        case .testTap: "Don't touch the screen. The Tappet Keyboard taps the target."
         default: "Starting…"
         }
     }
 
-    private func problem(_ text: String) -> some View {
+    /// The run stopped at the Clicker's Wi-Fi or online step (the part the computer can also do over USB).
+    private var failedAtSetup: Bool {
+        controller.steps[.clickerWifi]?.state == .failed || controller.steps[.clickerOnline]?.state == .failed
+    }
+
+    private func problem(_ text: String, note: String? = nil) -> some View {
         Card {
             HStack(alignment: .top, spacing: Space.s4) {
                 Stamp(state: .failed, size: Size.stampLarge)
-                Text(text).neo(.body).foregroundStyle(Neo.ink).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: Space.s3) {
+                    Text(text).neo(.body).foregroundStyle(Neo.ink).fixedSize(horizontal: false, vertical: true)
+                    if let note {
+                        Text(note).neo(.small).foregroundStyle(Neo.inkMuted).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
         }
     }
@@ -324,8 +351,8 @@ struct AttachSheet: View {
     }
 
     private var rows: [StepRow] {
-        let words: [(SetupStep, String)] = [(.clickerFound, "Clicker found"), (.clickerConnected, "Clicker connected"),
-                                            (.clickerWifi, "Clicker on Wi-Fi"), (.clickerOnline, "Clicker online"), (.testTap, "Test tap")]
+        let words: [(SetupStep, String)] = [(.clickerFound, "Tappet Keyboard found"), (.clickerConnected, "Tappet Keyboard connected"),
+                                            (.clickerWifi, "Tappet Keyboard on Wi-Fi"), (.clickerOnline, "Tappet Keyboard online"), (.testTap, "Test tap")]
         return words.map { step, title in
             let r = controller.steps[step]
             let state: StampState = switch r?.state {
@@ -379,11 +406,13 @@ struct WifiForm: View {
                             .onSubmit(join)
                             .neoField()
                     }
+                    Text(ClickerSetupText.onComputer).neo(.small).foregroundStyle(Neo.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(Space.gutter)
             }
             .background(Neo.surface)
-            .navigationTitle("Wi-Fi for the Clicker")
+            .navigationTitle("Wi-Fi for the Keyboard")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { answer(.cancel) } }
@@ -412,7 +441,7 @@ struct WifiForm: View {
 
     @ViewBuilder private var networkList: some View {
         if prompt.networks.isEmpty {
-            Text("The Clicker found no networks. Type the network's name.").neo(.small).foregroundStyle(Neo.inkMuted)
+            Text("The Tappet Keyboard found no networks. Type the network's name.").neo(.small).foregroundStyle(Neo.inkMuted)
             TextField("Network name", text: $ssid).textInputAutocapitalization(.never).autocorrectionDisabled().neoField()
         } else {
             VStack(spacing: 0) {
@@ -460,7 +489,7 @@ struct TestTapTarget: View {
             Neo.screenBackdrop.ignoresSafeArea()
             VStack {
                 Text("Test tap").neo(.label).foregroundStyle(Color.white.opacity(0.8))
-                Text("Hands off: the Clicker taps the ring.").neo(.body).foregroundStyle(.white)
+                Text("Don't touch the screen. The Tappet Keyboard taps the target.").neo(.body).foregroundStyle(.white)
                 Spacer()
             }
             .padding(.top, 80)

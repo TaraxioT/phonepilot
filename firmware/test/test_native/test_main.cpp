@@ -14,6 +14,9 @@ void run_links_tests();
 void run_hw_tests();
 void run_ui_tests();
 void run_screen_tests();
+void run_status_tests();
+void run_secret_tests();
+void run_name_flip_tests();
 
 void setUp() {}
 void tearDown() {}
@@ -33,5 +36,8 @@ int main(int, char**) {
   run_hw_tests();
   run_ui_tests();
   run_screen_tests();
+  run_status_tests();
+  run_secret_tests();
+  run_name_flip_tests();
   return UNITY_END();
 }

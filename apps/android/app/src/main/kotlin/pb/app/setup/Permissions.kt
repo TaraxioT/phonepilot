@@ -39,12 +39,6 @@ object Permissions {
 
     fun batteryUnrestricted(ctx: Context) = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
 
-    fun layoutEnabled(ctx: Context): Boolean {
-        val enabled = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        val me = ComponentName(ctx, TREE_SERVICE)
-        return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
-    }
-
     /** The iQOO/vivo "high background power" screen, if this phone has it. */
     fun backgroundPowerIntent(ctx: Context): Intent? {
         val i = Intent(IQOO_BACKGROUND_POWER).putExtra("packageName", ctx.packageName)

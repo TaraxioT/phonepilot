@@ -9,8 +9,9 @@
          is capped at 6 h a day on Android 15 and this connection stays up while the AI may need the screen. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Back online with nobody there: after a restart (sent after the first unlock) StartReceiver starts the phone service. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- Finding the Clicker: the scan only looks for its setup service, never derives location. -->
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
@@ -81,8 +82,34 @@
             android:foregroundServiceType="mediaProjection|specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps this phone linked to the user's own esp-auto server so its AI can request on-demand screenshots and the screen layout of this phone, which the user's paired Bluetooth Clicker then taps. No data is sent unless the AI asks during a task." />
+                android:value="Keeps this phone linked to the user's own Tappet server so its AI can request on-demand screenshots and the screen layout of this phone, which the user's paired Bluetooth Tappet Keyboard then taps. No data is sent unless the AI asks during a task." />
         </service>
+
+        <!-- wake_req: turns the screen on (also over the lock screen) and asks for the unlock prompt, then finishes.
+             Invisible (translucent, no content, no animation), its own task (empty affinity), never in Recents.
+             Started only by TreeService, whose context may start activities from the background. -->
+        <activity
+            android:name=".WakeActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:noHistory="false"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.PhoneBridge.Wake"
+            android:turnScreenOn="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+
+        <!-- After a restart (BOOT_COMPLETED arrives after the first unlock; the app is not direct-boot aware) and after an
+             update: start the phone service if it should run. Both are protected broadcasts only the system sends. -->
+        <receiver
+            android:name=".StartReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".TreeService"

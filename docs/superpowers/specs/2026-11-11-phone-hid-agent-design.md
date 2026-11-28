@@ -1,5 +1,8 @@
 # Phone HID Agent: Design
 
+Superseded 2026-11-14: the agent runs as a local runner on the Mac (docs/local-runner.md), not in an `AgentContainer`
+(Cloudflare Containers) with an Anthropic API key (D7, D9 and the accounts list below).
+
 Status: agreed direction, 2026-11-11. The plan that implements it:
 `docs/superpowers/plans/2026-11-11-phone-hid-agent.md`.
 

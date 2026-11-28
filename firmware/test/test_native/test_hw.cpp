@@ -86,6 +86,8 @@ static void test_hw_apply_patches() {
   Patch w; w.ws2812 = true;
   TEST_ASSERT_NULL(apply(cur, w, false, out2));
   TEST_ASSERT_EQUAL(kBoardLedPin, out2.ledPin);
+  TEST_ASSERT_NULL(apply(cur, w, true, out2));  // octal PSRAM (N16R8 bench board): its LED on GPIO48
+  TEST_ASSERT_EQUAL(kDevkitLedPin, out2.ledPin);
 }
 static void test_hw_apply_rejects() {
   Config cur, out;
@@ -107,22 +109,45 @@ static void test_hw_apply_rejects() {
   Patch nl; nl.ws2812 = false; nl.ledPin = 16;
   TEST_ASSERT_NOT_NULL(apply(cur, nl, false, out));
 }
+// The N16R8 bench board (octal PSRAM build) has no screen of its own: Auto drives its large WS2812 on GPIO48 (GRB),
+// with or without a screen; led:none still turns it off; the 4 MB build without a screen has no LED.
+static void test_hw_led_auto_on_bench_board() {
+  Config c;
+  Report headless;
+  resolveLed(c, headless, true);
+  TEST_ASSERT_TRUE(headless.ws2812);
+  TEST_ASSERT_EQUAL(48, headless.ledPin);
+  TEST_ASSERT_FALSE(headless.rgbOrder);
+  Report scr; scr.screen = true; scr.sda = 8; scr.scl = 9; scr.addr = 0x3C;
+  resolveLed(c, scr, true);
+  TEST_ASSERT_TRUE(scr.ws2812);
+  TEST_ASSERT_EQUAL(48, scr.ledPin);
+  Report quad;
+  resolveLed(c, quad, false);
+  TEST_ASSERT_FALSE(quad.ws2812);
+  TEST_ASSERT_EQUAL(48, autoLedPin(true));
+  TEST_ASSERT_EQUAL(-1, autoLedPin(false));
+  c.led = LedMode::None;
+  Report off;
+  resolveLed(c, off, true);
+  TEST_ASSERT_FALSE(off.ws2812);
+}
 static void test_hw_led_resolution_and_report() {
   Config c;
   Report r;
   r.screen = true; r.sda = 41; r.scl = 40; r.addr = 0x3C;
-  resolveLed(c, r);
+  resolveLed(c, r, false);
   TEST_ASSERT_TRUE(r.ws2812);  // this board's screen wiring → its WS2812B on GPIO39
   TEST_ASSERT_EQUAL(39, r.ledPin);
   TEST_ASSERT_TRUE(r.rgbOrder);
   Report other; other.screen = true; other.sda = 8; other.scl = 9; other.addr = 0x3C;
-  resolveLed(c, other);
+  resolveLed(c, other, false);
   TEST_ASSERT_FALSE(other.ws2812);  // unknown board: no LED unless set_hw says so
   Report none;
-  resolveLed(c, none);
+  resolveLed(c, none, false);
   TEST_ASSERT_FALSE(none.ws2812);
   c.led = LedMode::Ws2812; c.ledPin = 16;
-  resolveLed(c, none);
+  resolveLed(c, none, false);
   TEST_ASSERT_TRUE(none.ws2812);
   TEST_ASSERT_FALSE(none.rgbOrder);  // external strips are GRB
   // JSON matches the hello fixtures' hw objects.
@@ -143,4 +168,5 @@ void run_hw_tests() {
   RUN_TEST(test_hw_apply_patches);
   RUN_TEST(test_hw_apply_rejects);
   RUN_TEST(test_hw_led_resolution_and_report);
+  RUN_TEST(test_hw_led_auto_on_bench_board);
 }

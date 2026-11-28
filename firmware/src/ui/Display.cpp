@@ -63,7 +63,8 @@ hw::Report detect(hw::Config& cfg) {
       break;
     case hw::ScreenMode::Auto: {
       if (cfg.detected && probe(cfg.detSda, cfg.detScl, cfg.detAddr)) { found(cfg.detSda, cfg.detScl, cfg.detAddr); break; }
-      const int ledPin = cfg.led == hw::LedMode::Ws2812 ? cfg.ledPin : -1;
+      const int ledPin = cfg.led == hw::LedMode::Ws2812 ? cfg.ledPin
+                         : cfg.led == hw::LedMode::Auto ? hw::autoLedPin(kOctalPsram) : -1;
       for (const hw::I2cPins& p : hw::candidatePins()) {
         if (p.sda == ledPin || p.scl == ledPin) continue;  // never drive the LED's data pin as I2C
         for (uint8_t addr : {hw::kAddrA, hw::kAddrB})
@@ -75,7 +76,8 @@ hw::Report detect(hw::Config& cfg) {
       break;
     }
   }
-  hw::resolveLed(cfg, r);
+  if (r.screen) r.flip = cfg.flip;
+  hw::resolveLed(cfg, r, kOctalPsram);
   return r;
 }
 
@@ -105,7 +107,11 @@ void task(void*) {
     if (hwr.ws2812) writeLed(hwr, ui::Rgb{});  // the old LED goes dark (its pin may change)
     const hw::Report r = detect(cfg);
     if (r.screen) {
-      oled = new U8G2_SSD1306_72X40_ER_F_HW_I2C(U8G2_R0, U8X8_PIN_NONE, r.scl, r.sda);
+      // F-57: the flip is U8g2's software 180° rotation (U8G2_R2), applied while drawing into the frame buffer. The
+      // controller is set up exactly as for R0 (same 72×40 window at column 28, same COM scan), so the rotated
+      // picture lands on the same visible area; the hardware flip (setFlipMode) would re-map segments/COMs and is
+      // where these small panels end up shifted. Scenes still draw upright in their own coordinates (ui/Render).
+      oled = new U8G2_SSD1306_72X40_ER_F_HW_I2C(r.flip.value_or(false) ? U8G2_R2 : U8G2_R0, U8X8_PIN_NONE, r.scl, r.sda);
       oled->setI2CAddress(r.addr * 2);
       oled->setBusClock(kI2cHz);
       oled->begin();
@@ -122,8 +128,8 @@ void task(void*) {
       const std::string after = hw::serialize(cfg);
       if (after != before) kv.put("hw", after);
     }
-    log_i("hw: screen=%d sda=%d scl=%d addr=0x%02x led=%s pin=%d", r.screen, r.sda, r.scl, r.addr,
-          r.ws2812 ? "ws2812" : "none", r.ledPin);
+    log_i("hw: screen=%d sda=%d scl=%d addr=0x%02x flip=%d led=%s pin=%d", r.screen, r.sda, r.scl, r.addr,
+          r.flip.value_or(false), r.ws2812 ? "ws2812" : "none", r.ledPin);
   };
   init();
 
@@ -226,14 +232,20 @@ void otaFailed() {
   pending.otaFail = true;
 }
 
-const char* setHw(const hw::Patch& p) {
+hw::SetResult setHw(const hw::Patch& p) {
   std::lock_guard<std::mutex> g(mu);
   hw::Config next;
-  if (const char* err = hw::apply(config, p, kOctalPsram, next)) return err;
-  if (!kv.put("hw", hw::serialize(next))) return "set_hw: could not save";
+  if (const char* err = hw::apply(config, p, kOctalPsram, next)) {
+    log_w("%s", err);
+    return hw::SetResult::Rejected;
+  }
+  if (!kv.put("hw", hw::serialize(next))) {
+    log_e("set_hw: could not save");
+    return hw::SetResult::SaveFailed;
+  }
   config = next;
   pending.reinit = true;
-  return nullptr;
+  return hw::SetResult::Ok;
 }
 
 hw::Report report() {

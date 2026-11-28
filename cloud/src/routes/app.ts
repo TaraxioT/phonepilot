@@ -4,15 +4,16 @@
 // so attaching, moving or detaching a phone is a server-side change and the app never re-pairs.
 import {
   type AppActivity, type AppBridgeTokenResponse, AppTestTapRequest, AttachClickerRequest, HubError, type RigStatus, SetupProgressRequest,
+  SharePromptRequest,
 } from "@esp-auto/contracts";
 import { requirePhone } from "../auth.js";
 import type { Env, Handler } from "../env.js";
 import { hubFor } from "../hub/client.js";
 import {
-  attachPhone, detachPhone, hubOf, newClickerFor, recordSetup, Refused, rotateBridgeToken, servedPhone, touchPhone, useClickerFor,
+  attachPhone, busy, detachPhone, hubOf, newClickerFor, recordSetup, Refused, rotateBridgeToken, servedPhone, touchPhone, useClickerFor,
 } from "../phones/service.js";
 import { body, json, noContent, hubErrorResponse } from "./router.js";
-import { listRunEvents, listRuns } from "../db.js";
+import { listRuns, runActivityEvents } from "../db.js";
 
 /** A finished task stays visible on the phone's home screen this long. */
 export const ACTIVITY_LINGER_MS = 10 * 60 * 1000;
@@ -21,15 +22,9 @@ export const ACTIVITY_LINGER_MS = 10 * 60 * 1000;
 export async function phoneActivity(env: Env, phoneId: string, now = Date.now()): Promise<AppActivity> {
   const [run] = await listRuns(env.DB, { phoneId }, 1);
   if (!run || (run.endedAt !== null && now - run.endedAt > ACTIVITY_LINGER_MS)) return { run: null };
-  let step = 0;
-  let words: string | null = null;
-  let action: string | null = null;
-  for (const { event } of await listRunEvents(env.DB, run.id)) {
-    if (event.type === "action" || event.type === "recipe_step") step++;
-    if (event.type === "agent_text" && event.text.trim()) words = event.text.trim();
-    if (event.type === "action") action = describeAction(event.action);
-    if (event.type === "done" && event.summary.trim()) words = event.summary.trim();
-  }
+  // Polled every ~2 s per phone: D1 returns only the step count and the latest rows, not every event of the run.
+  const { steps: step, lastAction, words } = await runActivityEvents(env.DB, run.id);
+  const action = lastAction ? describeAction(lastAction.action) : null;
   const last = (words ?? action)?.replace(/\s+/g, " ").slice(0, 200) ?? null;
   return { run: { id: run.id, prompt: run.prompt, status: run.status, step, last, startedAt: run.startedAt, endedAt: run.endedAt } };
 }
@@ -86,9 +81,15 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     const { x, y } = await body(req, AppTestTapRequest);
     const { clickerId } = await servedPhone(env, { phoneId: phone.id });
     const hub = hubFor(env, clickerId);
-    // Setup must not interfere with a task: refuse while a run holds the Clicker (paused is refused by the hub).
-    if ((await hub.status()).activeRunId) throw new HubError("busy", "A task is using this Clicker. Stop it or wait for it to finish.");
-    return json(await hub.sendCommand({ cmd: { op: "tap", x, y } }));
+    // Setup must not interfere with a task: 409 busy while a run holds the Clicker. It is the person's own tap (they hold
+    // the phone), so it counts as theirs: allowed while the AI is stopped (paused), with the person's rate budget.
+    if ((await hub.status()).activeRunId) throw busy();
+    return json(await hub.personCommand({ cmd: { op: "tap", x, y } }));
+  }
+  if (r === "POST /app/share-prompt") {
+    const { state } = await body(req, SharePromptRequest);
+    await hubOf(env, phone).sharePrompt(phone.id, state);
+    return noContent();
   }
   throw new HubError("not_found", "That isn't available.");
 }

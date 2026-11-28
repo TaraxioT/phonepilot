@@ -1,0 +1,23 @@
+{
+  "actions": [
+    {
+      "ts": 1764086400000,
+      "cmd": {
+        "op": "tap",
+        "x": 0.42,
+        "y": 0.61,
+        "holdMs": 60
+      },
+      "ok": true
+    },
+    {
+      "ts": 1764086402000,
+      "cmd": {
+        "op": "type",
+        "text": "hello",
+        "charDelayMs": 25
+      },
+      "ok": true
+    }
+  ]
+}

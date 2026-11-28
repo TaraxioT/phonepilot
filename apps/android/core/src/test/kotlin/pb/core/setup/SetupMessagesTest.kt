@@ -60,6 +60,13 @@ class SetupMessagesTest {
         assertNull(j.decodeFromString(AppActivity.serializer(), Fixtures.text("AppActivity.idle.json")).run)
     }
 
+    @Test fun `the contract's invalid commands are refused before anything is sent`() {
+        for (name in listOf("SetupCommand.claim_empty.json", "SetupCommand.empty_ssid.json", "SetupCommand.http_origin.json")) {
+            val cmd = SetupMessages.json.decodeFromString(SetupCommand.serializer(), Fixtures.text("invalid/$name"))
+            assertThrows(name, SetupValidationException::class.java) { SetupMessages.encode(cmd) }
+        }
+    }
+
     @Test fun `setup detail is trimmed to the contract's 200 characters`() {
         assertEquals(200, SetupProgressRequest.of(SetupStep.READY, StepState.DONE, "x".repeat(300)).detail!!.length)
         assertNull(SetupProgressRequest.of(SetupStep.READY, StepState.DONE, "   ").detail)
@@ -91,6 +98,8 @@ class SetupMessagesTest {
         assertFalse(TapCheck.hit(t, 0.5, 0.6, aspect))                 // 10% of the height is ~22% of the width
         assertFalse(TapCheck.hit(t, 0.75, 0.5, aspect))
         assertTrue(TapCheck.fromClicker("Clicker-F429-T")); assertTrue(TapCheck.fromClicker("PhoneBridge-F429-T"))
+        assertTrue(TapCheck.fromClicker("Tappet Keyboard F429-T")); assertTrue(TapCheck.fromClicker("Tappet Keyboard"))
+        assertFalse(TapCheck.fromClicker("Magic Keyboard"))
         assertFalse(TapCheck.fromClicker("sec_touchscreen")); assertFalse(TapCheck.fromClicker(null))
     }
 
@@ -163,7 +172,7 @@ class SetupMessagesTest {
 
     @Test fun `firmware error codes read as words`() {
         assertEquals("Wrong Wi-Fi password. Check it and try again.", WifiList.explain("wrong_password"))
-        assertEquals("The Clicker couldn't join: some new thing. Try again.", WifiList.explain("some_new_thing"))
+        assertEquals("The Tappet Keyboard couldn't join: some new thing. Try again.", WifiList.explain("some_new_thing"))
         assertTrue(WifiList.explain("timeout").contains("2.4 GHz"))
         assertTrue(WifiList.explain("wifi_204").contains("Wi-Fi error 204"))
         // No banned words in anything a person reads.

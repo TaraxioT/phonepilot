@@ -1,26 +1,26 @@
-# Neo: the esp-auto design system
+# Neo: the Tappet design system
 
-One neobrutalist system for the computer app (`web/`), PhoneBridge for Android (`apps/android`) and PhoneBridge for
-iPhone (`apps/ios`). It replaces "Bench" (website) and "Board" (phone apps): "board" is a banned UI word now, and two
+One neobrutalist system for the computer app (`web/`), the Tappet app for Android (`apps/android`) and the Tappet app
+for iPhone (`apps/ios`). It replaces "Bench" (website) and "Board" (phone apps): "board" is a banned UI word now, and two
 looks for one product added nothing (decision D-1 in `docs/decisions/2026-11-14-phones-first.md`).
 
 - Tokens: [`tokens.json`](tokens.json). Change it first, then the platform files: web `web/src/styles.css`, Android
   `pb.app.ui.Theme.kt`, iOS `PhoneBridge/Theme.swift`. `tokens.json._migration` maps every old key to its new key.
-- Icons: [`icons/`](icons/) (SVG sources, `icons/android/` vector drawables, `icons/preview.png`).
+- Icons: [`icons/`](icons/) (SVG sources, `icons/preview.png`).
 - Checks: `node design/scripts/contrast.mjs` (contrast, must exit 0), `node design/scripts/icons-android.mjs`
-  (regenerates the vector drawables from the SVGs).
+  (regenerates the Android vector drawables in `apps/android/app/src/main/res/drawable/` from the SVGs).
 
-## The idea: the screen and the Clicker say the same thing
+## The idea: the screen and the Tappet Keyboard say the same thing
 
-The Clicker is a small board with a 72×40 screen and one RGB light. Neo makes every screen speak its language, so the
-person never has to translate between the board on the desk and the app in their hand:
+The Tappet Keyboard is a small board with a 72×40 screen and one RGB light. Neo makes every screen speak its language,
+so the person never has to translate between the board on the desk and the app in their hand:
 
-- **The status dot is the Clicker's light.** Same colour, same motion, same meaning: blue breathing = waiting to be
+- **The status dot is the Keyboard's light.** Same colour, same motion, same meaning: blue breathing = waiting to be
   attached, amber pulse = connecting, green = ready, cyan flash = a tap or keystroke, purple sweep = switching phone,
   red = something went wrong (`statusDot` and `led` in tokens).
-- **The stamp is the Clicker's ✓/✗.** A finished step lands as a stamp, hard and fast, like the Clicker's DONE stamp.
-- **The tap marker is the Clicker's tap echo.** Screenshots in the chat mark each tap with the same cyan ring the
-  Clicker draws on its own little screen.
+- **The stamp is the Keyboard's ✓/✗.** A finished step lands as a stamp, hard and fast, like the Keyboard's DONE stamp.
+- **The tap marker is the Keyboard's tap echo.** Screenshots in the chat mark each tap with the same cyan ring the
+  Keyboard draws on its own little screen.
 
 That is the one loud idea. Everything around it stays quiet: white and near-black surfaces, ink outlines, one blue for
 actions.
@@ -29,9 +29,9 @@ actions.
 
 1. **An app, not a web page.** Panes, not pages. Nothing scrolls the whole window; each pane scrolls on its own. State
    changes arrive live and in place: no reloads, no spinners where a stale value plus a live update will do.
-2. **Icon first, then one plain line.** Every status is a glyph or dot plus a short sentence-case line ("Clicker on
-   iQOO"). Never colour alone: every coloured state also has a glyph or word.
-3. **Plain words.** AI, Phone, Clicker, Task, Routine. Buttons say what they do ("Attach Clicker", "Use it here",
+2. **Icon first, then one plain line.** Every status is a glyph or dot plus a short sentence-case line ("Tappet Keyboard
+   on iQOO"). Never colour alone: every coloured state also has a glyph or word.
+3. **Plain words.** AI, Phone, Tappet Keyboard, Task, Routine. Buttons say what they do ("Attach Tappet Keyboard", "Use it here",
    "Stop"). Errors say what happened and what to do. Never show rig, device, board, bridge, hub, runner, token,
    pointer mode, touch/abs_mouse or IDs.
 4. **Ink and hard shadows.** Outlines are solid; shadows are offset with zero blur; pressing a control pushes it into
@@ -44,14 +44,16 @@ actions.
 
 | Say | Never say |
 |---|---|
+| Tappet (the product, the website and the phone app; "the Tappet app" when the website is also meant) | esp-auto, PhoneBridge |
 | Phone, "iQOO", "iPhone" (the phone's name) | device, rig, handset id |
-| Clicker, "Clicker F429" | board, bridge, ESP, dongle, hub |
+| Tappet Keyboard, "Tappet Keyboard F429"; "the Keyboard" after the first mention | Clicker, board, bridge, ESP, dongle, hub |
 | AI, "the AI is working…" | agent, runner, model, bot |
 | Task (one thing to do), Routine (a saved task) | run, recipe, job |
-| Add phone, Attach Clicker, Use it here, Detach | pair rig, bond, set active, unlink rig |
+| Add phone, Attach Tappet Keyboard, Use it here, Detach | pair rig, bond, set active, unlink rig |
 | Can see the screen | screen capture, broadcast extension, accessibility service (except in the OS step that opens it) |
 
-Status lines are sentence case, no full stop: "Ready", "AI is working…", "Clicker on iQOO", "Offline · seen 10:42".
+Status lines are sentence case, no full stop: "Ready", "AI is working…", "Tappet Keyboard on iQOO", "Offline · seen
+10:42".
 
 ## Tokens: how to use them
 
@@ -99,7 +101,7 @@ everything people read, and a mono face for numbers that tick.
 Scale (px = dp/sp = pt): `display` 32/36, `title` 22/28, `heading` 17/22 bold, `body` 16/23, `message` 15/21,
 `small` 14/20, `caption` 12/16 medium, `label` 11/14 display face 800 uppercase +0.08 em, `mono` 12/16.
 
-- Titles are sentence case. Only `label` is uppercase (card and section labels: "CLICKER", "LIVE SCREEN").
+- Titles are sentence case. Only `label` is uppercase (card and section labels: "TAPPET KEYBOARD", "LIVE SCREEN").
 - Mono is for things that tick: step numbers ("Step 04"), elapsed time ("1:42"), shortcut hints ("⌘↵"). Never IDs.
 - iOS: every style is relative to its `iosTextStyle` so it scales with Dynamic Type. Android: sizes are `sp`.
 
@@ -120,7 +122,7 @@ Scale (px = dp/sp = pt): `display` 32/36, `title` 22/28, `heading` 17/22 bold, `
 
 | Kind | Fill / text | Border / shadow | Used for |
 |---|---|---|---|
-| Primary | `accent` / `onAccent` | `default` / `md` | The one main action in a view: Send, Add phone, Attach Clicker, Use it here |
+| Primary | `accent` / `onAccent` | `default` / `md` | The one main action in a view: Send, Add phone, Attach Tappet Keyboard, Use it here |
 | Secondary | `surface` / `ink` | `default` / `md` | Other actions: Detach, Cancel, Open Settings |
 | Danger | `danger` / `onDanger` | `default` / `md` | Stop, and the confirm button of Remove phone |
 | Ghost | none / `accentText` | none / none | Details, Show earlier steps, inline links |
@@ -146,11 +148,11 @@ gets a 2 outer ring in the row's background so it separates from the screenshot.
 | offline | `neutral` | none | "Offline · seen 10:42" |
 | ready | `success` | none | "Ready" |
 | working | `working` | flash on each tap or keystroke event (80 ms to full) | "AI is working…" |
-| attaching | `accent` | breathe 3 s | "Attaching the Clicker" / "Finish on the phone" |
+| attaching | `accent` | breathe 3 s | "Attaching the Tappet Keyboard" / "Finish on the phone" |
 | connecting | `warning` | pulse 1 s | "Connecting" |
 | switching | `switching` | sweep 600 ms | "Switching to iPhone" |
 | needsYou | `warning` | none | "Needs you" |
-| error | `danger` | none | the error in a few words ("Clicker offline") |
+| error | `danger` | none | the error in a few words ("Tappet Keyboard offline") |
 
 Reduced motion: no motion; the colour and the line carry the state. The dot is decorative to screen readers; the row's
 label includes the line.
@@ -177,7 +179,7 @@ it lands).
 - **Unread**: `pill`, min 20×20, padding 0 6, `accent` / `onAccent`, `caption` 700, 1.5 `border`. "1"–"99", then
   "99+". Appears with `badgePop`.
 - **Status badge**: height 20, radius `xs`, padding 0 6, `label` text, 1.5 `border`, signal fill + `on<Signal>`:
-  Ready (success), Working (working), Needs you (warning), Failed (danger), Offline (neutral), No Clicker (outline:
+  Ready (success), Working (working), Needs you (warning), Failed (danger), Offline (neutral), No Tappet Keyboard (outline:
   `surface` fill, `ink` text).
 
 ### Chip (suggestion)
@@ -210,18 +212,18 @@ Drawn over screenshots and the live screen at the action's normalised coordinate
 - On the live screen the newest marker fades out over 1.2 s (`motion.duration.blink`); reduced motion: it stays until
   the next frame.
 
-## The Clicker glyph
+## The Tappet Keyboard glyph
 
-The Clicker drawn as the chip from the PhoneBridge app icon: a rounded square with pins on the left and bottom, its
+The Tappet Keyboard drawn as the chip from the Tappet app icon: a rounded square with pins on the left and bottom, its
 centre standing in for the little screen. 24×24 grid, 2-unit round strokes, `currentColor`. Works at 16 (sidebar),
 24 (cards), 48 (empty states). See `icons/preview.png` (16 px ×6, 16 px dark ×6, 24 px ×4, 96 px).
 
 | File | State | Meaning | Where |
 |---|---|---|---|
-| `icons/clicker.svg` | base | "the Clicker" | Buttons ("Attach Clicker"), titles, pickers |
-| `icons/clicker-attached.svg` | attached here | Attached to this phone and serving it now. Filled centre (the screen is lit) + check at the top-right | Sidebar row, Clicker card, phone home |
-| `icons/clicker-elsewhere.svg` | on another phone | Attached, but serving another phone now. Outline centre + arrow out | Same; the line says "Clicker on iQOO · Use it here" |
-| `icons/clicker-none.svg` | none | No Clicker attached. Empty chip, struck through | Same; the line says "No Clicker" |
+| `icons/clicker.svg` | base | "the Tappet Keyboard" | Buttons ("Attach Tappet Keyboard"), titles, pickers |
+| `icons/clicker-attached.svg` | attached here | Attached to this phone and serving it now. Filled centre (the screen is lit) + check at the top-right | Sidebar row, Tappet Keyboard card, phone home |
+| `icons/clicker-elsewhere.svg` | on another phone | Attached, but serving another phone now. Outline centre + arrow out | Same; the line says "Tappet Keyboard on iQOO · Use it here" |
+| `icons/clicker-none.svg` | none | No Tappet Keyboard attached. Empty chip, struck through | Same; the line says "No Tappet Keyboard" |
 
 The state glyphs open the chip's top-right corner for the mark, so they read at 16 px without masks (and convert to
 Android vector drawables one to one).
@@ -230,8 +232,9 @@ Colour: in a sidebar row the glyph is `ink` when attached here, `inkMuted` when 
 none. The glyph is never the only signal: the row's line or the card's text says the same thing in words, and the
 glyph is hidden from screen readers.
 
-**Android.** `icons/android/ic_clicker*.xml` are generated vector drawables (24 dp, black, stroke 2, round caps and
-joins). Copy them into `app/src/main/res/drawable/` and tint in Compose:
+**Android.** `node design/scripts/icons-android.mjs` writes the vector drawables straight into
+`apps/android/app/src/main/res/drawable/ic_clicker*.xml` (24 dp, black, stroke 2, round caps and joins). Tint them in
+Compose:
 `Icon(painterResource(R.drawable.ic_clicker_attached), contentDescription = null, tint = Neo.colors.ink, modifier = Modifier.size(16.dp))`.
 Rerun `node design/scripts/icons-android.mjs` after editing an SVG.
 
@@ -316,17 +319,17 @@ private struct ClickerGlyphLitScreen: Shape {
 
 ```
 ┌ sidebar 320 ───────────┬ conversation (surfaceSunken) ─────────────────┬ right panel 340 ───────┐
-│ esp-auto   [+ Add phone]│ ▯ iQOO  ● Ready · Clicker F429      [⌘K] [▣]  │ LIVE SCREEN            │
+│ Tappet     [+ Add phone]│ ▯ iQOO  ● Ready · Tappet Keyboard F429 [⌘K][▣]│ LIVE SCREEN            │
 │ ▯● iQOO        ⌁✓  10:42│───────────────────────────────────────────────│ ┌──────────┐           │
 │    Sent the photo…   (2)│                    ┌───────────────────────┐  │ │  frame   │           │
 │ ▯○ iPhone      ⌁↗       │                    │ Send the latest photo │  │ └──────────┘           │
-│    Clicker on iQOO      │                    └───────────────────────┘  │ CLICKER                │
-│                         │ ┌───────────────────────────────┐             │ ⌁ Clicker F429 · Ready │
+│    Keyboard on iQOO     │                    └───────────────────────┘  │ TAPPET KEYBOARD        │
+│                         │ ┌───────────────────────────────┐             │ ⌁ Tappet Keyboard F429 │
 │                         │ │ ■ Working · step 04       1:12 │             │ [Detach]               │
 │                         │ │ ✓ Opened WhatsApp              │             │ ▸ Details              │
 │                         │ │ ■ Tapping "Mum"         [▯]    │             │                        │
 │                         │ └───────────────────────────────┘             │                        │
-│                         │        ⌁ Clicker attached · 10:42             │                        │
+│                         │    ⌁ Tappet Keyboard attached · 10:42         │                        │
 │ Routines                │ [Open WhatsApp] [Check battery]               │                        │
 │ History                 │ ┌ Tell the AI what to do on iQOO ─────┐[Stop] │                        │
 │ Settings                │ └─────────────────────────────────────┘       │                        │
@@ -344,7 +347,7 @@ tooltips and in the ⌘K list, in `mono`.
 
 ### Sidebar
 
-- Top bar (56): wordmark "esp-auto" in `title`, then **Add phone** (primary `sm`, leading "+").
+- Top bar (56): wordmark "Tappet" in `title`, then **Add phone** (primary `sm`, leading "+").
 - Phone rows, then a footer with Routines, History, Settings (44-tall nav rows: 20 icon + `bodyStrong`; the current one
   `surfaceSelected`).
 
@@ -354,7 +357,7 @@ tooltips and in the ⌘K list, in `mono`.
 ┌────┬───────────────────────────────┬──────────┐
 │ ▯● │ iQOO                          │ 10:42    │   name: heading (bold when unread)
 │    │ Sent the photo to Mum         │ ⌁✓  (2)  │   line: small inkMuted, one line, ellipsis
-└────┴───────────────────────────────┴──────────┘   right: caption time; Clicker glyph 16; unread badge
+└────┴───────────────────────────────┴──────────┘   right: caption time; Tappet Keyboard glyph 16; unread badge
 ```
 
 | State | What changes |
@@ -367,17 +370,17 @@ tooltips and in the ⌘K list, in `mono`.
 | unread | name 800, unread badge, time in `ink` |
 | working | line = "AI is working…" in `workingText` with 3 mini typing squares (4×4); dot `working` |
 | needs you | line = "Needs you: approve a step" in `warningText`; dot `needsYou` |
-| no Clicker | glyph `none`; line "No Clicker" (unless there is a newer message) |
-| Clicker elsewhere | glyph `elsewhere`; line "Clicker on iQOO" |
+| no Tappet Keyboard | glyph `none`; line "No Tappet Keyboard" (unless there is a newer message) |
+| Tappet Keyboard elsewhere | glyph `elsewhere`; line "Tappet Keyboard on iQOO" |
 | offline | avatar dimmed, dot `offline`, line "Offline · seen 10:42" |
 
-Line priority: working → needs you → error → the last message → the Clicker line. Screen-reader label: "iQOO, AI is
-working, Clicker attached, 2 unread".
+Line priority: working → needs you → error → the last message → the Tappet Keyboard line. Screen-reader label: "iQOO,
+AI is working, Tappet Keyboard attached, 2 unread".
 
 ### Conversation header
 
 56 tall, `surface`, `default` bottom border. No avatar (the live screen is in the right panel): the phone's name in
-`title` and its status line (dot + "Ready · Clicker F429") in `small`. Right: ⌘K and the panel toggle (icon buttons; the
+`title` and its status line (dot + "Ready · Tappet Keyboard F429") in `small`. Right: ⌘K and the panel toggle (icon buttons; the
 toggle shows `surfaceSelected` while the panel is open).
 
 ### Messages
@@ -408,8 +411,8 @@ links (`accentText`, 2 underline) and lists. Long answers wrap; never truncate.
 States: **working** (header dot `working`, "WORKING · STEP 04"); **needs you** (header `warning` stamp "NEEDS YOU",
 a line saying what the AI wants to do, then **Allow** primary + **Don't allow** secondary); **done** (header success
 stamp, "DONE · 9 STEPS · 1:42"; the answer follows as its own AI bubble; the step list folds to the header plus
-"Show steps"); **failed** (danger stamp, "STOPPED", then a line saying what happened and what to do, e.g. "The Clicker
-is offline. Check that it is plugged in and on Wi-Fi, then try again." + **Try again**); **stopped by you** (neutral
+"Show steps"); **failed** (danger stamp, "STOPPED", then a line saying what happened and what to do, e.g. "The Tappet
+Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again." + **Try again**); **stopped by you** (neutral
 stamp, "STOPPED BY YOU"). Each new step row inserts with `messageInsert` (no scale); each finished stamp plays
 `stepStamp`.
 
@@ -421,8 +424,8 @@ Alt text: the caption. Loading: `screenBackdrop` block of the final size, no spi
 `screenCrossfade`.
 
 **System message.** Centred, max 80%. `bubbleSystem` fill, 1.5 `border`, radius `pill`, padding 4 10, `caption`
-`onBubbleSystem`, a 16 leading glyph (Clicker glyph state, phone, or a stamp-like 12 square), the time in
-`inkSubtle`. Copy: "Clicker attached · 10:42", "Clicker moved to iPhone", "iQOO can show its screen to the AI",
+`onBubbleSystem`, a 16 leading glyph (Tappet Keyboard glyph state, phone, or a stamp-like 12 square), the time in
+`inkSubtle`. Copy: "Tappet Keyboard attached · 10:42", "Tappet Keyboard moved to iPhone", "iQOO can show its screen to the AI",
 "Setup: test tap done". No shadow; appears with the reduced `messageInsert` (fade) always.
 
 **Typing indicator.** An AI bubble 56×36 holding three 6×6 squares (radius 1, `inkMuted`), `typing` motion. Shown from
@@ -454,9 +457,9 @@ under it (hidden on touch screens).
 | has text | Send enabled; ⌘Enter sends |
 | sending | the text moves into a "sending" bubble at once; the field clears |
 | AI working | Send is replaced by **Stop** (danger `md`, square stop icon); the field still takes a draft; ⌘. stops |
-| no Clicker | the field is replaced by a banner card: Clicker glyph none + "Attach a Clicker so the AI can work on this phone" + **Attach Clicker** (primary) |
-| Clicker on another phone | banner: glyph elsewhere + "Clicker on iQOO" + **Use it here** (primary) |
-| phone offline | banner: "iPhone is offline. Open PhoneBridge on it." (no button) |
+| no Tappet Keyboard | the field is replaced by a banner card: Tappet Keyboard glyph none + "Attach a Tappet Keyboard so the AI can work on this phone" + **Attach Tappet Keyboard** (primary) |
+| Tappet Keyboard on another phone | banner: glyph elsewhere + "Tappet Keyboard on iQOO" + **Use it here** (primary) |
+| phone offline | banner: "iPhone is offline. Open Tappet on it." (no button) |
 | focus | 3 `focus` ring outside the border |
 
 Chips are suggestions for this phone (recent tasks and routines first, at most 4); hidden while the AI works.
@@ -470,23 +473,23 @@ Chips are suggestions for this phone (recent tasks and routines first, at most 4
    max 60% of the panel height, radius `md`, `strong` border, `lg` shadow, `screenBackdrop`; new frames with
    `screenCrossfade`; the newest tap marker overlaid. No screen access yet: an empty frame with "Show screen to the AI
    on the iPhone" (or "Let the AI see the screen on the iQOO").
-2. **Clicker card** (a Card):
+2. **Tappet Keyboard card** (a Card, label "TAPPET KEYBOARD"):
 
    | State | Content | Actions |
    |---|---|---|
-   | attached here, connected | glyph attached 24, "Clicker F429", "Ready" | **Detach** (secondary sm) |
+   | attached here, connected | glyph attached 24, "Tappet Keyboard F429", "Ready" | **Detach** (secondary sm) |
    | attached here, attaching | glyph attached, dot `attaching`, "Finish on the phone: tap Pair" | none (busy) |
-   | attached here, not connected | glyph attached, `warningText` "Not connected. Open PhoneBridge on iQOO." | **Detach** |
-   | on another phone | glyph elsewhere, "Clicker F429 is on iQOO" | **Use it here** (primary sm), **Detach** |
-   | none | glyph none, "No Clicker" | **Attach Clicker** (primary sm) → picker sheet |
-   | needs an update | the line "Update the Clicker to 0.3.0 to switch between two iPhones" | none |
+   | attached here, not connected | glyph attached, `warningText` "Not connected. Open Tappet on iQOO." | **Detach** |
+   | on another phone | glyph elsewhere, "Tappet Keyboard F429 is on iQOO" | **Use it here** (primary sm), **Detach** |
+   | none | glyph none, "No Tappet Keyboard" | **Attach Tappet Keyboard** (primary sm) → picker sheet |
+   | needs an update | the line "Update the Tappet Keyboard to 0.3.0 to switch between two iPhones" | none |
 
-   Detach asks first (sheet): "Detach Clicker F429 from iQOO? The AI can't work on iQOO until a Clicker is attached
-   again." **Detach** (danger) / **Cancel**.
-   The **Attach Clicker picker** lists the account's Clickers (row: glyph, name, line "On iQOO" / "Not attached" /
+   Detach asks first (sheet): "Detach the Tappet Keyboard?" / "The AI can't tap on this phone until you attach a
+   Tappet Keyboard again. The Keyboard stays paired, so that's quick." **Detach** (danger) / **Cancel**.
+   The **Attach Tappet Keyboard picker** lists the account's Tappet Keyboards (row: glyph, name, line "On iQOO" / "Not attached" /
    "Offline"); picking one starts the attach and the card switches to "attaching".
-3. **Details** (collapsed disclosure, ghost row "Details ▸"): kind (Android / iPhone), PhoneBridge version, Clicker
-   version, last seen, **Rename**, **Remove phone** (danger ghost, asks first). No IDs.
+3. **Details** (collapsed disclosure, ghost row "Details ▸"): kind (Android / iPhone), Tappet app version, Tappet
+   Keyboard version, last seen, **Rename**, **Remove phone** (danger ghost, asks first). No IDs.
 
 ### First run
 
@@ -495,35 +498,36 @@ Chips are suggestions for this phone (recent tasks and routines first, at most 4
   It takes about a minute." (`body` `inkMuted`), **Add phone** (primary `lg`). Nothing else.
 - **Add phone** opens a dialog (≥ 768) or sheet (< 768): QR on `qrTile` (220, `strong` border), "Scan with the phone's
   camera", then the setup step list below it, ticking live as the phone reports each step.
-- First phone, no Clicker: the composer's "no Clicker" banner reads "Attach a Clicker so the AI can tap" with
-  **Attach Clicker**.
+- First phone, no Tappet Keyboard: the composer's "no Tappet Keyboard" banner reads "Attach a Tappet Keyboard so the
+  AI can tap" with **Attach Tappet Keyboard**.
 - Settings shows "Desktop app coming soon" as a plain line.
 
-## Phone apps (PhoneBridge)
+## Phone apps (Tappet)
 
-Background `canvas`; cards `surface`. Title "PhoneBridge" in `display` (iOS large title that collapses into the bar
+Background `canvas`; cards `surface`. Title "Tappet" in `display` (iOS large title that collapses into the bar
 on scroll; Android a large top app bar that collapses).
 
 ### Home (after setup)
 
 Compact (< 600): one column, gutter 16, cards 16 apart. Large (≥ 600; tablets, unfolded foldables, landscape): two
-columns, gutter 24, max content 560 per column: **This phone** and **Clicker** on the left, **What the AI is doing
+columns, gutter 24, max content 560 per column: **This phone** and **Tappet Keyboard** on the left, **What the AI is doing
 now** and **Details** on the right.
 
-1. **This phone** (Card, label "THIS PHONE"): rows of stamp `stamp` + text: ✓ "Linked to esp-auto", ✓ "AI can see the
+1. **This phone** (Card, label "THIS PHONE"): rows of stamp `stamp` + text: ✓ "Linked to Tappet", ✓ "AI can see the
    screen". A row that is not done shows its action instead of the stamp's ✓: "Let the AI see the screen" (Android),
    "Show screen to the AI" (iPhone: opens the broadcast picker), "Turn on AssistiveTouch" (iPhone: **Open Settings**).
-2. **Clicker** (Card, label "CLICKER"): glyph 24 + name in `heading` + line, then the action full width (`lg`):
+2. **Tappet Keyboard** (Card, label "TAPPET KEYBOARD"): glyph 24 + name in `heading` + line, then the action full width (`lg`):
    - attached and connected: "Attached · connected", no action;
-   - attached, finishing: "Finish attaching the Clicker", **Finish** (Android: system bond prompt; iPhone: the
+   - attached, finishing: "Finish attaching the Tappet Keyboard", **Finish** (Android: system bond prompt; iPhone: the
      Settings → Bluetooth step);
-   - on another phone: "Clicker on iQOO", **Use it here**;
-   - none: "No Clicker", **Attach Clicker**;
-   - a firmware limit: the plain line "Update the Clicker to 0.3.0 to …" under the state.
+   - on another phone: "Tappet Keyboard on iQOO", **Use it here**;
+   - none: "No Tappet Keyboard", **Attach Tappet Keyboard**;
+   - a firmware limit: the plain line "Update the Tappet Keyboard to 0.3.0 to …" under the state.
 3. **What the AI is doing now** (Card, label "THE AI"): idle: "Nothing right now" in `inkMuted`. Working: dot
    `working` + the task in `bodyStrong` (2 lines max), then the current step with its stamp, then "Step 04 · 1:12" in
    `mono`. Done in the last 10 minutes: success stamp + "Done: Sent the photo to Mum". Mirrored live from the computer.
-4. **Details** (collapsed row): Clicker version, Wi-Fi network of the Clicker, app version, **Detach Clicker**,
+4. **Details** (collapsed row): Tappet Keyboard version, Wi-Fi network of the Keyboard, app version, **Detach
+   Tappet Keyboard**,
    **Unlink this phone** (danger, asks first).
 
 ### Setup step list
@@ -531,11 +535,11 @@ now** and **Details** on the right.
 Used by the phone's setup flow and by the computer's Add phone sheet (same steps, same words).
 
 ```
- ■  Linked to esp-auto                 done
+ ■  Linked to Tappet                   done
  ┃
  ■  AI can see the screen              current   [Let the AI see the screen]
  ┆
- □  Clicker found                      pending
+ □  Tappet Keyboard found              pending
 ```
 
 Rows: `stampLarge` 28 + title `heading` + detail `small` `inkMuted` + optional action (secondary `md`, or primary
@@ -544,17 +548,17 @@ current step, `neutral` after it. Step words:
 
 | Step | Title | Done detail | Failed detail |
 |---|---|---|---|
-| linked | Linked to esp-auto | "Linked as iQOO" | "This link expired. Make a new one on the computer." |
+| linked | Linked to Tappet | "Linked as iQOO" | "This link expired. Make a new one on the computer." |
 | screen | AI can see the screen | | "Screen sharing stopped. Start it again." |
 | permissions | Notifications on (Android) / AssistiveTouch on (iPhone) | | |
-| clicker_found | Clicker found | "Clicker F429" | "No Clicker nearby. Plug it in and keep it close." |
-| clicker_connected | Clicker connected | | "Bluetooth pairing didn't finish. Try again." |
-| clicker_wifi | Clicker on Wi-Fi | network name | "Wrong Wi-Fi password, or the network is out of reach." |
-| clicker_online | Clicker online | | "The Clicker can't reach esp-auto. Check the Wi-Fi." |
+| clicker_found | Tappet Keyboard found | "Tappet Keyboard F429" | "No Tappet Keyboard nearby. Plug it in and keep it close." |
+| clicker_connected | Tappet Keyboard connected | | "Bluetooth pairing didn't finish. Try again." |
+| clicker_wifi | Tappet Keyboard on Wi-Fi | network name | "Wrong Wi-Fi password, or the network is out of reach." |
+| clicker_online | Tappet Keyboard online | | "The Tappet Keyboard can't reach Tappet. Check the Wi-Fi." |
 | test_tap | Test tap | "Tapped" | "The test tap didn't land. Try again." |
 | ready | Ready | | |
 
-A step that isn't needed (a Clicker already online skips Wi-Fi) shows the `skipped` stamp and "Not needed". The
+A step that isn't needed (a Tappet Keyboard already online skips Wi-Fi) shows the `skipped` stamp and "Not needed". The
 current step's stamp is `working`; a finished one plays `stepStamp` with the setup haptic.
 
 ### Sheets
@@ -635,9 +639,9 @@ Reduced motion is read from `prefers-reduced-motion` (computer), `ValueAnimator.
   `@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { … } }` and `:root[data-theme="dark"]`.
 - Fonts from Google Fonts with `display=swap` (`type.faces.*.web.googleFonts`).
 - Icons: Lucide (2 stroke, round) on the computer, Material Symbols Rounded (weight 500) on Android, SF Symbols
-  (semibold) on iPhone; the Clicker glyph is ours everywhere.
+  (semibold) on iPhone; the Tappet Keyboard glyph is ours everywhere.
 - Notifications when a task finishes while the window is in the background: "Done on iQOO: Sent the photo to Mum" /
-  "Stopped on iQOO: the Clicker is offline".
+  "Stopped on iQOO: the Tappet Keyboard is offline".
 
 ## Accessibility
 
@@ -700,7 +704,7 @@ Reduced motion is read from `prefers-reduced-motion` (computer), `ValueAnimator.
 | `tapMarker` on `screenBackdrop` | 10.75 (#22D3EE on #0B0D12) | 11.21 (#22D3EE on #05060A) |
 | `tapMarkerRing` on `tapMarker` | 10.28 (#111318 on #22D3EE) | 10.68 (#0C0E13 on #22D3EE) |
 
-## The Clicker's light (LED language)
+## The Tappet Keyboard's light (LED language)
 
 In `tokens.json led`, matching the firmware (`firmware/src/ui/Led.h`, D-10). Brightness capped at 40/255 per channel.
 

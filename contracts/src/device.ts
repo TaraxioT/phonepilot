@@ -7,11 +7,13 @@ export const PointerMode = z.enum(["touch", "abs_mouse", "rel_mouse"]);
 export const Mod = z.enum(["CTRL", "SHIFT", "ALT", "GUI"]);
 export const NamedKey = z.enum(["ENTER", "TAB", "ESC", "BACKSPACE", "DELETE", "SPACE", "UP", "DOWN", "LEFT", "RIGHT", "HOME", "END", "PAGE_UP", "PAGE_DOWN"]);
 export const KeyName = z.union([NamedKey, z.string().regex(/^[\x20-\x7E]$/)]);
-export const ConsumerUsage = z.enum(["HOME", "BACK", "SEARCH", "VOL_UP", "VOL_DOWN", "MUTE", "PLAY_PAUSE", "NEXT", "PREV", "EJECT"]);
+export const ConsumerUsage = z.enum(["HOME", "BACK", "SEARCH", "VOL_UP", "VOL_DOWN", "MUTE", "PLAY_PAUSE", "NEXT", "PREV", "EJECT",
+  /** fw ≥ UNLOCK_FW. The phone's power button: it locks a phone whose screen is on (and wakes one whose screen is off). */
+  "POWER"]);
 /** HID consumer usage ids the firmware sends for each ConsumerUsage. */
 export const CONSUMER_USAGE_IDS: Record<z.infer<typeof ConsumerUsage>, number> = {
   HOME: 0x0223, BACK: 0x0224, SEARCH: 0x0221, VOL_UP: 0x00e9, VOL_DOWN: 0x00ea,
-  MUTE: 0x00e2, PLAY_PAUSE: 0x00cd, NEXT: 0x00b5, PREV: 0x00b6, EJECT: 0x00b8,
+  MUTE: 0x00e2, PLAY_PAUSE: 0x00cd, NEXT: 0x00b5, PREV: 0x00b6, EJECT: 0x00b8, POWER: 0x0030,
 };
 
 export const DeviceCommand = z.discriminatedUnion("op", [
@@ -50,24 +52,44 @@ export const DeviceCommand = z.discriminatedUnion("op", [
     run: z.enum(["idle", "working", "done", "failed"]), task: z.string().max(64).regex(/^[\x20-\x7E]*$/).optional(),
     step: z.number().int().min(0).max(999).optional() }),
   /**
-   * Overrides the detected hardware (stored in NVS, applied after a restart): screen I2C pins/address, or no screen;
+   * Overrides the detected hardware (stored in NVS and applied at once; the screen re-initialises): screen I2C pins/address, or no screen;
    * an external WS2812 LED on a free pin. Omitted fields keep their stored value.
    */
-  z.object({ op: z.literal("set_hw"), screen: z.boolean().optional(), sda: z.number().int().min(0).max(48).optional(),
+  /* flip (fw ≥ BLE_NAME_FW 0.3.6): true draws the screen upside down (turned 180°), for a Keyboard mounted the other way
+     up. From 0.3.6 a Keyboard that was never told otherwise draws flipped (the owner's boards sit that way). */
+  z.object({ op: z.literal("set_hw"), screen: z.boolean().optional(), flip: z.boolean().optional(), sda: z.number().int().min(0).max(48).optional(),
     scl: z.number().int().min(0).max(48).optional(), i2cAddr: z.union([z.literal(0x3c), z.literal(0x3d)]).optional(),
     led: z.enum(["none", "ws2812"]).optional(), ledPin: z.number().int().min(0).max(48).optional() }),
+  // ── fw ≥ UNLOCK_FW (0.3.5) only: the phone's unlock code, kept on the Clicker ("unattended", 2026-11-25) ──
+  /**
+   * Stores the unlock code (PIN / passcode) of one phone in the Clicker's own memory, so the Clicker can type it on that
+   * phone's lock screen when nobody is there. text "" forgets it. The code is never stored on the server and never comes
+   * back out: the Clicker reports only WHICH phones it holds a code for (BridgeHello.secrets) and sends a fresh hello
+   * after every change. Hubs never record this command in a run or a log. select_phone's `keep` also forgets the codes
+   * of phones that are no longer attached; setup `forget` erases all of them.
+   */
+  z.object({ op: z.literal("set_secret"), phoneId: z.string().min(1).max(40), text: z.string().max(64).regex(/^[\x20-\x7E]*$/) }),
+  /**
+   * Types the stored unlock code of `phoneId` (then ENTER when enter is true). Acked `bad_command` when the Clicker holds
+   * no code for that phone, and like `type` otherwise (ble_disconnected, unsupported_in_mode …). Nothing about the text
+   * is logged, echoed on the screen or put in an event.
+   */
+  z.object({ op: z.literal("type_secret"), phoneId: z.string().min(1).max(40), enter: z.boolean().default(true),
+    charDelayMs: z.number().int().min(5).max(200).default(60) }),
 ]);
 export const CmdEnvelope = z.object({ t: z.literal("cmd"), id: z.string().length(26), cmd: DeviceCommand });
 export const AckError = z.enum(["busy", "bad_command", "ble_disconnected", "unsupported_in_mode", "paused", "timeout", "internal"]);
 export const DeviceAck = z.object({ t: z.literal("ack"), id: z.string(), ok: z.boolean(), err: AckError.optional(), durMs: z.number().int().nonnegative() });
 /** Hardware the Clicker detected at boot (or was told with set_hw). screen null = no screen found. */
 export const ClickerHw = z.object({
-  screen: z.object({ sda: z.number().int(), scl: z.number().int(), addr: z.number().int(), w: z.number().int(), h: z.number().int() }).nullable(),
+  screen: z.object({ sda: z.number().int(), scl: z.number().int(), addr: z.number().int(), w: z.number().int(), h: z.number().int(),
+    /** fw ≥ 0.3.6: the screen is drawn upside down (absent on older firmware = not flipped). */
+    flip: z.boolean().optional() }).nullable(),
   led: z.enum(["none", "ws2812"]), ledPin: z.number().int().optional() });
 export const BridgeHello = z.object({ t: z.literal("hello"), role: z.literal("bridge"), fw: z.string(), rigId: z.string(),
   mac: z.string(), mode: PointerMode, bleConnected: z.boolean(), freeHeap: z.number().int(),
   // fw ≥ 0.3.0 (all optional, so older hellos stay valid):
-  /** Bluetooth name without the mode suffix, e.g. "Clicker-F429". */
+  /** Bluetooth name without the mode suffix: "Tappet Keyboard F429" (fw ≥ BLE_NAME_FW), "Clicker-F429" before. */
   name: z.string().max(32).optional(),
   hw: ClickerHw.optional(),
   /** Phone ids the Clicker holds a bond for (from setup `claim` or select_phone), any mode. */
@@ -75,7 +97,9 @@ export const BridgeHello = z.object({ t: z.literal("hello"), role: z.literal("br
   /** The phone select_phone picked (null = no filter). */
   activePhone: z.string().max(40).nullable().optional(),
   /** Phone id of the connected peer, when it is known. */
-  peerPhone: z.string().max(40).nullable().optional() });
+  peerPhone: z.string().max(40).nullable().optional(),
+  /** fw ≥ UNLOCK_FW: the phone ids the Clicker holds an unlock code for (set_secret). Never the codes themselves. */
+  secrets: z.array(z.string().max(40)).max(16).optional() });
 /**
  * phone_claimed (fw ≥ 0.3.0): a bond was recorded for a phone; detail = phoneId.
  * button (fw ≥ 0.3.0): the B button; detail = "pair_on" | "pair_off" | "status" (fw ≥ 0.3.2; 0.3.0–0.3.1 sent "short" | "long").
@@ -96,6 +120,41 @@ export function fwAtLeast(fw: string | undefined | null, min: string): boolean {
   }
   return true;
 }
+/**
+ * The Keyboard's Bluetooth name ("the same name", owner's decision 2026-11-25). From BLE_NAME_FW on it is
+ * `Tappet Keyboard XXXX-<M>`: XXXX = the last four hex digits of its address, M = the pointer mode's letter (T touch,
+ * A abs_mouse, R rel_mouse; each mode is its own Bluetooth identity). That is the name a phone's Bluetooth list and
+ * pairing prompt show. It is too long for the 31-byte advertisement next to the flags, appearance and HID service, so
+ * the advertisement carries the shortened name `Tappet Keyboard` (BLE_NAME_PREFIX) and a scanner learns the full name
+ * once it connects. Before: `Clicker-XXXX-<M>` (0.3.0–0.3.5) and `PhoneBridge-XXXX-<M>` (older). Phones keep a bond by
+ * address, so a bond made under an old name keeps working; the phone shows the new name after it next reads it, or
+ * after pairing again. Everything that recognises a Keyboard by name accepts all three (clickerIdFromName).
+ */
+export const BLE_NAME_FW = "0.3.6";
+export const BLE_NAME_PREFIX = "Tappet Keyboard";
+/** Every prefix a Keyboard's Bluetooth name has had, newest first. */
+export const BLE_NAME_PREFIXES = ["Tappet Keyboard", "Clicker", "PhoneBridge"] as const;
+const BLE_NAME_RE = /^(?:Tappet Keyboard|Clicker|PhoneBridge)[ _-]([0-9A-Fa-f]{4})(?:-[A-Za-z])?$/;
+/**
+ * The four-digit id in a Keyboard's Bluetooth name or hello name ("Tappet Keyboard F429-A", "Tappet Keyboard F429",
+ * "Clicker-F429-T", "PhoneBridge-F429") → "F429" (upper case). Null for anything else, including the shortened
+ * advertised name "Tappet Keyboard", which carries no id.
+ */
+export function clickerIdFromName(name: string | null | undefined): string | null {
+  const m = name ? BLE_NAME_RE.exec(name.trim()) : null;
+  return m ? m[1]!.toUpperCase() : null;
+}
+/** True when `name` is a Keyboard's Bluetooth name of any generation, full or shortened. */
+export function isClickerBleName(name: string | null | undefined): boolean {
+  const n = name?.trim() ?? "";
+  return n === BLE_NAME_PREFIX || clickerIdFromName(n) !== null;
+}
+/** First firmware with set_secret / type_secret, BridgeHello.secrets and the POWER consumer key. */
+export const UNLOCK_FW = "0.3.5";
+/** At most this many unlock attempts (type_secret) per phone per UNLOCK_WINDOW_MS, whoever asks: a phone that keeps
+ *  getting a wrong code locks itself out, and some erase themselves. A mechanical limit, like a coordinate bound. */
+export const UNLOCK_MAX_ATTEMPTS = 3;
+export const UNLOCK_WINDOW_MS = 15 * 60 * 1000;
 /** What a Clicker running `fw` can do. Older firmware: Android ↔ iPhone switching (set_mode) and guided iPhone pairing. */
 export const ClickerFeatures = z.object({
   /** select_phone: two phones of the same kind can share the Clicker. */
@@ -104,10 +163,12 @@ export const ClickerFeatures = z.object({
   ui: z.boolean(),
   /** In-app iPhone attach with AccessorySetupKit (setup service advertised in every mode + setup claim). */
   iosAttach: z.boolean(),
+  /** fw ≥ UNLOCK_FW: it can keep a phone's unlock code and type it (absent = false). */
+  unlock: z.boolean().optional(),
 });
 export function clickerFeatures(fw: string | undefined | null): z.infer<typeof ClickerFeatures> {
   const ok = fwAtLeast(fw, CLICKER_FEATURES_FW);
-  return { selectPhone: ok, ui: ok, iosAttach: ok };
+  return { selectPhone: ok, ui: ok, iosAttach: ok, unlock: fwAtLeast(fw, UNLOCK_FW) };
 }
 
 export type Norm = z.infer<typeof Norm>;
