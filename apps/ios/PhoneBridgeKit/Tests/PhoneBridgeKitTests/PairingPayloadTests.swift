@@ -130,8 +130,8 @@ final class PairingPayloadTests: XCTestCase {
     // MARK: Who links without asking
 
     func testOwnOriginLinksWithoutConfirmInEitherForm() throws {
-        let web = try PairingLink.parse("https://ESP-AUTO.mathew.workers.dev/pair#p=p&t=t")
-        let custom = try PairingLink.parse("phonebridge://pair?u=https%3A%2F%2Fesp-auto.mathew.workers.dev&p=p&t=t")
+        let web = try PairingLink.parse("https://PHONEPILOT.example.com/pair#p=p&t=t")
+        let custom = try PairingLink.parse("phonebridge://pair?u=https%3A%2F%2Fphonepilot.example.com&p=p&t=t")
         XCTAssertTrue(web.linksWithoutConfirm(linkedOrigin: nil))
         XCTAssertTrue(custom.linksWithoutConfirm(linkedOrigin: nil))
     }
@@ -144,11 +144,11 @@ final class PairingPayloadTests: XCTestCase {
     }
 
     func testUnknownOriginsAsk() throws {
-        let linked = URL(string: "https://esp-auto.mathew.workers.dev")!
+        let linked = URL(string: "https://phonepilot.example.com")!
         XCTAssertFalse(try PairingLink.parse("https://other.workers.dev/pair#p=p&t=t").linksWithoutConfirm(linkedOrigin: linked))
         XCTAssertFalse(try PairingLink.parse("phonebridge://pair?u=https%3A%2F%2Fother.workers.dev&p=p&t=t").linksWithoutConfirm(linkedOrigin: linked))
         // Another port is another origin.
-        XCTAssertFalse(try PairingLink.parse("https://esp-auto.mathew.workers.dev:8443/pair#p=p&t=t").linksWithoutConfirm(linkedOrigin: nil))
+        XCTAssertFalse(try PairingLink.parse("https://phonepilot.example.com:8443/pair#p=p&t=t").linksWithoutConfirm(linkedOrigin: nil))
     }
 
     func testSameLinkIsOriginAndToken() throws {

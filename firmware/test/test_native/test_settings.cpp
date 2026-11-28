@@ -42,10 +42,10 @@ static void test_settings_calibration_roundtrip() {
 }
 static void test_settings_server_roundtrip_and_clear() {
   MemKv kv;
-  { Settings s(kv); s.load(); TEST_ASSERT_TRUE(s.setServer("esp-auto.mathew.workers.dev", "rig_01", "tok123")); }
+  { Settings s(kv); s.load(); TEST_ASSERT_TRUE(s.setServer("phonepilot.example.com", "rig_01", "tok123")); }
   Settings s2(kv); s2.load();
   TEST_ASSERT_TRUE(s2.provisioned());
-  TEST_ASSERT_EQUAL_STRING("esp-auto.mathew.workers.dev", s2.srv().c_str());
+  TEST_ASSERT_EQUAL_STRING("phonepilot.example.com", s2.srv().c_str());
   TEST_ASSERT_EQUAL_STRING("rig_01", s2.rig().c_str());
   TEST_ASSERT_EQUAL_STRING("tok123", s2.tok().c_str());
   s2.clearServer();
@@ -54,8 +54,8 @@ static void test_settings_server_roundtrip_and_clear() {
 }
 static void test_settings_server_origin_normalized() {
   MemKv kv; Settings s(kv); s.load();
-  s.setServer("https://esp-auto.mathew.workers.dev/", "r", "t");
-  TEST_ASSERT_EQUAL_STRING("esp-auto.mathew.workers.dev", s.srv().c_str());
+  s.setServer("https://phonepilot.example.com/", "r", "t");
+  TEST_ASSERT_EQUAL_STRING("phonepilot.example.com", s.srv().c_str());
   TEST_ASSERT_TRUE(s.secure());
   s.setServer("ws://192.168.1.5:8787", "r", "t");
   TEST_ASSERT_EQUAL_STRING("192.168.1.5:8787", s.srv().c_str());

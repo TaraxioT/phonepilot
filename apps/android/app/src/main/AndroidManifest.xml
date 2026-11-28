@@ -55,8 +55,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <!-- The link from the computer's Add phone QR, scanned with the camera app: https://<website>/pair#p=…&t=…
-                 (older codes: #r=…&t=…). Verified App Link (the website publishes /.well-known/assetlinks.json); the
-                 host comes from app/build.gradle.kts (websiteHost). Links from our own server (this host, or the
+                 (older codes: #r=…&t=…). Verified App Link (the hub serves /.well-known/assetlinks.json from its
+                 ANDROID_PACKAGE / ANDROID_CERT_SHA256 settings); the host comes from app/build.gradle.kts (websiteHost =
+                 phonepilot.hubHost). Links from our own server (this host, or the
                  server the phone is already linked to) link at once, also in the phonebridge:// form below; any other
                  origin asks first (pb.core.PairingTrust). -->
             <intent-filter android:autoVerify="true">

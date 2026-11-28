@@ -21,8 +21,11 @@ public struct PairingPayload: Equatable, Sendable, Codable {
         case wrongScheme, notPairLink, missingField(String), invalidOrigin, insecureOrigin
     }
 
-    /// The Phonepilot server this build ships with. A link to it links at once, whatever form it came in.
-    public static let defaultOrigin = URL(string: "https://esp-auto.mathew.workers.dev")!
+    /// The Phonepilot server this build ships with: https:// + Info.plist `PPHubHost` = `$(PP_HUB_HOST)`
+    /// (apps/ios/Config/Phonepilot.xcconfig, overridden by Local.xcconfig); the example host in unit tests. A link to it
+    /// links at once, whatever form it came in.
+    public static let defaultOrigin: URL = SharedConfig.infoString("PPHubHost").flatMap { URL(string: "https://\($0)") }
+        ?? URL(string: "https://phonepilot.example.com")!
 
     public init(origin: URL, phoneId: String?, token: String) {
         self.origin = origin

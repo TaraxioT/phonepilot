@@ -24,7 +24,8 @@ extension BroadcastButton where Label == Text {
 
 @MainActor
 final class BroadcastLauncher {
-    static let extensionId = "com.scalexy.espauto.phonebridge.broadcast"
+    /// The broadcast extension's bundle id: the app's own + `.broadcast` (project.yml, `$(PP_BUNDLE_PREFIX)`).
+    static let extensionId = (Bundle.main.bundleIdentifier ?? "dev.phonepilot.example.phonebridge") + ".broadcast"
 
     let picker: RPSystemBroadcastPickerView = {
         let v = RPSystemBroadcastPickerView(frame: CGRect(x: 0, y: 0, width: 44, height: 44))

@@ -12,7 +12,7 @@ final class FakeServer: AttachServer, @unchecked Sendable {
     var attachResult: Result<RigStatus, AppApiError>?
     var useResult: Result<RigStatus, AppApiError>?
     var newClickerResult: Result<AppNewClickerResponse, AppApiError> = .success(
-        AppNewClickerResponse(clickerId: "rig_new", bridgeToken: "bt_new", origin: "https://esp-auto.mathew.workers.dev"))
+        AppNewClickerResponse(clickerId: "rig_new", bridgeToken: "bt_new", origin: "https://phonepilot.example.com"))
     var acks: [Result<DeviceAck, AppApiError>] = [.success(DeviceAck(id: "a1", ok: true, durMs: 80))]
     /// Statuses to switch to after a call ("use-clicker" → […]).
     var after: [String: [RigStatus]] = [:]
@@ -51,7 +51,7 @@ final class FakeServer: AttachServer, @unchecked Sendable {
         let r = lock.withLock { bridgeTokens.count > 1 ? bridgeTokens.removeFirst() : bridgeTokens[0] }
         return try r.get()
     }
-    let setupOrigin = "https://esp-auto.mathew.workers.dev"
+    let setupOrigin = "https://phonepilot.example.com"
     func useClicker() async throws(AppApiError) -> RigStatus {
         record("use-clicker")
         if let r = useResult { return try r.get() }
@@ -243,7 +243,7 @@ final class FakeClock: AttachClock, @unchecked Sendable {
         await f.run(.attach, phoneId: "ph_i", accessorySetupAvailable: true)
         XCTAssertEqual(f.phase, .done)
         XCTAssertEqual(first.sent, [.claim(phoneId: "ph_i"), .setWifi(ssid: "HomeNet", password: "correct horse battery"),
-                                    .setServer(origin: "https://esp-auto.mathew.workers.dev", rigId: "rig_new", bridgeToken: "bt_new")])
+                                    .setServer(origin: "https://phonepilot.example.com", rigId: "rig_new", bridgeToken: "bt_new")])
         XCTAssertEqual(mouse.sent, [.claim(phoneId: "ph_i")])
         XCTAssertEqual(picker.picks, 2)
         XCTAssertEqual(prompts.wifiPrompts.first?.preselected, "HomeNet")
@@ -301,7 +301,7 @@ final class FakeClock: AttachClock, @unchecked Sendable {
         let f = flow(server, FakePicker([.picked(name: "Clicker")], links: [link]))
         await f.run(.attach, phoneId: "ph_i", accessorySetupAvailable: true)
         XCTAssertEqual(f.phase, .done)
-        XCTAssertEqual(link.sent.last, .setServer(origin: "https://esp-auto.mathew.workers.dev", rigId: "rig_new", bridgeToken: "bt_new"))
+        XCTAssertEqual(link.sent.last, .setServer(origin: "https://phonepilot.example.com", rigId: "rig_new", bridgeToken: "bt_new"))
         XCTAssertEqual(states(.clickerWifi), [.skipped])
     }
 

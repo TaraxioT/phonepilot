@@ -22,7 +22,7 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.scalexy.espauto.phonebridge.pair</string>
+			<string>$(PP_BUNDLE_PREFIX).phonebridge.pair</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>phonebridge</string>
@@ -49,6 +49,10 @@
 	<string>Phonepilot talks to your Phonepilot Keyboard over Bluetooth to attach it and set up its Wi-Fi.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the code on the computer's Add phone screen to link this iPhone.</string>
+	<key>PPAppGroup</key>
+	<string>$(PP_APP_GROUP)</string>
+	<key>PPHubHost</key>
+	<string>$(PP_HUB_HOST)</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UIRequiresFullScreen</key>

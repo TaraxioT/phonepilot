@@ -16,7 +16,7 @@ class PairingPayloadTest {
 
     @Test fun `the new pairing link fixture links the phone`() {
         val p = PairingPayload.parse(field("CreatePhoneResponse.default.json", "pairingLink"))
-        assertEquals("https://esp-auto.mathew.workers.dev", p.origin)
+        assertEquals("https://phonepilot.example.com", p.origin)
         assertEquals("ph_01", p.phoneId)
         assertEquals("ttttttttttttttttttttttttttttttttttttttttttt", p.token)
     }
@@ -28,8 +28,8 @@ class PairingPayloadTest {
     }
 
     @Test fun `the phone socket carries no rig id, the token says who the phone is`() {
-        val p = PairingPayload.parse("https://esp-auto.mathew.workers.dev/pair#p=ph_01&t=tok")
-        assertEquals("wss://esp-auto.mathew.workers.dev/ws/phone", p.phoneSocketUrl())
+        val p = PairingPayload.parse("https://phonepilot.example.com/pair#p=ph_01&t=tok")
+        assertEquals("wss://phonepilot.example.com/ws/phone", p.phoneSocketUrl())
         assertEquals("wss://hub.test:8443/ws/phone",
             PairingPayload.parse("phonebridge://pair?u=https%3A%2F%2Fhub.test%3A8443%2F&p=ph&t=tok").phoneSocketUrl())
         assertEquals("ws://127.0.0.1:8787/ws/phone",
@@ -95,15 +95,15 @@ class PairingPayloadTest {
 
     // ---- the own-origin rule (no confirm dialog for our own server) ----
 
-    private val builtIn = "https://esp-auto.mathew.workers.dev"
+    private val builtIn = "https://phonepilot.example.com"
 
     @Test fun `links from the built-in server link without asking, by App Link or phonebridge`() {
-        val appLink = PairingPayload.parse("https://esp-auto.mathew.workers.dev/pair#p=ph_1&t=t1")
-        val custom = PairingPayload.parse("phonebridge://pair?u=https%3A%2F%2FESP-AUTO.mathew.workers.dev%2F&p=ph_1&t=t1")
+        val appLink = PairingPayload.parse("https://phonepilot.example.com/pair#p=ph_1&t=t1")
+        val custom = PairingPayload.parse("phonebridge://pair?u=https%3A%2F%2FPHONEPILOT.example.com%2F&p=ph_1&t=t1")
         assertEquals(PairingTrust.Decision.LINK, PairingTrust.decide(appLink, builtIn, null))
         assertEquals(PairingTrust.Decision.LINK, PairingTrust.decide(custom, builtIn, null))
         // Also when it replaces another phone link on the same server: only our server mints working tokens.
-        val other = PairingPayload.parse("https://esp-auto.mathew.workers.dev/pair#p=ph_2&t=t2")
+        val other = PairingPayload.parse("https://phonepilot.example.com/pair#p=ph_2&t=t2")
         assertEquals(PairingTrust.Decision.LINK, PairingTrust.decide(other, builtIn, appLink))
     }
 
@@ -114,18 +114,18 @@ class PairingPayloadTest {
     }
 
     @Test fun `unknown origins ask first`() {
-        val evil = PairingPayload.parse("https://esp-auto.mathew.workers.dev.evil.example/pair#p=p&t=t")
+        val evil = PairingPayload.parse("https://phonepilot.example.com.evil.example/pair#p=p&t=t")
         assertEquals(PairingTrust.Decision.CONFIRM, PairingTrust.decide(evil, builtIn, null))
-        assertEquals(PairingTrust.Decision.CONFIRM, PairingTrust.decide(PairingPayload.parse("https://esp-auto.mathew.workers.dev:8443/pair#p=p&t=t"), builtIn, null))
-        val current = PairingPayload.parse("https://esp-auto.mathew.workers.dev/pair#p=ph_1&t=t1")
+        assertEquals(PairingTrust.Decision.CONFIRM, PairingTrust.decide(PairingPayload.parse("https://phonepilot.example.com:8443/pair#p=p&t=t"), builtIn, null))
+        val current = PairingPayload.parse("https://phonepilot.example.com/pair#p=ph_1&t=t1")
         assertEquals(PairingTrust.Decision.CONFIRM, PairingTrust.decide(PairingPayload.parse("https://other.example/pair#p=p&t=t"), builtIn, current))
         assertEquals(PairingTrust.Decision.CONFIRM,
             PairingTrust.decide(PairingPayload.parse("http://127.0.0.1:8787/pair#p=p&t=t", allowLoopbackHttp = true), builtIn, null))
     }
 
     @Test fun `scanning this phone's own code again does nothing`() {
-        val current = PairingPayload.parse("https://esp-auto.mathew.workers.dev/pair#p=ph_1&t=t1")
-        val again = PairingPayload.parse("phonebridge://pair?u=https%3A%2F%2Fesp-auto.mathew.workers.dev&p=ph_1&t=t1")
+        val current = PairingPayload.parse("https://phonepilot.example.com/pair#p=ph_1&t=t1")
+        val again = PairingPayload.parse("phonebridge://pair?u=https%3A%2F%2Fphonepilot.example.com&p=ph_1&t=t1")
         assertEquals(PairingTrust.Decision.ALREADY_LINKED, PairingTrust.decide(again, builtIn, current))
         assertTrue(again.sameLink(current))
     }

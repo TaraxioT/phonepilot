@@ -4,11 +4,11 @@
 <dict>
 	<key>com.apple.developer.associated-domains</key>
 	<array>
-		<string>applinks:esp-auto.mathew.workers.dev</string>
+		<string>applinks:$(PP_HUB_HOST)</string>
 	</array>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.com.scalexy.espauto.phonebridge</string>
+		<string>$(PP_APP_GROUP)</string>
 	</array>
 </dict>
 </plist>

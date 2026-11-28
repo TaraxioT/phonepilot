@@ -10,7 +10,19 @@ public protocol SecretStore: Sendable {
 /// The phone link shared by the app and the broadcast extension: origin and phone id in App Group defaults, the phone
 /// token in the shared Keychain group.
 public final class SharedConfig: @unchecked Sendable {
-    public static let appGroup = "group.com.scalexy.espauto.phonebridge"
+    /// The App Group (and shared Keychain access group): Info.plist `PPAppGroup` = `$(PP_APP_GROUP)`
+    /// (apps/ios/Config/Phonepilot.xcconfig, overridden by Local.xcconfig). Unit tests have no such key and get the
+    /// example group.
+    public static let appGroup = infoString("PPAppGroup") ?? "group.dev.phonepilot.example.phonebridge"
+    /// The App Group without its `group.` prefix (`<bundle prefix>.phonebridge`): the Keychain service and log subsystem.
+    public static let appIdentifier = appGroup.hasPrefix("group.") ? String(appGroup.dropFirst("group.".count)) : appGroup
+
+    /// A non-empty, substituted string from the running bundle's Info.plist; nil otherwise.
+    public static func infoString(_ key: String, bundle: Bundle = .main) -> String? {
+        guard let value = (bundle.object(forInfoDictionaryKey: key) as? String)?.trimmingCharacters(in: .whitespaces),
+              !value.isEmpty, !value.contains("$(") else { return nil }
+        return value
+    }
     static let originKey = "pairing.origin"
     static let phoneKey = "pairing.phoneId"
     /// Written by links made before phones first; read never, removed on the next save or clear.
@@ -107,7 +119,7 @@ public final class MemorySecretStore: SecretStore, @unchecked Sendable {
 /// Generic-password items in a shared access group (an App Group id is a valid Keychain access group on iOS).
 public struct KeychainStore: SecretStore {
     public let accessGroup: String
-    public let service = "com.scalexy.espauto.phonebridge"
+    public let service = SharedConfig.appIdentifier
 
     public init(accessGroup: String) { self.accessGroup = accessGroup }
 

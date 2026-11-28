@@ -6,7 +6,7 @@ import XCTest
 @MainActor final class AttachFlowEitherSideTests: XCTestCase {
     private var reports: [SetupReport] = []
     private var phases: [AttachPhase] = []
-    private let origin = "https://esp-auto.mathew.workers.dev"
+    private let origin = "https://phonepilot.example.com"
 
     private func flow(_ server: FakeServer, _ picker: FakePicker, _ prompts: FakePrompts = FakePrompts()) -> AttachFlow {
         reports = []; phases = []

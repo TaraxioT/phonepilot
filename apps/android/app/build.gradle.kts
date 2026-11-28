@@ -1,11 +1,25 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
 
-// The website this app belongs to: the App Link host (manifest) and the built-in trusted pairing origin (BuildConfig).
-// Change it here only.
-val websiteHost = "esp-auto.mathew.workers.dev"
+// Deployment-specific values: a Gradle property (-Pphonepilot.applicationId=… or gradle.properties), else the same key in
+// the git-ignored local.properties (written by `npx phonepilot`), else the example default.
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.isFile) file.inputStream().use { load(it) }
+}
+fun phonepilotSetting(key: String, default: String): String =
+    (findProperty(key) as String?)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: localProperties.getProperty(key)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: default
+
+// The Android application id (your own, so your signing key and assetlinks.json match it).
+val phonepilotApplicationId = phonepilotSetting("phonepilot.applicationId", "dev.phonepilot.app")
+// The hub this app belongs to: the App Link host (manifest) and the built-in trusted pairing origin (BuildConfig).
+val websiteHost = phonepilotSetting("phonepilot.hubHost", "phonepilot.example.com")
 
 android {
     namespace = "pb.app"
@@ -13,7 +27,7 @@ android {
     compileSdkMinor = 1
 
     defaultConfig {
-        applicationId = "com.scalexy.espauto.phonebridge"
+        applicationId = phonepilotApplicationId
         minSdk = 29
         targetSdk = 35
         versionCode = 2

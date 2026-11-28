@@ -47,7 +47,7 @@ class SetupMessagesTest {
         val attach = j.decodeFromString(AttachClickerRequest.serializer(), Fixtures.text("AttachClickerRequest.default.json"))
         assertEquals(Fixtures.json("AttachClickerRequest.default.json"), Json.parseToJsonElement(j.encodeToString(AttachClickerRequest.serializer(), attach)))
         val n = j.decodeFromString(AppNewClickerResponse.serializer(), Fixtures.text("AppNewClickerResponse.default.json"))
-        assertEquals("rig_02", n.clickerId); assertEquals("https://esp-auto.mathew.workers.dev", n.origin)
+        assertEquals("rig_02", n.clickerId); assertEquals("https://phonepilot.example.com", n.origin)
         assertFalse(n.toString().contains(n.bridgeToken))
         val st = j.decodeFromString(RigStatus.serializer(), Fixtures.text("RigStatus.phones_first.json"))
         assertEquals("ph_01", st.you); assertEquals("Clicker F429", st.clicker!!.name); assertTrue(st.clicker!!.features.selectPhone)

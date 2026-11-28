@@ -121,7 +121,7 @@ final class AppApiTests: XCTestCase {
         XCTAssertEqual(working.run?.status, "running")
         let fresh = try AppApiClient.decode(AppNewClickerResponse.self, Fixtures.data("AppNewClickerResponse.default.json"), status: 201)
         XCTAssertEqual(fresh.clickerId, "rig_02")
-        XCTAssertEqual(fresh.origin, "https://esp-auto.mathew.workers.dev")
+        XCTAssertEqual(fresh.origin, "https://phonepilot.example.com")
         XCTAssertTrue(try AppApiClient.decode(DeviceAck.self, Fixtures.data("DeviceAck.ok.json"), status: 200).ok)
         XCTAssertEqual(try AppApiClient.decode(DeviceAck.self, Fixtures.data("DeviceAck.error.json"), status: 200).err, "ble_disconnected")
     }

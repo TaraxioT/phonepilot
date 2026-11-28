@@ -18,7 +18,7 @@ import android.view.WindowManager
  * Debug builds only (spike S5): a full-screen surface that logs every touch and key under the
  * logcat tag "S5" in screen pixels, so taps from the BLE digitizer can be checked against targets
  * without touching any other app.
- *   adb shell am start -n com.scalexy.espauto.phonebridge/pb.app.TouchTestActivity
+ *   adb shell am start -n <applicationId>/pb.app.TouchTestActivity   (phonepilot.applicationId, default dev.phonepilot.app)
  *   adb logcat -s S5
  */
 class TouchTestActivity : Activity() {

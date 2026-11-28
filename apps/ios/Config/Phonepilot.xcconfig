@@ -1,0 +1,16 @@
+// Phonepilot iOS build settings: the defaults, for every target and configuration (project.yml configFiles).
+// Your own values go in Local.xcconfig next to this file (git-ignored; `npx phonepilot` writes it), which is read last
+// and overrides anything here. With these defaults the project builds unsigned (CODE_SIGNING_ALLOWED=NO); a device build
+// needs your DEVELOPMENT_TEAM and a bundle prefix you own.
+
+// Your Apple Developer team id (10 characters). Empty: set it in Local.xcconfig or pick a team in Xcode.
+DEVELOPMENT_TEAM =
+// Reverse-DNS prefix of the bundle ids: the app is $(PP_BUNDLE_PREFIX).phonebridge, the broadcast extension
+// $(PP_BUNDLE_PREFIX).phonebridge.broadcast.
+PP_BUNDLE_PREFIX = dev.phonepilot.example
+// Your hub's hostname (no scheme): Universal Links (applinks:) and the server the app links to without asking.
+PP_HUB_HOST = phonepilot.example.com
+// App Group shared by the app and the broadcast extension (also the Keychain access group).
+PP_APP_GROUP = group.$(PP_BUNDLE_PREFIX).phonebridge
+
+#include? "Local.xcconfig"
