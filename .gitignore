@@ -30,3 +30,6 @@ phonepilot.config.json
 cloud/wrangler.deploy.json
 apps/ios/Config/Local.xcconfig
 apps/ios/build/
+
+# Keyboard firmware images packed into the CLI (cli/scripts/firmware-images.mjs; built in CI)
+cli/firmware/

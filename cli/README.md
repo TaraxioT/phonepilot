@@ -14,7 +14,8 @@ It checks your computer, signs you in to Cloudflare in the browser, asks which o
 
 1. creates the database and storage, deploys the hub, and puts a Cloudflare Access sign-in page in front of it;
 2. installs the AI (Claude, under your own Claude plan) on your computer as a background service;
-3. builds and flashes the firmware onto an ESP32-S3 board, your **Phonepilot Keyboard**;
+3. sets up your **Phonepilot Keyboard** (an ESP32-S3 board): the website installs its firmware over USB in Chrome or
+   Edge, so there is no toolchain to install;
 4. builds the iPhone and/or Android app with your own signing and installs it on your phone.
 
 | Command | What it does |
@@ -23,7 +24,7 @@ It checks your computer, signs you in to Cloudflare in the browser, asks which o
 | `npx phonepilot doctor` | What this computer has, and what's missing |
 | `npx phonepilot deploy` | Rebuild and redeploy the hub |
 | `npx phonepilot runner [install\|restart\|logs\|status\|uninstall]` | The AI on this computer |
-| `npx phonepilot keyboard` | Build and flash the Keyboard firmware |
+| `npx phonepilot keyboard` | Put the firmware on a Keyboard |
 | `npx phonepilot iphone` / `android` | Build and install a phone app |
 | `npx phonepilot status` | Where everything stands |
 

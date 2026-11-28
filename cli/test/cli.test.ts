@@ -126,3 +126,33 @@ describe("PlatformIO Core's version", () => {
     expect(["6.2.0.post1", "6.1.18", "6.2.0rc1", null].map((v) => pioVersionOk(v))).toEqual([false, false, false, false]);
   });
 });
+
+describe("stageFirmware", () => {
+  it("copies the packaged firmware, or downloads it from jsDelivr and checks every checksum", async () => {
+    const { createHash } = await import("node:crypto");
+    const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } = await import("node:fs");
+    const { stageFirmware } = await import("../src/firmware.ts");
+    const dir = mkdtempSync(join(tmpdir(), "pp-fw-"));
+    const bytes = new Uint8Array([1, 2, 3]);
+    const manifest = { version: "0.3.7", flashMode: "dio", flashFreq: "80m", boards: { s3_4mb: { name: "x", flashSize: "4MB", parts: [{ file: "s3_4mb/firmware.bin", offset: 65536, sha256: createHash("sha256").update(bytes).digest("hex") }] } } };
+
+    const local = join(dir, "pkg");
+    mkdirSync(join(local, "s3_4mb"), { recursive: true });
+    writeFileSync(join(local, "manifest.json"), JSON.stringify(manifest));
+    writeFileSync(join(local, "s3_4mb", "firmware.bin"), bytes);
+    expect(await stageFirmware(join(dir, "a"), "0.2.0", { local })).toEqual({ version: "0.3.7", from: "this package" });
+    expect(existsSync(join(dir, "a", "s3_4mb", "firmware.bin"))).toBe(true);
+
+    const urls: string[] = [];
+    const fetchFn = (async (url: string) => {
+      urls.push(url);
+      return url.endsWith("manifest.json") ? new Response(JSON.stringify(manifest)) : new Response(bytes);
+    }) as typeof fetch;
+    expect(await stageFirmware(join(dir, "b"), "0.2.0", { local: join(dir, "none"), fetchFn })).toEqual({ version: "0.3.7", from: "the published npm package" });
+    expect(urls[0]).toBe("https://cdn.jsdelivr.net/npm/phonepilot@0.2.0/firmware/manifest.json");
+    expect(JSON.parse(readFileSync(join(dir, "b", "manifest.json"), "utf8")).version).toBe("0.3.7");
+
+    const bad = (async (url: string) => (url.endsWith("manifest.json") ? new Response(JSON.stringify(manifest)) : new Response(new Uint8Array([9])))) as typeof fetch;
+    await expect(stageFirmware(join(dir, "c"), "dev", { local: join(dir, "none"), fetchFn: bad })).rejects.toThrow(/checksum/);
+  });
+});

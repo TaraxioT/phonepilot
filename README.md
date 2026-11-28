@@ -33,7 +33,8 @@ should live on (for example `phonepilot.example.com`, or a free `workers.dev` ad
 1. creates the database and storage, deploys the hub, and puts Cloudflare Access (an emailed one-time code) in front of
    the website;
 2. installs the AI on your computer as a background service, connected to the hub;
-3. builds and flashes the Keyboard firmware over USB;
+3. sets up the Keyboard: the website installs its firmware over USB (Chrome or Edge), with nothing to install on your
+   computer;
 4. builds the iPhone and/or Android app with your own signing and installs it on your phone.
 
 Every step can be run again on its own, and finished steps are remembered:
@@ -44,7 +45,7 @@ Every step can be run again on its own, and finished steps are remembered:
 | `npx phonepilot doctor` | What this computer has, and what's missing |
 | `npx phonepilot deploy` | Rebuild and redeploy the hub (checks first that no AI task is running) |
 | `npx phonepilot runner [install\|restart\|logs\|status\|uninstall]` | The AI on this computer |
-| `npx phonepilot keyboard` | Build and flash the Keyboard firmware |
+| `npx phonepilot keyboard` | Put the firmware on a Keyboard (from the website, or built from source) |
 | `npx phonepilot iphone` / `android` | Build and install a phone app |
 | `npx phonepilot status` | Where everything stands |
 

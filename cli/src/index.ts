@@ -13,8 +13,7 @@ import { runnerCommand, setupRunner } from "./steps/runner.ts";
 import { spin, streamed } from "./tasks.ts";
 import { banner, code, guard, link, p, pc, step, UserError } from "./ui.ts";
 
-declare const __VERSION__: string;
-const VERSION = typeof __VERSION__ === "string" ? __VERSION__ : "dev";
+import { VERSION } from "./version.ts";
 
 const HELP = `
   ${pc.bold("Usage")}  phonepilot ${pc.dim("[command]")}
@@ -62,7 +61,7 @@ type PartKey = "hub" | "runner" | "keyboard" | "iphone" | "android";
 const PARTS: { key: PartKey; title: string; hint: string; run: (ctx: Ctx) => Promise<void> }[] = [
   { key: "hub", title: "The hub on Cloudflare", hint: "your website and the server your phones connect to", run: setupHub },
   { key: "runner", title: "The AI on this computer", hint: "Claude, with your own Claude plan", run: setupRunner },
-  { key: "keyboard", title: "The Keyboard", hint: "flash an ESP32-S3 board over USB", run: setupKeyboard },
+  { key: "keyboard", title: "The Keyboard", hint: "an ESP32-S3 board; the website installs its firmware over USB", run: setupKeyboard },
   { key: "iphone", title: "The iPhone app", hint: "build and install with Xcode", run: setupIphone },
   { key: "android", title: "The Android app", hint: "build and install with Gradle", run: setupAndroid },
 ];

@@ -83,7 +83,7 @@ export async function checks(root?: string): Promise<Check[]> {
 const PART_TITLE: Record<Part, string> = {
   hub: "Hub on Cloudflare",
   runner: "AI on this computer",
-  keyboard: "Keyboard firmware",
+  keyboard: "Keyboard firmware from source (optional: the website installs it)",
   iphone: "iPhone app",
   android: "Android app",
 };

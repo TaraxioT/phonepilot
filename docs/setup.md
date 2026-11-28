@@ -60,14 +60,24 @@ either: `pnpm --filter @phonepilot/agent dev` runs it in the foreground. All set
 
 ## 3. The Keyboard
 
+On the website: **Add phone** → **Attach Phonepilot Keyboard** → **Set up over USB** (Chrome or Edge on a computer).
+Pick the board in the browser's list. A blank board, or one on older firmware, gets the firmware installed right there
+(esptool-js over Web Serial); then the website gives it your Wi-Fi and the hub's address. Without a computer nearby, the
+Keyboard opens a `Phonepilot-Setup` hotspot instead.
+
+Where the firmware comes from: CI builds it with PlatformIO and packs it into the `phonepilot` npm package
+(`cli/scripts/firmware-images.mjs` writes `manifest.json` and the images); `phonepilot deploy` copies it into the
+website, served at `/firmware/` behind the sign-in. It writes what `pio run -t upload` writes (bootloader `0x0`,
+partition table `0x8000`, `boot_app0` `0xe000`, app `0x10000`) and never the settings area, so an update keeps the
+Keyboard's Wi-Fi, hub key, Bluetooth pairings and unlock codes.
+
+To build it yourself (changing the firmware), PlatformIO 6.2.0 on Python 3.10–3.14:
+
 ```sh
 cd firmware
 pio run -e s3_4mb -t upload --upload-port /dev/cu.usbmodemXXXX   # 01Space ESP32-S3 0.42" OLED
 pio run -e s3     -t upload --upload-port /dev/cu.usbmodemXXXX   # ESP32-S3 DevKitC N16R8
 ```
-
-Then on the website: **Add phone** → **Attach Phonepilot Keyboard** → **Set up over USB** (Chrome or Edge) gives it
-your Wi-Fi and the hub's address. Without a computer nearby, the Keyboard opens a `Phonepilot-Setup` hotspot instead.
 
 ## 4. The phone apps
 

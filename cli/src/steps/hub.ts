@@ -1,12 +1,15 @@
 // The hub: one Cloudflare Worker (website, phone and Keyboard sockets, Durable Objects, D1, R2, a Workflow, a cron),
 // on a domain of the person's choosing, behind Cloudflare Access.
 import { randomBytes } from "node:crypto";
+import { join } from "node:path";
 import {
   accessOrg, cfLogin, cfWhoami, createAccessOrg, deployedUrls, dnsRecordsNamed, ensureD1, ensureOneTimePin, ensureR2,
   listD1, listZones, liveRuns, upsertAccess, withSecretsFile, wrangler, wranglerLogin, wranglerWhoami, type Account,
 } from "../cloudflare.ts";
 import { hubUrl, readToken, saveConfig, writeToken, type PhonepilotConfig } from "../config.ts";
+import { stageFirmware } from "../firmware.ts";
 import { pnpm } from "../repo.ts";
+import { VERSION } from "../version.ts";
 import { sleep, spin, streamed } from "../tasks.ts";
 import { code, guard, link, p, pc, UserError } from "../ui.ts";
 import { DEPLOY_CONFIG, validLabel, validWorkerName, writeDeployConfig } from "../wranglerConfig.ts";
@@ -170,6 +173,12 @@ export async function deploy(ctx: Ctx, secrets?: Record<string, string>): Promis
   writeDeployConfig(root, cfg);
   await streamed("Applying database migrations", (onLine) => wrangler(root, accountId, ["d1", "migrations", "apply", "DB", "--remote", "-c", DEPLOY_CONFIG], { onLine }), "Database is up to date");
   await streamed("Building the website", (onLine) => pnpm(root, ["--filter", "@phonepilot/web", "build"], { onLine }), "Website built");
+  // The Keyboard firmware rides along as static files, for the website's "Set up over USB" flasher.
+  try {
+    await spin("Adding the Keyboard firmware", () => stageFirmware(join(root, "web", "dist", "firmware"), VERSION), (f) => `Keyboard firmware ${f.version} (from ${f.from})`);
+  } catch (e) {
+    p.log.warn(`The website won't offer to install Keyboard firmware: ${e instanceof Error ? e.message : String(e)}`);
+  }
   const args = ["deploy", "-c", DEPLOY_CONFIG];
   const r = secrets
     ? await withSecretsFile(secrets, (file) => streamed("Uploading the hub to Cloudflare", (onLine) => wrangler(root, accountId, [...args, "--secrets-file", file], { onLine }), "Hub deployed"))

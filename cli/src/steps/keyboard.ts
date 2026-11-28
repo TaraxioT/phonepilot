@@ -60,16 +60,17 @@ async function pickPort(): Promise<string> {
   }
 }
 
-export async function setupKeyboard(ctx: Ctx): Promise<void> {
-  p.note(
-    [
-      "The Keyboard is an ESP32-S3 board (about $10) that your phone pairs with as a",
-      "Bluetooth keyboard and mouse. It's how you, and the AI, tap and type on the phone.",
-      "",
-      `Wi-Fi and your hub address are set later from the website, over the same USB cable.`,
-    ].join("\n"),
-    "Phonepilot Keyboard",
-  );
+const websiteSteps = (url: string | null) =>
+  [
+    `1. Plug the board into this computer with a USB data cable.`,
+    `2. Open ${url ? link(url) : "your hub's website"} in ${pc.bold("Chrome or Edge")}, and sign in.`,
+    `3. ${pc.bold("Add phone")} (or open a phone), then ${pc.bold("Attach Phonepilot Keyboard")} → ${pc.bold("Set up over USB")}.`,
+    "4. Pick the board in the list. A new or older board gets the firmware installed right there,",
+    "   then the website gives it your Wi-Fi and attaches it. Nothing to install on this computer.",
+  ].join("\n");
+
+/** Builds the firmware from source and flashes it with PlatformIO: for people changing the firmware. */
+async function flashFromSource(ctx: Ctx): Promise<void> {
   const env = guard(await p.select({ message: "Which board do you have?", options: BOARDS }));
   const pio = await ensurePio();
   const port = await pickPort();
@@ -78,15 +79,30 @@ export async function setupKeyboard(ctx: Ctx): Promise<void> {
     (onLine) => run(pio, ["run", "-e", env, "-t", "upload", "--upload-port", port], { cwd: join(ctx.root, "firmware"), onLine }),
     `Firmware flashed on ${port}`,
   );
-  const url = hubUrl(ctx.cfg);
+  p.note(websiteSteps(hubUrl(ctx.cfg)).replace("A new or older board gets the firmware installed right there,\n   then the website", "The website"), "Next: give it Wi-Fi");
+}
+
+export async function setupKeyboard(ctx: Ctx): Promise<void> {
   p.note(
     [
-      `1. Open ${url ? link(url) : "your hub's website"} in Chrome or Edge on this computer.`,
-      `2. ${pc.bold("Add phone")}, then ${pc.bold("Attach Phonepilot Keyboard")} → ${pc.bold("Set up over USB")}.`,
-      "3. Pick the board's port, enter your Wi-Fi, and the website does the rest.",
-      "",
-      pc.dim("If the board doesn't show up: press RESET once, or hold BOOT while plugging it in and flash again."),
+      "The Keyboard is an ESP32-S3 board (about $10) that your phone pairs with as a",
+      "Bluetooth keyboard and mouse. It's how you, and the AI, tap and type on the phone.",
     ].join("\n"),
-    "Next: give it Wi-Fi",
+    "Phonepilot Keyboard",
   );
+  const url = hubUrl(ctx.cfg);
+  const how = guard(await p.select({
+    message: "How do you want to put the firmware on it?",
+    options: [
+      { value: "website", label: "From the website (recommended)", hint: url ? "Chrome or Edge; nothing to install here" : "set up the hub first" },
+      { value: "source", label: "Build it from source with PlatformIO", hint: "for changing the firmware" },
+    ],
+    initialValue: url ? "website" : "source",
+  }));
+  if (how === "source") return flashFromSource(ctx);
+  if (!url) throw new UserError("The website flasher lives on your hub, which isn't set up yet.", "Run `phonepilot` and set up the hub first.");
+  p.note(websiteSteps(url), "Install it from the website");
+  if (guard(await p.confirm({ message: "Open the website now?", initialValue: true }))) {
+    await run(platform() === "darwin" ? "open" : "xdg-open", [url]);
+  }
 }
