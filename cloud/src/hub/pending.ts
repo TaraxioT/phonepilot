@@ -1,5 +1,5 @@
 // Lane C. Requests waiting for a reply on a WebSocket (command acks, frames, clipboard acks): id → resolver + timer.
-import { type DeviceCommand, HubError, type HubErrorCode } from "@esp-auto/contracts";
+import { type DeviceCommand, HubError, type HubErrorCode } from "@phonepilot/contracts";
 
 /** How long the bridge spends executing a command (the part of the ack timeout beyond the 5000 ms base). */
 export function expectedDurationMs(cmd: DeviceCommand): number {

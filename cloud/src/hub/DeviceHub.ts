@@ -12,11 +12,11 @@ import {
   TreeRequest, TreeResponse, type TreeSnapshot, WaitRequest, WaitResponse, type WaitTextResult,
   type BringUp, type BringUpStep, type DeviceCommand, type DeviceCommandInput, fwAtLeast, LiveFrameRequest, MAX_JPEG_BYTES, type OcrBox,
   PhoneState, UNLOCK_FW, type UserAction, type UserActions, WakeRequest, WakeResponse,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 import {
   BRING_UP_TIMING, GO_HOME, KEEP_AWAKE, LOCK, needsEnter, openAppSequence, runSequence, type Sequence, SHARE_TEXT, SHEET_OUTSIDE_TAP,
   SHEET_SWIPE_DOWN, UNLOCK_STOP_AFTER,
-} from "@esp-auto/core";
+} from "@phonepilot/core";
 import { DurableObject } from "cloudflare:workers";
 import { ulid } from "ulid";
 import {

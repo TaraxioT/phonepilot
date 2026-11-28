@@ -10,7 +10,7 @@ import {
   type SerialSetupStatus,
   serialSetupLine,
   type WifiNetwork,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 import type { z } from "zod";
 
 /** A command as written (password may be left out for an open network). */

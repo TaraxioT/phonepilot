@@ -9,14 +9,14 @@
 // The link (phone → session id) is kept in a small JSON file so a runner restart keeps the chat; the transcripts
 // themselves are Claude Code's own session files.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { StartAgentRun } from "@esp-auto/contracts";
+import type { StartAgentRun } from "@phonepilot/contracts";
+import { configDir } from "./config.js";
 
 export const DEFAULT_CHAT_MINUTES = 60;
 /** Context size (tokens) past which the next task starts a fresh chat. */
 export const CHAT_CONTEXT_LIMIT = 120_000;
-export const DEFAULT_CHAT_FILE = join(homedir(), ".config", "esp-auto", "chats.json");
+export const DEFAULT_CHAT_FILE = join(configDir(), "chats.json");
 
 /** How long after a task the next one on that phone continues its chat; 0 = never. AGENT_CHAT_MINUTES overrides it. */
 export function chatWindowMs(env: NodeJS.ProcessEnv = process.env): number {

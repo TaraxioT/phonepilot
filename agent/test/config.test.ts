@@ -1,15 +1,29 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_HUB_BASE_URL, loadConfig, parseEnvFile } from "../src/config.js";
+import { configDir, DEFAULT_HUB_BASE_URL, loadConfig, parseEnvFile } from "../src/config.js";
 import { KeepAwake } from "../src/keepAwake.js";
 
 const HOME = "/Users/me";
-const ENV_FILE = `${HOME}/.config/esp-auto/runner.env`;
-const TOKEN_FILE = `${HOME}/.config/esp-auto/internal-token`;
+const DIR = `${HOME}/.config/phonepilot`;
+const OLD_DIR = `${HOME}/.config/esp-auto`; // the folder's name before the rename to Phonepilot
+const ENV_FILE = `${DIR}/runner.env`;
+const TOKEN_FILE = `${DIR}/internal-token`;
 
 const files = (map: Record<string, string>) => (p: string) => map[p];
-const load = (env: NodeJS.ProcessEnv, fs: Record<string, string> = {}) =>
-  loadConfig({ env, home: HOME, readFile: files(fs), defaultWorkspace: "/repo/agent/workspace" });
+/** A folder exists when a file in the map is inside it, or it is listed in `dirs`. */
+const folders = (map: Record<string, string>, dirs: string[] = []) => (p: string) =>
+  dirs.includes(p) || Object.keys(map).some((f) => f.startsWith(`${p}/`));
+const load = (env: NodeJS.ProcessEnv, fs: Record<string, string> = {}, dirs: string[] = []) =>
+  loadConfig({ env, home: HOME, readFile: files(fs), exists: folders(fs, dirs), defaultWorkspace: "/repo/agent/workspace" });
+
+describe("configDir", () => {
+  it("is ~/.config/phonepilot, or ~/.config/esp-auto while only that one exists", () => {
+    expect(configDir(HOME, () => false)).toBe(DIR);
+    expect(configDir(HOME, (p) => p === OLD_DIR)).toBe(OLD_DIR);
+    expect(configDir(HOME, (p) => p === DIR)).toBe(DIR);
+    expect(configDir(HOME, (p) => p === DIR || p === OLD_DIR)).toBe(DIR); // both: the new one wins
+  });
+});
 
 describe("parseEnvFile", () => {
   it("reads KEY=VALUE lines and skips comments, blanks and junk", () => {
@@ -56,6 +70,27 @@ describe("loadConfig", () => {
   it("INTERNAL_TOKEN_FILE points elsewhere (~ expands)", () => {
     const r = load({}, { [ENV_FILE]: "INTERNAL_TOKEN_FILE=~/secrets/hub-token", [`${HOME}/secrets/hub-token`]: "  tok_other \n" });
     expect(r).toMatchObject({ ok: true, config: { internalToken: "tok_other", tokenSource: `${HOME}/secrets/hub-token` } });
+  });
+
+  it("an install from before the rename keeps its ~/.config/esp-auto settings and token", () => {
+    const r = load({}, { [`${OLD_DIR}/runner.env`]: "AGENT_MODEL=old-model\n", [`${OLD_DIR}/internal-token`]: "tok_old\n" });
+    expect(r).toMatchObject({ ok: true, config: { internalToken: "tok_old", tokenSource: `${OLD_DIR}/internal-token`,
+      envFile: `${OLD_DIR}/runner.env` } });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.config.env.AGENT_MODEL).toBe("old-model");
+    // The old token file alone (no runner.env) is found too.
+    expect(load({}, { [`${OLD_DIR}/internal-token`]: "tok_old" })).toMatchObject({ ok: true, config: { internalToken: "tok_old" } });
+  });
+
+  it("once ~/.config/phonepilot exists, ~/.config/esp-auto is no longer read", () => {
+    const r = load({}, { [TOKEN_FILE]: "tok_new", [`${OLD_DIR}/internal-token`]: "tok_old", [`${OLD_DIR}/runner.env`]: "AGENT_MODEL=old" });
+    expect(r).toMatchObject({ ok: true, config: { internalToken: "tok_new", tokenSource: TOKEN_FILE } });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.config.env.AGENT_MODEL).toBeUndefined();
+    // An empty new folder wins too, so the error names the new paths.
+    const empty = load({}, { [`${OLD_DIR}/internal-token`]: "tok_old" }, [DIR]);
+    expect(empty.ok).toBe(false);
+    if (!empty.ok) expect(empty.error).toContain(TOKEN_FILE);
   });
 
   it("a missing or empty token is a clear error that never contains a token", () => {

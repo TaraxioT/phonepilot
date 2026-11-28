@@ -168,5 +168,5 @@ object ScreenshotName {
     private val fmt = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
 
     fun of(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
-        "Screenshot_${fmt.format(Instant.ofEpochMilli(epochMs).atZone(zone))}_esp-auto.jpg"
+        "Screenshot_${fmt.format(Instant.ofEpochMilli(epochMs).atZone(zone))}_phonepilot.jpg"
 }

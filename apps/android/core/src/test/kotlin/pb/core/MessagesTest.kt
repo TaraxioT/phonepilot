@@ -170,7 +170,7 @@ class MessagesTest {
         assertEquals(Fixtures.json("SaveImageResponse.err.json"),
             Json.parseToJsonElement(Messages.encode(SaveImageResponse(id = "01JCF8Z5Q7H3K9M2N4P6R8T0VW", ok = false, err = SaveImageErrorCode.not_broadcasting))))
         assertEquals(Fixtures.json("SaveImageResponse.ok.json"),
-            Json.parseToJsonElement(Messages.encode(SaveImageResponse(id = "01JCF8Z5Q7H3K9M2N4P6R8T0VW", ok = true, name = "Screenshot_20261114-221500_esp-auto.jpg"))))
+            Json.parseToJsonElement(Messages.encode(SaveImageResponse(id = "01JCF8Z5Q7H3K9M2N4P6R8T0VW", ok = true, name = "Screenshot_20261114-221500_phonepilot.jpg"))))
     }
 
     @Test fun treeResponseIsFlatSnapshot() {

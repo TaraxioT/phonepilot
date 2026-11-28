@@ -2,8 +2,8 @@
 import {
   type ActionError, APPROVAL_TTL_MS, type ApprovalState, type Frame, type FrameMeta, type HubClient, type PointerMode, type Recipe,
   type RigStatus, type RunEvent, type RunStatus, hubErrorCode,
-} from "@esp-auto/contracts";
-import { performAction } from "@esp-auto/core";
+} from "@phonepilot/contracts";
+import { performAction } from "@phonepilot/core";
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
 import type { Env } from "../env.js";
 import { frameMeta } from "../hub/frames.js";

@@ -1,4 +1,4 @@
-import { type Action, RecipeDraft } from "@esp-auto/contracts";
+import { type Action, RecipeDraft } from "@phonepilot/contracts";
 import { useMemo, useState } from "react";
 import { describeAction } from "../timeline";
 import { errorText } from "../errors";

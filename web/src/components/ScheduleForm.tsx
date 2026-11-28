@@ -1,4 +1,4 @@
-import type { PhoneSummary, RecipeSummary } from "@esp-auto/contracts";
+import type { PhoneSummary, RecipeSummary } from "@phonepilot/contracts";
 import { useState } from "react";
 import { useSchedule } from "../api";
 import { errorText } from "../errors";

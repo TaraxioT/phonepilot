@@ -1,5 +1,5 @@
-import { HubError, type RigStatus, type SaveRecipeRequest, type StartAgentRun } from "@esp-auto/contracts";
-import { box, FakeHub, node, virtualSleep } from "@esp-auto/core/testing";
+import { HubError, type RigStatus, type SaveRecipeRequest, type StartAgentRun } from "@phonepilot/contracts";
+import { box, FakeHub, node, virtualSleep } from "@phonepilot/core/testing";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { RunState } from "../src/tools/state.js";

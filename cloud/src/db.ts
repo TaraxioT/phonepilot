@@ -1,6 +1,6 @@
 // Lane C. D1 access for rigs (Clickers), phones, runs, run_events and approvals (schema: migrations/0001–0005).
-import type { Approval, ApprovalState, Platform, Rig, Run, RunKind, RunStatus, StoredRunEvent } from "@esp-auto/contracts";
-import { ClickerHw, RunEvent, SetupProgress } from "@esp-auto/contracts";
+import type { Approval, ApprovalState, Platform, Rig, Run, RunKind, RunStatus, StoredRunEvent } from "@phonepilot/contracts";
+import { ClickerHw, RunEvent, SetupProgress } from "@phonepilot/contracts";
 import { ulid } from "ulid";
 
 export const newRunId = (): string => ulid();

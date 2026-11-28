@@ -1,7 +1,7 @@
 // Removing strays: DELETE /api/rigs/:rigId (a rig whose board never connected, with no runs) and
 // DELETE /api/rigs/:rigId/phones/:phoneId (an inactive phone that isn't the board's last).
 import { env } from "cloudflare:workers";
-import { AddPhoneResponse, ApiError, RigListResponse, RigStatus } from "@esp-auto/contracts";
+import { AddPhoneResponse, ApiError, RigListResponse, RigStatus } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import { phoneForToken } from "../../src/auth.js";
 import { hubFor } from "../../src/hub/client.js";
@@ -83,7 +83,7 @@ describe("DELETE /api/rigs/:rigId", () => {
     expect((await api("/api/rigs/no-such-rig", { method: "DELETE" })).status).toBe(404);
     const rig = await createRig();
     const { exports } = await import("cloudflare:workers");
-    const res = await exports.default.fetch(`https://esp-auto.test/api/rigs/${rig.rigId}`, { method: "DELETE" });
+    const res = await exports.default.fetch(`https://phonepilot.test/api/rigs/${rig.rigId}`, { method: "DELETE" });
     expect(res.status).toBe(401);
   });
 });

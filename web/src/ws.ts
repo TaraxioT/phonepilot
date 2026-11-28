@@ -2,7 +2,7 @@
 // ({t:"status",status} | {t:"event",event}); "pong" is plain text. One shared connection per phone, ref-counted.
 // Reconnects with backoff when it drops, at once when the hub closes it with HUB_CLOSE.moved (4005: the phone changed
 // hub, the same URL now lands on the new one), and never after HUB_CLOSE.removed (4004: the phone was removed).
-import { HUB_CLOSE, type RigStatus, type StoredRunEvent, UiMessage } from "@esp-auto/contracts";
+import { HUB_CLOSE, type RigStatus, type StoredRunEvent, UiMessage } from "@phonepilot/contracts";
 
 const PING_MS = 20_000;
 const MAX_BACKOFF_MS = 15_000;

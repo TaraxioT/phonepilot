@@ -1,6 +1,6 @@
 // Lane A. The Worker-side guarantee that an agent run never stays "running" forever: the AgentRunner DO tracks every
 // run the local runner accepted and checks them every minute (a DO alarm, so it survives DO restarts and deploys).
-import { APPROVAL_TTL_MS, RUNNER_STALE_MS, type Run } from "@esp-auto/contracts";
+import { APPROVAL_TTL_MS, RUNNER_STALE_MS, type Run } from "@phonepilot/contracts";
 import { isTerminal, setRunStatus } from "../db.js";
 import type { Env } from "../env.js";
 import { hubFor } from "../hub/client.js";

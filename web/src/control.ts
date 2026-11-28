@@ -1,7 +1,7 @@
 // Remote control, the pure part: pointer gestures and keys on the live screen → the DeviceCommand the Clicker plays,
 // typing batched into `type`, and the marks the live screen draws for a command (yours or the AI's). No React here;
 // components/RemoteScreen.tsx wires it to events, test/control.test.ts pins every rule.
-import { type DeviceCommand, type Mod, type NamedKey, TYPE_CHUNK_MAX } from "@esp-auto/contracts";
+import { type DeviceCommand, type Mod, type NamedKey, TYPE_CHUNK_MAX } from "@phonepilot/contracts";
 
 // ── Rules (the numbers the final report and the tests quote) ─────────────────────────────────────────────────────
 /** A press that moves less than this (CSS px on the picture) is a tap or a hold; more is a swipe. */

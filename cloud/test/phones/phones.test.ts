@@ -4,8 +4,8 @@ import { env, exports } from "cloudflare:workers";
 import {
   ApiError, AppBridgeTokenResponse, AppNewClickerResponse, ClickerListResponse, CreatePhoneResponse, DeviceAck, hubErrorCode,
   PhoneListResponse, PhoneSummary, RigStatus, SnapshotResponse,
-} from "@esp-auto/contracts";
-import helloV036 from "@esp-auto/contracts/fixtures/BridgeHello.v036.json";
+} from "@phonepilot/contracts";
+import helloV036 from "@phonepilot/contracts/fixtures/BridgeHello.v036.json";
 import { describe, expect, it } from "vitest";
 import { phoneForToken, sha256Hex } from "../../src/auth.js";
 import { getClicker, getPhone, insertRun, newRunId } from "../../src/db.js";

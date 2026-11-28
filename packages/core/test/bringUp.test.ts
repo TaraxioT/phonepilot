@@ -1,4 +1,4 @@
-import { DeviceCommand, type DeviceCommandInput, UNLOCK_MAX_ATTEMPTS } from "@esp-auto/contracts";
+import { DeviceCommand, type DeviceCommandInput, UNLOCK_MAX_ATTEMPTS } from "@phonepilot/contracts";
 import { describe, expect, test } from "vitest";
 import {
   ANDROID_DISMISS, BRING_UP_TIMING, canTypeBlind, commandsOf, GO_HOME, HOME_KEY, IOS_APP_NAME, LOCK, needsEnter, openAppSequence,

@@ -10,7 +10,7 @@ import {
   A11yNode, ClipboardSet, FrameError, FrameRequest, FrameResponse, type LaunchCandidate, LaunchRequest, LaunchResponse, MAX_JPEG_BYTES, OcrBox,
   PhoneAck, PhoneHello, Platform, SaveImageRequest, SaveImageResponse, TreeError, TreeRequest, TreeResponse, type TreeSnapshot, WaitRequest,
   WaitResponse,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 import type { WebSocket } from "ws";
 import { connect, isMain, sleep } from "./connect.js";
 

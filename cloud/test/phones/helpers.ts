@@ -1,6 +1,6 @@
 // Phones-first test helpers: phones, Clickers, phone-token requests, sockets by phone.
 import { env, exports } from "cloudflare:workers";
-import { CreatePhoneResponse, type Platform, PhoneSummary } from "@esp-auto/contracts";
+import { CreatePhoneResponse, type Platform, PhoneSummary } from "@phonepilot/contracts";
 import { expect } from "vitest";
 import { newToken, sha256Hex } from "../../src/auth.js";
 import { insertClicker, newId } from "../../src/db.js";

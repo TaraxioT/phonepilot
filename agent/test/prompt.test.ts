@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SYSTEM_PROMPT_DYNAMIC_BOUNDARY } from "@anthropic-ai/claude-agent-sdk";
-import type { RigStatus, StartAgentRun } from "@esp-auto/contracts";
+import type { RigStatus, StartAgentRun } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import { buildSystemPrompt, phoneInWords, promptText, staticPrompt } from "../src/prompt.js";
 

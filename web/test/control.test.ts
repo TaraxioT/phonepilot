@@ -1,6 +1,6 @@
 // Remote control, the pure parts: gestures, keys, typing batches, paste, the frame loop's pacing, the new PhoneSummary
 // fields, the timeline's user_action rows, and the overlays.
-import type { DeviceCommand, PhoneSummary, RigStatus, StoredRunEvent } from "@esp-auto/contracts";
+import type { DeviceCommand, PhoneSummary, RigStatus, StoredRunEvent } from "@phonepilot/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { contentBox, gestureCommand, keyCommand, markOf, pasteChunks, toNorm, TypeBatcher, wheelCommand } from "../src/control";
 import { FAIL_AFTER, FAST_MS, FrameLoop, IDLE_AFTER_MS, IDLE_MS, nextDelay } from "../src/liveFrames";

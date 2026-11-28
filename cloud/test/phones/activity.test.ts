@@ -1,7 +1,7 @@
 // GET /app/activity: what the AI is doing on the calling phone (mirrored on the phone's home screen).
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { AppActivity } from "@esp-auto/contracts";
+import { AppActivity } from "@phonepilot/contracts";
 import { insertRun, insertRunEvent } from "../../src/db.js";
 import { ACTIVITY_LINGER_MS, phoneActivity } from "../../src/routes/app.js";
 import { addPhone, app } from "./helpers.js";

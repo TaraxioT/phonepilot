@@ -1,4 +1,4 @@
-// HTTP client for /api/*. Every body is parsed with a schema from @esp-auto/contracts; nothing here hand-rolls a shape.
+// HTTP client for /api/*. Every body is parsed with a schema from @phonepilot/contracts; nothing here hand-rolls a shape.
 // The website speaks phones first: /api/phones*, /api/clickers, runs by phoneId (contracts/src/api.ts route table).
 import {
   ApiError,
@@ -34,7 +34,7 @@ import {
   WakePhoneRequest,
   WebhookTokenResponse,
   WebSetupProgressRequest,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 

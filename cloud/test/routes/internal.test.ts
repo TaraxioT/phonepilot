@@ -1,4 +1,4 @@
-import { DeviceAck, RigStatus } from "@esp-auto/contracts";
+import { DeviceAck, RigStatus } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import { autoAck, openBridge } from "../hub/sockets.js";
 import { createRig, internal } from "./helpers.js";

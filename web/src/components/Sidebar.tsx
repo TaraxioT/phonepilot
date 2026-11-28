@@ -1,6 +1,6 @@
 // The sidebar: Add phone, one row per phone (live mini screen, name, last activity, Clicker glyph, unread), and
 // Routines / History / Settings at the bottom (system.md § Sidebar).
-import type { PhoneSummary } from "@esp-auto/contracts";
+import type { PhoneSummary } from "@phonepilot/contracts";
 import { History, Plus, Repeat, Settings } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { NavLink, useParams } from "react-router";

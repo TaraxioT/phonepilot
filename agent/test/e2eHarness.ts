@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { type FakeBridge, type FakePhone, startFakeBridge, startFakePhone } from "@esp-auto/sim";
+import { type FakeBridge, type FakePhone, startFakeBridge, startFakePhone } from "@phonepilot/sim";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 export const agentDir = join(here, "..");
@@ -52,7 +52,7 @@ export async function startHarness(opts: { label: string; frames?: string }): Pr
   const phoneId = `ph_${rigId}`;
   const bridgeToken = token();
   const phoneToken = token();
-  const persist = deployedOrigin ? null : mkdtempSync(join(tmpdir(), "esp-auto-e2e-"));
+  const persist = deployedOrigin ? null : mkdtempSync(join(tmpdir(), "phonepilot-e2e-"));
   const port = Number(process.env.E2E_PORT ?? 8799);
   const origin = deployedOrigin ?? `http://127.0.0.1:${port}`;
   let internalToken: string;

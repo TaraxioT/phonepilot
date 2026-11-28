@@ -33,7 +33,7 @@ Clicker-… if it isn't updated yet"). Before a phone has connected, a 0.3.6 Key
 without its id.
 
 **What keeps its old name on purpose** (this rename is the names people see; nothing has to be linked or attached
-again): the link scheme `phonebridge://`; app ids; package names (`@esp-auto/…`); the GitHub repo; the server address;
+again): the link scheme `phonebridge://`; app ids; package names (`@phonepilot/…`); the GitHub repo; the server address;
 folders such as `~/.config/esp-auto`; error codes (`needs_clicker`), contract fields, routes, identifiers, comments, log
 lines and test names. The accessory's own screen keeps showing only state words and its own Bluetooth name suffix
 (`PAIR`, `3B9D-T`); its Wi-Fi setup hotspot is now `Tappet-Setup` and its local status page says "Tappet Keyboard". Why

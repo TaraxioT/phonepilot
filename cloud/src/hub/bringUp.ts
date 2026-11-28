@@ -1,7 +1,7 @@
 // Unattended phones: the bring-up, i.e. making a phone usable with nobody there (screen on, unlocked, its screen reaching
 // the hub), and the explicit unlock. The state machines only; DeviceHub supplies the host (sockets, the Clicker, waits),
 // runs one at a time per hub, and stops them between steps (Stop, or past the deadline). The key sequences are data in
-// @esp-auto/core (packages/core/src/bringUp.ts); none has been tried on hardware yet.
+// @phonepilot/core (packages/core/src/bringUp.ts); none has been tried on hardware yet.
 //
 // The unlock code is never typed where it could land in the wrong place:
 //   - "reported state" (Android, caps.wake, socket open, a `state` received): the hub types only when the phone says its
@@ -42,10 +42,10 @@
 // waiting for the phone, the check frame) and fails with phone_locked (TEXT.stoppedTrying / stoppedOpening) when the
 // phone is still not usable; an explicit Unlock fails at once. Whether the stop holds is read when a bring-up starts, so
 // its own try never cuts its own later steps short (a code that worked still gets the app opened).
-import { type BringUpStep, type DeviceCommandInput, HubError, type Platform } from "@esp-auto/contracts";
+import { type BringUpStep, type DeviceCommandInput, HubError, type Platform } from "@phonepilot/contracts";
 import {
   ANDROID_DISMISS, BRING_UP_TIMING, canTypeBlind, GO_HOME, openAppSequence, type Sequence, UNLOCK_PROMPT, WAKE,
-} from "@esp-auto/core";
+} from "@phonepilot/core";
 import { type ScreenInfo, TEXT } from "./unattended.js";
 
 export type BringUpTiming = { -readonly [K in keyof typeof BRING_UP_TIMING]: number };

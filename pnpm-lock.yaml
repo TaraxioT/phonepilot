@@ -118,17 +118,17 @@ importers:
       '@anthropic-ai/claude-agent-sdk':
         specifier: 0.3.330
         version: 0.3.330(@anthropic-ai/sdk@1.8.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(zod@4.6.7)
-      '@esp-auto/contracts':
+      '@phonepilot/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@esp-auto/core':
+      '@phonepilot/core':
         specifier: workspace:*
         version: link:../packages/core
       zod:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@esp-auto/sim':
+      '@phonepilot/sim':
         specifier: workspace:*
         version: link:../tools/sim
       '@types/node':
@@ -146,10 +146,10 @@ importers:
 
   cloud:
     dependencies:
-      '@esp-auto/contracts':
+      '@phonepilot/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@esp-auto/core':
+      '@phonepilot/core':
         specifier: workspace:*
         version: link:../packages/core
       ulid:
@@ -190,7 +190,7 @@ importers:
 
   packages/core:
     dependencies:
-      '@esp-auto/contracts':
+      '@phonepilot/contracts':
         specifier: workspace:*
         version: link:../../contracts
     devDependencies:
@@ -203,7 +203,7 @@ importers:
 
   tools/sim:
     dependencies:
-      '@esp-auto/contracts':
+      '@phonepilot/contracts':
         specifier: workspace:*
         version: link:../../contracts
       tsx:
@@ -228,7 +228,7 @@ importers:
 
   web:
     dependencies:
-      '@esp-auto/contracts':
+      '@phonepilot/contracts':
         specifier: workspace:*
         version: link:../contracts
       '@fontsource-variable/archivo':

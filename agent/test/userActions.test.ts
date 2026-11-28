@@ -1,4 +1,4 @@
-import { USER_ACTIONS_HEADER } from "@esp-auto/contracts";
+import { USER_ACTIONS_HEADER } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import { agoText, commandText, ownerActionsText, parseUserActionsHeader } from "../src/userActions.js";
 

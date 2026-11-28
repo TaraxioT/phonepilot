@@ -2,7 +2,7 @@ import {
   Action, type ActionError, type DeviceCommandInput, type Frame, type HubClient, type Platform, type PointerMode, SYSTEM_KEYS,
   TYPE_CHUNK_MAX, type TreeSnapshot, type WaitTextResult,
   hubErrorCode,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 import { findOnFrame, type TextMatch } from "./findText.js";
 import { treeView } from "./nodes.js";
 import { renderParams } from "./renderParams.js";

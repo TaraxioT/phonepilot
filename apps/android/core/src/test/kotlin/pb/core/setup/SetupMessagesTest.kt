@@ -16,7 +16,7 @@ class SetupMessagesTest {
         assertEquals(Fixtures.json("SetupCommand.scan_wifi.json"), encoded(SetupCommand.ScanWifi))
         assertEquals(Fixtures.json("SetupCommand.set_wifi.json"), encoded(SetupCommand.SetWifi("HomeNet", "correct horse battery")))
         assertEquals(Fixtures.json("SetupCommand.set_server.json"), encoded(SetupCommand.SetServer(
-            "https://esp-auto.example.workers.dev", "rig_01J9Z3F2K8Q4W6E8R0T2Y4U6I8", "bt_9f8e7d6c5b4a39281706f5e4d3c2b1a0ffeeddccbbaa")))
+            "https://phonepilot.example.com", "rig_01J9Z3F2K8Q4W6E8R0T2Y4U6I8", "bt_9f8e7d6c5b4a39281706f5e4d3c2b1a0ffeeddccbbaa")))
         assertEquals(Json.parseToJsonElement("""{"op":"reboot"}"""), encoded(SetupCommand.Reboot))
         assertEquals(Json.parseToJsonElement("""{"op":"forget"}"""), encoded(SetupCommand.Forget))
         assertEquals(Fixtures.json("SetupCommand.claim.json"), encoded(SetupCommand.Claim("ph_01")))

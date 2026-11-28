@@ -5,7 +5,7 @@
 import {
   HubError, RUNNER_STALE_MS, RUNNER_START_TIMEOUT_MS, type RunnerAccepted, type RunnerRejected, type RunnerStatus, RunnerToWorker,
   type StartAgentRun, type WorkerToRunner,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 import { DurableObject } from "cloudflare:workers";
 import { getRun } from "../db.js";
 import type { Env } from "../env.js";

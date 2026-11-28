@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { ApiError, CmdEnvelope, DeviceAck, RigListResponse, RigStatus, RUNNER_DO_NAME, RunDetail, SnapshotResponse, StartRunResponse } from "@esp-auto/contracts";
+import { ApiError, CmdEnvelope, DeviceAck, RigListResponse, RigStatus, RUNNER_DO_NAME, RunDetail, SnapshotResponse, StartRunResponse } from "@phonepilot/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { insertRun, newRunId } from "../../src/db.js";
 import { hubFor } from "../../src/hub/client.js";

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { userInfo } from "node:os";
 import { fileURLToPath } from "node:url";
 import { type ApiKeySource, type EffortLevel, type Options, query, type SDKMessage, type SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
-import { MODE_FOR_PLATFORM, type PointerMode, type RigStatus, type RunEvent, type StartAgentRun } from "@esp-auto/contracts";
+import { MODE_FOR_PLATFORM, type PointerMode, type RigStatus, type RunEvent, type StartAgentRun } from "@phonepilot/contracts";
 import type { AgentHub } from "./hubHttp.js";
 import type { InternalApi } from "./internalApi.js";
 import { type Chats } from "./conversation.js";

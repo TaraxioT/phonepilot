@@ -9,7 +9,7 @@
 // (waking it dark, the keypad, Face ID, the code from the Keyboard, the unlock animation): UNLOCK_PROMPT.ios and
 // BRING_UP_TIMING.iosUnlockSettleMs. Still UNVERIFIED: everything on Android. Other "assumption" comments are platform
 // knowledge still to check on real phones.
-import { type DeviceCommandInput, type Platform, SYSTEM_KEYS } from "@esp-auto/contracts";
+import { type DeviceCommandInput, type Platform, SYSTEM_KEYS } from "@phonepilot/contracts";
 
 /** One step of a sequence: a device command for the Clicker, or a pause. */
 export type SeqStep = { cmd: DeviceCommandInput } | { waitMs: number };

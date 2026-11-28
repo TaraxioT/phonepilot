@@ -8,8 +8,8 @@ import { createSdkMcpServer, type McpSdkServerConfigWithInstance, type SdkMcpToo
 import {
   Action, type ActionError, type ActionInput, APPROVAL_TTL_MS, type Frame, hubErrorCode, KeyName, Mod, type PointerMode, RecipeDraft, type RigStatus,
   type RunEvent, type SaveRecipeRequest, type SaveRecipeResponse, type StartAgentRun, SystemAction, type TreeSnapshot,
-} from "@esp-auto/contracts";
-import { type ActionResult, nodeLabel, performAction, pxToNorm, QUIET_MS, usefulNodes, VIEW_MAX_SIDE } from "@esp-auto/core";
+} from "@phonepilot/contracts";
+import { type ActionResult, nodeLabel, performAction, pxToNorm, QUIET_MS, usefulNodes, VIEW_MAX_SIDE } from "@phonepilot/core";
 import { z } from "zod";
 import { type CallToolResult, type Content, fail, imageBlock, ok, textBlock } from "./result.js";
 import { blankNotice, diffLayouts, diffText, LAYOUT_BUDGET_AFTER_ACTION, LAYOUT_BUDGET_SCREEN, layoutLines } from "./layout.js";

@@ -1,9 +1,9 @@
 // Unattended phones ("unattended", 2026-11-25): what the hub keeps about a phone nobody is holding, and the sentences it
 // answers with. Pure helpers, used by DeviceHub and bringUp.ts. Sentences follow docs/decisions/copy-glossary.md.
-import { SHARE_TEXT, UNLOCK_STOP_AFTER } from "@esp-auto/core";
+import { SHARE_TEXT, UNLOCK_STOP_AFTER } from "@phonepilot/core";
 import {
   type DeviceCommand, type PhoneState, type ScreenState, UNLOCK_MAX_ATTEMPTS, UNLOCK_WINDOW_MS, type UserAction, USER_ACTIONS_MAX,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 
 /** "twice", "3 times": how many tries the stop after failures allows (UNLOCK_STOP_AFTER). */
 const stopTimes = UNLOCK_STOP_AFTER === 2 ? "twice" : `${UNLOCK_STOP_AFTER} times`;

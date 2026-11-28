@@ -1,5 +1,5 @@
-import type { A11yNode, Frame } from "@esp-auto/contracts";
-import { makeFrame } from "@esp-auto/core/testing";
+import type { A11yNode, Frame } from "@phonepilot/contracts";
+import { makeFrame } from "@phonepilot/core/testing";
 import { describe, expect, it } from "vitest";
 import { blankImage, blankNotice, diffLayouts, diffText, layoutLines, nodeBoxes, usefulNodes } from "../src/tools/layout.js";
 import { describeFrame, describeTree } from "../src/tools/phoneServer.js";

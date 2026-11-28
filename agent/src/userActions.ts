@@ -2,7 +2,7 @@
 // The hub adds USER_ACTIONS_HEADER to its answers of the agent's /internal/rigs/:rigId/* requests (encodeURIComponent of
 // a UserActions JSON). The hub client parses it on every response and queues the actions on the run's state; the phone
 // tools' wrapper (withDeadline) drains the queue after each tool call and tells the AI in plain words.
-import { UserAction } from "@esp-auto/contracts";
+import { UserAction } from "@phonepilot/contracts";
 import { z } from "zod";
 
 /**

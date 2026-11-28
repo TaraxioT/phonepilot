@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // web/dist is git-ignored build output, but wrangler.jsonc serves it as the Worker's assets, so `wrangler dev` and the
 // vitest pool fail without it. Writes a minimal placeholder ../web/dist/index.html only when there is none; a real
-// `pnpm --filter @esp-auto/web build` is never touched. `pnpm deploy` always builds the website first.
+// `pnpm --filter @phonepilot/web build` is never touched. `pnpm deploy` always builds the website first.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +18,7 @@ if (!existsSync(index)) {
     <title>Tappet</title>
   </head>
   <body>
-    <p>Tappet: the website isn't built yet. Run <code>pnpm --filter @esp-auto/web build</code>.</p>
+    <p>Tappet: the website isn't built yet. Run <code>pnpm --filter @phonepilot/web build</code>.</p>
   </body>
 </html>
 `);

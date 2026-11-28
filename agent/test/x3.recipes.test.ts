@@ -1,5 +1,5 @@
 // Integration task X3, steps 2 and 3, against the DEPLOYED Worker (E2E=1 and E2E_ORIGIN; secrets as in e2eHarness.ts).
-//   E2E_ORIGIN=https://esp-auto.mathew.workers.dev pnpm --filter @esp-auto/agent test:x3
+//   E2E_ORIGIN=https://esp-auto.mathew.workers.dev pnpm --filter @phonepilot/agent test:x3
 // 2. A recipe replay through RecipeRunWorkflow (started by its webhook) finishes on the sims with no agent run, so no
 //    LLM calls.
 // 3. A recipe whose checkpoint text the sim frames don't have ("About This iPhone"; the frames say "About") fails at
@@ -7,7 +7,7 @@
 //    connected to the deployed Worker; uses your claude plan.
 // The recipes are saved through /internal/recipes (the agent's save_recipe path); v1 is promoted and the webhook token set
 // directly in D1, standing in for the Access-protected UI calls.
-import type { RecipeDraft, SaveRecipeResponse, StoredRunEvent } from "@esp-auto/contracts";
+import type { RecipeDraft, SaveRecipeResponse, StoredRunEvent } from "@phonepilot/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { deployedOrigin, enabled, type Harness, internalJson, sha256, sqlStr, startHarness, token, waitFor } from "./e2eHarness.js";
 

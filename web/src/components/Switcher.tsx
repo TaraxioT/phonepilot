@@ -1,5 +1,5 @@
 // ⌘K: jump to a phone or run a command. Arrow keys move, Enter picks, Esc closes.
-import type { PhoneSummary } from "@esp-auto/contracts";
+import type { PhoneSummary } from "@phonepilot/contracts";
 import { type KeyboardEvent, useMemo, useState } from "react";
 import { rowLine } from "../phones";
 import { modKey } from "./Composer";

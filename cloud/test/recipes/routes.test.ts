@@ -2,7 +2,7 @@ import { env, exports } from "cloudflare:workers";
 import { introspectWorkflow } from "cloudflare:test";
 import {
   type RecipeDraft, RecipeDetail, RecipeListResponse, RecipeSummary, SaveRecipeResponse, StartRunResponse, WebhookTokenResponse,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listRunEvents } from "../../src/db.js";
 import { hubFor } from "../../src/hub/client.js";

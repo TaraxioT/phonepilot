@@ -1,6 +1,6 @@
-import { RUNNER_HEARTBEAT_MS, RunnerToWorker, type StartAgentRun } from "@esp-auto/contracts";
-import startFixture from "@esp-auto/contracts/fixtures/StartAgentRun.agent.json" with { type: "json" };
-import byPhoneFixture from "@esp-auto/contracts/fixtures/StartAgentRun.by_phone.json" with { type: "json" };
+import { RUNNER_HEARTBEAT_MS, RunnerToWorker, type StartAgentRun } from "@phonepilot/contracts";
+import startFixture from "@phonepilot/contracts/fixtures/StartAgentRun.agent.json" with { type: "json" };
+import byPhoneFixture from "@phonepilot/contracts/fixtures/StartAgentRun.by_phone.json" with { type: "json" };
 import { describe, expect, it } from "vitest";
 import { backoffDelay, HANDSHAKE_TIMEOUT_MS, phoneKeyOf, phoneLabelOf, RunnerClient, runnerSocketUrl, type Timers, type WsLike } from "../src/runnerClient.js";
 
@@ -86,7 +86,7 @@ function setup(opts: { random?: () => number; startRun?: (input: StartAgentRun, 
   const client = new RunnerClient({
     hubBaseUrl: "https://hub.example.dev/",
     token: "tok_secret",
-    version: "esp-auto-runner/9.9.9",
+    version: "phonepilot-runner/9.9.9",
     host: "mac-mini",
     timers,
     now: () => timers.now,
@@ -114,7 +114,7 @@ describe("RunnerClient", () => {
     expect(ws().url).toBe("wss://hub.example.dev/ws/runner");
     expect(ws().headers).toEqual({ Authorization: "Bearer tok_secret" });
     ws().open();
-    expect(ws().messages).toEqual([{ t: "hello", protocol: 1, version: "esp-auto-runner/9.9.9", host: "mac-mini", activeRunIds: [] }]);
+    expect(ws().messages).toEqual([{ t: "hello", protocol: 1, version: "phonepilot-runner/9.9.9", host: "mac-mini", activeRunIds: [] }]);
     expect(runnerSocketUrl("http://127.0.0.1:8787")).toBe("ws://127.0.0.1:8787/ws/runner");
   });
 

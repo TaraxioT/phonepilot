@@ -2,7 +2,7 @@
 // WS /ws/phone (Bearer phoneToken; ?rig= from older apps is ignored) → the phone's current hub, resolved per connection
 // (its Clicker, or "phone:<id>" with none), so attaching or moving a phone never needs a re-pair;
 // WS /ws/runner (Bearer INTERNAL_TOKEN) → AgentRunner (the local agent runner, contracts/src/runner.ts).
-import { HubError, RUNNER_DO_NAME } from "@esp-auto/contracts";
+import { HubError, RUNNER_DO_NAME } from "@phonepilot/contracts";
 import { bearer, phoneForToken, requireInternal, verifyRigToken } from "../auth.js";
 import { hubIdOf } from "../db.js";
 import type { Env, Handler } from "../env.js";

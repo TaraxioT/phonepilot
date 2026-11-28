@@ -1,4 +1,4 @@
-import { APPROVAL_KEYWORDS, APPROVAL_PROXIMITY, type OcrBox } from "@esp-auto/contracts";
+import { APPROVAL_KEYWORDS, APPROVAL_PROXIMITY, type OcrBox } from "@phonepilot/contracts";
 import { boxCenter } from "./findText.js";
 
 // Whole word: not preceded or followed by a letter or digit (any script), so "Sender" and "Ordering" don't match.

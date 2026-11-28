@@ -1,4 +1,4 @@
-import { HubError, type ActionInput, type Platform, type PointerMode, Action, TYPE_CHUNK_MAX } from "@esp-auto/contracts";
+import { HubError, type ActionInput, type Platform, type PointerMode, Action, TYPE_CHUNK_MAX } from "@phonepilot/contracts";
 import { describe, expect, test } from "vitest";
 import { performAction, type ActionEnv } from "../src/index.js";
 import { box, FakeHub, makeFrame, node, virtualSleep } from "../src/testing.js";

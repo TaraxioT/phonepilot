@@ -1,10 +1,10 @@
 // Local runner entry point (dist/runner.mjs). Runs the Agent SDK on this Mac under the user's own `claude auth login`
 // and takes start/cancel from the Worker over one outbound WebSocket (runnerClient.ts). Runs report through the
-// Worker's /internal/* HTTP routes. Config: see config.ts (env, ~/.config/esp-auto/runner.env, internal-token file).
+// Worker's /internal/* HTTP routes. Config: see config.ts (env, ~/.config/phonepilot/runner.env, internal-token file).
 // No API key is ever used: sdkEnv() keeps ANTHROPIC_API_KEY & co. away from Claude Code, and a run whose apiKeySource
 // shows an API key is stopped (runner.ts).
 import { hostname } from "node:os";
-import type { RigStatus } from "@esp-auto/contracts";
+import type { RigStatus } from "@phonepilot/contracts";
 import { loadConfig } from "./config.js";
 import { Chats, chatWindowMs, DEFAULT_CHAT_FILE } from "./conversation.js";
 import { HttpHubClient } from "./hubHttp.js";
@@ -19,7 +19,7 @@ const SHUTDOWN_WAIT_MS = 8000;
 
 const loaded = loadConfig({ defaultWorkspace: DEFAULT_WORKSPACE });
 if (!loaded.ok) {
-  console.error(`esp-auto runner: ${loaded.error}`);
+  console.error(`phonepilot runner: ${loaded.error}`);
   process.exit(1);
 }
 const config = loaded.config;
@@ -32,7 +32,7 @@ for (const k of ["AGENT_MODEL", "AGENT_EFFORT", "AGENT_FALLBACK_MODEL", "AGENT_C
 process.env.AGENT_WORKSPACE = config.workspace;
 
 if (config.apiKeyIgnored) {
-  console.warn("esp-auto runner: ANTHROPIC_API_KEY is set but ignored; runs use your `claude auth login` only.");
+  console.warn("phonepilot runner: ANTHROPIC_API_KEY is set but ignored; runs use your `claude auth login` only.");
 }
 console.log(`${RUNNER_VERSION} on ${hostname()} · hub ${config.hubBaseUrl} · token from ${config.tokenSource}` +
   ` · workspace ${config.workspace}${config.envFile ? ` · env file ${config.envFile}` : ""}`);

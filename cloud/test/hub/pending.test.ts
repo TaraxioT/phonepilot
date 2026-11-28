@@ -1,5 +1,5 @@
 // Pending: id → waiter + timer for replies on a WebSocket.
-import { hubErrorCode } from "@esp-auto/contracts";
+import { hubErrorCode } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import { Pending } from "../../src/hub/pending.js";
 import { sleep } from "./sockets.js";

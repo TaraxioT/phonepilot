@@ -1,7 +1,7 @@
 // The phone's accessibility tree as a compact, numbered list next to each screenshot. It reads exact text where OCR
 // guesses, and it still works when an app hides its pixels from screen sharing (WhatsApp, banking apps on Android 15+).
-import type { A11yNode, Frame } from "@esp-auto/contracts";
-import { nodeBoxes, nodeLabel, usefulNodes } from "@esp-auto/core";
+import type { A11yNode, Frame } from "@phonepilot/contracts";
+import { nodeBoxes, nodeLabel, usefulNodes } from "@phonepilot/core";
 
 /** Character budgets for the list (about 4 characters per token). */
 export const LAYOUT_BUDGET_SCREEN = 8000;

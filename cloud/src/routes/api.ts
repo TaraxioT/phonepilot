@@ -5,7 +5,7 @@ import {
   HubError, hubErrorCode, type Run, type RunDetail, SetActivePhoneRequest,
   type ApprovalListResponse, type RigListResponse, type RigStatus, RUNNER_DO_NAME, type RunListResponse, type RunnerStatus, type SnapshotResponse,
   StartRunRequest, type StartRunResponse,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 import { startAgentRun } from "../agent/startRun.js";
 import { newToken, requireAccess, sha256Hex } from "../auth.js";
 import {

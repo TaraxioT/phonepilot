@@ -1,5 +1,5 @@
 {
-  "name": "@esp-auto/sim",
+  "name": "@phonepilot/sim",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -17,7 +17,7 @@
     "sim-phone": "tsx src/fakePhone.ts"
   },
   "dependencies": {
-    "@esp-auto/contracts": "workspace:*",
+    "@phonepilot/contracts": "workspace:*",
     "tsx": "^4.20.6",
     "ws": "^8.23.0"
   },

@@ -1,6 +1,6 @@
 // The composer, pinned to the bottom of the conversation (system.md § Composer). When the phone can't take a task the
 // banner replaces it with the one thing to do.
-import type { PhoneSummary } from "@esp-auto/contracts";
+import type { PhoneSummary } from "@phonepilot/contracts";
 import { ArrowUp, Square } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef } from "react";
 import { Button, ClickerGlyph } from "./ui";

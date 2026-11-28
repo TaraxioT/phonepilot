@@ -3,9 +3,9 @@
 // OCR or layout, unless request_approval was approved since the last gated action (one approval = one action).
 // A steps call with such an action among its steps is always denied: approved or not, that action has to run on its own.
 import { type HookCallback, type SdkMcpToolDefinition, tool } from "@anthropic-ai/claude-agent-sdk";
-import { APPROVAL_TTL_MS } from "@esp-auto/contracts";
-import type { ApprovalStatusResponse, CreateApprovalRequest, CreateApprovalResponse, RunEvent, StartAgentRun } from "@esp-auto/contracts";
-import { approvalGate, findOnFrame, pxToNorm } from "@esp-auto/core";
+import { APPROVAL_TTL_MS } from "@phonepilot/contracts";
+import type { ApprovalStatusResponse, CreateApprovalRequest, CreateApprovalResponse, RunEvent, StartAgentRun } from "@phonepilot/contracts";
+import { approvalGate, findOnFrame, pxToNorm } from "@phonepilot/core";
 import { nodeBoxes } from "../tools/layout.js";
 import { z } from "zod";
 import { fail, ok, textBlock } from "../tools/result.js";

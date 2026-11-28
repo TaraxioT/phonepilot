@@ -29,7 +29,7 @@ import {
   type AppBridgeTokenResponse, AttachClickerRequest, type ClickerListResponse, ClipboardRequest, CommandInput, CreateApprovalRequest, CreatePhoneRequest, type FrameOptions,
   HubError, type InternalFrameResponse, LaunchAppRequest, type LaunchAppResponse, RunEvent, type SaveScreenshotResponse, SetActivePhoneRequest,
   StartRunRequest, TreeOptions, USER_ACTIONS_HEADER, WakePhoneRequest,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 import { requireInternal } from "../auth.js";
 import { getApproval, getRig, getRun, setRunStatus } from "../db.js";
 import type { Env, Handler } from "../env.js";

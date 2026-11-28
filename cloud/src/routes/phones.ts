@@ -18,7 +18,7 @@ import {
   type AppBridgeTokenResponse, AttachClickerRequest, type ClickerListResponse, CommandInput, CreatePhoneRequest, HubError,
   LearnShareRequest, LIVE_FRAME_HEADERS, LiveFrameRequest, type PhoneListResponse, RenamePhoneRequest, SetPasscodeRequest,
   type SnapshotResponse, WakePhoneRequest, WebSetupProgressRequest,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 import { hubIdOf, listPhones } from "../db.js";
 import type { Env } from "../env.js";
 import { frameMeta } from "../hub/frames.js";

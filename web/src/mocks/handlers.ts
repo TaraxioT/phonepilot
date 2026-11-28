@@ -44,7 +44,7 @@ import {
   WakePhoneRequest,
   WebhookTokenResponse,
   WebSetupProgressRequest,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 import { http, HttpResponse } from "msw/http";
 import { ws } from "msw/ws";
 import type { z } from "zod";

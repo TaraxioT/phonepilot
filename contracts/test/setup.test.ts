@@ -15,7 +15,7 @@ describe("board setup over Bluetooth (contract change 2026-11-14, Lead)", () => 
     expect(C.SetupCommand.safeParse({ op: "set_wifi", ssid: "" }).success).toBe(false);
     expect(C.SetupCommand.safeParse({ op: "set_wifi", ssid: "x".repeat(33) }).success).toBe(false);
     expect(C.SetupCommand.safeParse({ op: "set_wifi", ssid: "Home", password: "x".repeat(64) }).success).toBe(false);
-    const srv = { op: "set_server", origin: "https://esp-auto.example.dev", rigId: "rig_1", bridgeToken: "t".repeat(43) };
+    const srv = { op: "set_server", origin: "https://phonepilot.example.dev", rigId: "rig_1", bridgeToken: "t".repeat(43) };
     expect(C.SetupCommand.parse(srv)).toEqual(srv);
     expect(C.SetupCommand.safeParse({ ...srv, origin: "http://plain.example" }).success).toBe(false);
     expect(C.SetupCommand.parse({ op: "reboot" }).op).toBe("reboot");

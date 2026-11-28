@@ -1,5 +1,5 @@
 // Bindings declared in wrangler.jsonc.
-import { HUB_ERROR_STATUS, hubErrorCode } from "@esp-auto/contracts";
+import { HUB_ERROR_STATUS, hubErrorCode } from "@phonepilot/contracts";
 import type { AgentRunner } from "./agent/AgentRunner.js";
 import type { DeviceHub } from "./hub/DeviceHub.js";
 

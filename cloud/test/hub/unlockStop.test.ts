@@ -2,8 +2,8 @@
 // the hub types no more unlock code and opens no app blind on that phone, whoever asks, until the code is saved again
 // (or forgotten) or the phone shows it is open. What counts: cloud/src/hub/bringUp.ts (top of file).
 import { runInDurableObject } from "cloudflare:test";
-import { ApiError, hubErrorCode } from "@esp-auto/contracts";
-import { UNLOCK_STOP_AFTER } from "@esp-auto/core";
+import { ApiError, hubErrorCode } from "@phonepilot/contracts";
+import { UNLOCK_STOP_AFTER } from "@phonepilot/core";
 import { describe, expect, it } from "vitest";
 import type { DeviceHub } from "../../src/hub/DeviceHub.js";
 import { api, internal } from "../routes/helpers.js";

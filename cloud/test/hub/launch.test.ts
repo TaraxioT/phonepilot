@@ -1,6 +1,6 @@
 import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
-import { CmdEnvelope, hubErrorCode, LaunchAppResponse, LaunchRequest } from "@esp-auto/contracts";
+import { CmdEnvelope, hubErrorCode, LaunchAppResponse, LaunchRequest } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import { DoHubClient, hubFor } from "../../src/hub/client.js";
 import type { DeviceHub } from "../../src/hub/DeviceHub.js";

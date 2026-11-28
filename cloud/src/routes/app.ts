@@ -5,7 +5,7 @@
 import {
   type AppActivity, type AppBridgeTokenResponse, AppTestTapRequest, AttachClickerRequest, HubError, type RigStatus, SetupProgressRequest,
   SharePromptRequest,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 import { requirePhone } from "../auth.js";
 import type { Env, Handler } from "../env.js";
 import { hubFor } from "../hub/client.js";

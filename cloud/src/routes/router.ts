@@ -1,5 +1,5 @@
 // Lane C. Tiny method + path matcher shared by api.ts, internal.ts and ws.ts.
-import { HUB_ERROR_STATUS, HubError, hubErrorCode } from "@esp-auto/contracts";
+import { HUB_ERROR_STATUS, HubError, hubErrorCode } from "@phonepilot/contracts";
 
 export type Params = Record<string, string>;
 

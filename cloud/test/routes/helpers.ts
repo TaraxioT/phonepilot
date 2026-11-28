@@ -1,9 +1,9 @@
 // Lane C test helpers: Access JWTs signed by a test key pair, internal auth, rig creation.
 import { env, exports } from "cloudflare:workers";
-import { CreateRigResponse, type Platform } from "@esp-auto/contracts";
+import { CreateRigResponse, type Platform } from "@phonepilot/contracts";
 import { setAccessKeysForTesting } from "../../src/auth.js";
 
-export const BASE = "https://esp-auto.test";
+export const BASE = "https://phonepilot.test";
 const enc = new TextEncoder();
 const b64url = (b: Uint8Array | string) =>
   btoa(typeof b === "string" ? b : String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");

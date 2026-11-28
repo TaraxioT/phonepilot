@@ -2,7 +2,7 @@
 // routines and schedules stay (schedules pause), and live hubs drop the sockets of the deleted phones.
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
-import { ClickerListResponse, CmdEnvelope, RecipeSummary, SaveRecipeResponse } from "@esp-auto/contracts";
+import { ClickerListResponse, CmdEnvelope, RecipeSummary, SaveRecipeResponse } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import { sha256Hex } from "../../src/auth.js";
 import { getRun, insertRun, newRunId } from "../../src/db.js";

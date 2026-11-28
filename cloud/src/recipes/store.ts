@@ -2,7 +2,7 @@
 import {
   type Platform, Recipe, RecipeDraft, type RecipeDetail, type RecipeSchedule, type RecipeSummary, type RecipeVersion,
   type RecipeVersionStatus,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 import { ulid } from "ulid";
 
 interface RecipeRow { id: string; name: string; platform: Platform; active_version: number | null; webhook_token_hash: string | null; created_at: number;

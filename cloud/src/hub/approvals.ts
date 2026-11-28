@@ -1,5 +1,5 @@
 // Lane C. Per-rig approval bookkeeping inside the DeviceHub: DO SQLite rows, long-poll waiters, TTL expiry.
-import { APPROVAL_TTL_MS, type ApprovalState } from "@esp-auto/contracts";
+import { APPROVAL_TTL_MS, type ApprovalState } from "@phonepilot/contracts";
 
 export const MAX_WAIT_MS = 60_000;
 export const DEFAULT_WAIT_MS = 25_000;

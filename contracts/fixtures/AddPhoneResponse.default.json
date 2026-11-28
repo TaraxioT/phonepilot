@@ -2,6 +2,6 @@
   "rigId": "01M7B77ZN26Y5ZMY2RW24269GT",
   "phoneId": "01M7BP0000000000000000PH02",
   "phoneToken": "pt_example",
-  "phonePairingUri": "phonebridge://pair?u=https%3A%2F%2Fesp-auto.example.workers.dev&r=01M7B77ZN26Y5ZMY2RW24269GT&t=pt_example",
-  "pairingLink": "https://esp-auto.example.workers.dev/pair#r=01M7B77ZN26Y5ZMY2RW24269GT&t=pt_example"
+  "phonePairingUri": "phonebridge://pair?u=https%3A%2F%2Fphonepilot.example.com&r=01M7B77ZN26Y5ZMY2RW24269GT&t=pt_example",
+  "pairingLink": "https://phonepilot.example.com/pair#r=01M7B77ZN26Y5ZMY2RW24269GT&t=pt_example"
 }

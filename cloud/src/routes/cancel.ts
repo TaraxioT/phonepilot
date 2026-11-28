@@ -1,5 +1,5 @@
 // Lane C. Stops whatever is executing a run: the local agent runner (agent/repair) or the RecipeRunWorkflow (recipe).
-import { RUNNER_DO_NAME, type Run } from "@esp-auto/contracts";
+import { RUNNER_DO_NAME, type Run } from "@phonepilot/contracts";
 import type { Env } from "../env.js";
 
 /** Best effort: a runner that isn't connected or a workflow instance that doesn't exist is ignored. */

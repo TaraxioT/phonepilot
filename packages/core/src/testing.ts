@@ -1,8 +1,8 @@
-// Test double for HubClient. Exported as "@esp-auto/core/testing" so lanes A and R share one fake.
+// Test double for HubClient. Exported as "@phonepilot/core/testing" so lanes A and R share one fake.
 import {
   type A11yNode, CommandInput, type DeviceAck, type DeviceCommand, type Frame, type FrameOptions, type HubClient, HubError, type OcrBox, type TreeOptions,
   type TreeSnapshot, type WaitTextInput, type WaitTextResult,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 import { normalizeText } from "./findText.js";
 
 export interface FrameSpec {

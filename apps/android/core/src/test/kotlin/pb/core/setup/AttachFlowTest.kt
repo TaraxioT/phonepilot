@@ -126,7 +126,7 @@ class AttachFlowTest {
         override suspend fun newClicker(): AppNewClickerResponse {
             calls += "new"
             known += "rig_new"; attached = "rig_new"
-            return AppNewClickerResponse("rig_new", "bt_new", "https://esp-auto.test")
+            return AppNewClickerResponse("rig_new", "bt_new", "https://phonepilot.test")
         }
         /** The Clicker the computer created comes online on the server once it has a key (set_server follows). */
         var onlineOnToken = false
@@ -140,7 +140,7 @@ class AttachFlowTest {
         val reports = mutableListOf<SetupProgressRequest>()
         var tap: TapOutcome = TapOutcome.Landed
         val reporter = ProgressReporter(scope.backgroundScope, { reports += it })
-        val flow = AttachFlow(scope.backgroundScope, radio, server, { send -> send(0.5, 0.3); tap }, reporter, { phone }, { "https://esp-auto.test" })
+        val flow = AttachFlow(scope.backgroundScope, radio, server, { send -> send(0.5, 0.3); tap }, reporter, { phone }, { "https://phonepilot.test" })
         val state get() = flow.state.value
     }
 
@@ -180,7 +180,7 @@ class AttachFlowTest {
         settle()
         assertTrue(rig.state.finished)
         assertEquals(listOf(SetupCommand.Claim("ph_a"), SetupCommand.SetWifi("Home", "password1"),
-            SetupCommand.SetServer("https://esp-auto.test", "rig_new", "bt_new")), rig.radio.sent)
+            SetupCommand.SetServer("https://phonepilot.test", "rig_new", "bt_new")), rig.radio.sent)
         assertEquals(listOf("new", "tap"), rig.server.calls) // never attach: POST /app/clickers attaches it
         assertEquals(listOf(
             r(SetupStep.CLICKER_FOUND, StepState.ACTIVE), r(SetupStep.CLICKER_FOUND, StepState.DONE, "Tappet Keyboard F429"),
@@ -199,7 +199,7 @@ class AttachFlowTest {
         assertTrue(rig.state.finished)
         assertEquals(listOf("attach rig_elsewhere", "new", "tap"), rig.server.calls)
         assertEquals(StepState.SKIPPED, rig.state.row(SetupStep.CLICKER_WIFI)!!.state)
-        assertEquals(SetupCommand.SetServer("https://esp-auto.test", "rig_new", "bt_new"), rig.radio.sent.last())
+        assertEquals(SetupCommand.SetServer("https://phonepilot.test", "rig_new", "bt_new"), rig.radio.sent.last())
     }
 
     @Test fun `a known Clicker that is off Wi-Fi gets Wi-Fi again and comes online`() = runTest {
@@ -223,7 +223,7 @@ class AttachFlowTest {
         settle()
         assertTrue(rig.state.finished)
         assertEquals(listOf("attach rig_01", "token", "tap"), rig.server.calls)
-        assertEquals(SetupCommand.SetServer("https://esp-auto.test", "rig_01", "bt_rotated"), rig.radio.sent.last())
+        assertEquals(SetupCommand.SetServer("https://phonepilot.test", "rig_01", "bt_rotated"), rig.radio.sent.last())
     }
 
     @Test fun `auth refused after set_server rotates the key once, then gives up in words`() = runTest {
@@ -287,7 +287,7 @@ class AttachFlowTest {
         assertTrue(rig.state.finished); assertNull(rig.state.failure)
         assertEquals(listOf("token", "tap"), rig.server.calls) // no POST /app/clickers, no attach
         assertEquals(listOf(SetupCommand.Claim("ph_a"), SetupCommand.SetWifi("Home", "password1"),
-            SetupCommand.SetServer("https://esp-auto.test", "rig_01", "bt_rotated")), rig.radio.sent)
+            SetupCommand.SetServer("https://phonepilot.test", "rig_01", "bt_rotated")), rig.radio.sent)
         assertEquals(listOf(
             r(SetupStep.CLICKER_FOUND, StepState.ACTIVE), r(SetupStep.CLICKER_FOUND, StepState.DONE, "Tappet Keyboard F429"),
             r(SetupStep.CLICKER_CONNECTED, StepState.ACTIVE), r(SetupStep.CLICKER_CONNECTED, StepState.DONE),
@@ -321,7 +321,7 @@ class AttachFlowTest {
         assertTrue(rig.state.finished)
         assertEquals(0, rig.radio.wifiScans)
         assertEquals(listOf("token", "tap"), rig.server.calls)
-        assertEquals(SetupCommand.SetServer("https://esp-auto.test", "rig_01", "bt_rotated"), rig.radio.sent.last())
+        assertEquals(SetupCommand.SetServer("https://phonepilot.test", "rig_01", "bt_rotated"), rig.radio.sent.last())
         assertEquals(r(SetupStep.CLICKER_WIFI, StepState.SKIPPED, "Not needed"), rig.reports.first { it.step == SetupStep.CLICKER_WIFI })
         assertEquals(listOf(r(SetupStep.CLICKER_ONLINE, StepState.ACTIVE), r(SetupStep.CLICKER_ONLINE, StepState.DONE)),
             rig.reports.filter { it.step == SetupStep.CLICKER_ONLINE })
@@ -335,7 +335,7 @@ class AttachFlowTest {
         settle()
         assertTrue(rig.state.finished)
         assertEquals(listOf("token", "tap"), rig.server.calls)
-        assertEquals(SetupCommand.SetServer("https://esp-auto.test", "rig_01", "bt_rotated"), rig.radio.sent.last())
+        assertEquals(SetupCommand.SetServer("https://phonepilot.test", "rig_01", "bt_rotated"), rig.radio.sent.last())
     }
 
     @Test fun `finish on the phone with a known Clicker off Wi-Fi asks for Wi-Fi, then it comes online by itself`() = runTest {
@@ -378,7 +378,7 @@ class AttachFlowTest {
         settle()
         assertTrue(rig.state.finished)
         assertEquals(listOf("token", "tap"), rig.server.calls)
-        assertEquals(SetupCommand.SetServer("https://esp-auto.test", "rig_01", "bt_rotated"), rig.radio.sent.last())
+        assertEquals(SetupCommand.SetServer("https://phonepilot.test", "rig_01", "bt_rotated"), rig.radio.sent.last())
     }
 
     @Test fun `finish on the phone with no Clicker on the server falls back to a new one`() = runTest {
@@ -388,7 +388,7 @@ class AttachFlowTest {
         settle()
         assertTrue(rig.state.finished)
         assertEquals(listOf("new", "tap"), rig.server.calls)
-        assertEquals(SetupCommand.SetServer("https://esp-auto.test", "rig_new", "bt_new"), rig.radio.sent.last())
+        assertEquals(SetupCommand.SetServer("https://phonepilot.test", "rig_new", "bt_new"), rig.radio.sent.last())
         assertEquals(StepState.SKIPPED, rig.state.row(SetupStep.CLICKER_WIFI)!!.state)
     }
 

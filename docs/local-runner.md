@@ -1,12 +1,12 @@
 # Local runner
 
-Tappet's AI (the Claude Agent SDK) runs on your Mac, not in the cloud. The runner is a small Node process
+Phonepilot's AI (the Claude Agent SDK) runs on your Mac, not in the cloud. The runner is a small Node process
 (`agent/dist/runner.mjs`, built from `agent/src/local.ts`) that:
 
 - keeps one outbound WebSocket to the Worker (`WS /ws/runner`, `Authorization: Bearer <INTERNAL_TOKEN>`) for
   start/cancel and liveness (`hello`, a `heartbeat` every 20 s, `ping`/`pong`), and reconnects forever with backoff
   (1 s doubling to 30 s, jittered). Protocol: `contracts/src/runner.ts`;
-- runs each agent or repair run in-process, one run per phone and one per Tappet Keyboard: two phones sharing a Keyboard
+- runs each agent or repair run in-process, one run per phone and one per Phonepilot Keyboard: two phones sharing a Keyboard
   can't run at once, while phones on different Keyboards run side by side. A run talks to the Worker's `/internal/*` HTTP routes for
   phone commands, frames and events, so a dropped socket does not stop it;
 - keeps the Mac awake (`caffeinate -i`) while a run is active.
@@ -31,36 +31,42 @@ Guards:
 ## Setup
 
 1. Log in with your Claude subscription: `claude auth login` (check with `claude auth status`).
-2. The internal token: the runner reads `~/.config/esp-auto/internal-token` (just the token, `chmod 600`). It must match
+2. The internal token: the runner reads `~/.config/phonepilot/internal-token` (just the token, `chmod 600`). It must match
    the Worker's `INTERNAL_TOKEN` secret. Alternatively set `INTERNAL_TOKEN` (or `INTERNAL_TOKEN_FILE`) in the env file.
-3. Install the LaunchAgent (builds, writes `~/Library/LaunchAgents/com.scalexy.espauto.runner.plist`, creates
-   `~/.config/esp-auto/runner.env` from a template if missing, loads it; safe to re-run after pulling changes):
+3. Install the LaunchAgent (builds, writes `~/Library/LaunchAgents/dev.phonepilot.runner.plist`, creates
+   `~/.config/phonepilot/runner.env` from a template if missing, loads it; safe to re-run after pulling changes). It
+   also stops and removes the LaunchAgent from before the rename (`com.scalexy.espauto.runner`), if there is one:
 
    ```sh
-   pnpm --filter @esp-auto/agent install-runner
+   pnpm --filter @phonepilot/agent install-runner
    ```
 
-`HUB_BASE_URL` defaults to `https://esp-auto.mathew.workers.dev`. Optional settings in `~/.config/esp-auto/runner.env`
+**Installed before the rename?** The settings folder was `~/.config/esp-auto`. While `~/.config/phonepilot` does not
+exist and `~/.config/esp-auto` does, the runner and `install-runner` keep using `~/.config/esp-auto` (runner.env,
+internal-token, chats.json), so nothing has to be moved. To switch, move the folder:
+`mv ~/.config/esp-auto ~/.config/phonepilot`. Once `~/.config/phonepilot` exists, the old folder is no longer read.
+
+`HUB_BASE_URL` defaults to `https://esp-auto.mathew.workers.dev`. Optional settings in `~/.config/phonepilot/runner.env`
 (`KEY=VALUE`, `#` comments; real environment variables win): `HUB_BASE_URL`, `INTERNAL_TOKEN`, `INTERNAL_TOKEN_FILE`,
 `AGENT_MODEL` (default `claude-sonnet-5-5`), `AGENT_EFFORT` (`low` · `medium` (default) · `high` · `xhigh` · `max`),
 `AGENT_FALLBACK_MODEL` (used when the main model is overloaded; default `claude-opus-5-5`, `none` turns it off),
 `AGENT_CHAT_MINUTES` (how long after a task the next one on that phone continues its chat; default `60`, `0` turns chats off),
 `REQUIRE_APPROVALS=1`, `AGENT_WORKSPACE` (default: this checkout's `agent/workspace`, where the recipes skill lives).
-After editing: `launchctl kickstart -k gui/$(id -u)/com.scalexy.espauto.runner`.
+After editing: `launchctl kickstart -k gui/$(id -u)/dev.phonepilot.runner`.
 
-Remove it with `pnpm --filter @esp-auto/agent uninstall-runner` (keeps the config and log). Without launchd:
-`pnpm --filter @esp-auto/agent dev` (build, then run in the foreground; Ctrl-C stops it).
+Remove it with `pnpm --filter @phonepilot/agent uninstall-runner` (keeps the config and log). Without launchd:
+`pnpm --filter @phonepilot/agent dev` (build, then run in the foreground; Ctrl-C stops it).
 
 ## Checking it
 
-- Log: `tail -f ~/Library/Logs/esp-auto-runner.log`. Expect `runner socket: connected to wss://…/ws/runner`, and per run
+- Log: `tail -f ~/Library/Logs/phonepilot-runner.log` (`esp-auto-runner.log` before the rename). Expect `runner socket: connected to wss://…/ws/runner`, and per run
   `run <id> session … apiKeySource none …`. The token is never logged.
 - A user task logs `continues the chat on "<phone>": task 3, session …` or `starts a new chat on "<phone>" (<why>)`;
   after a prompt or tool change the why is `the agent's rules changed since the last task`.
 - Each run ends with a usage line, e.g. `run <id> result success turns 9 duration_ms 52000 api_ms 31000 … cache_hit 84% …`:
   turns and API time show where a slow task spent its time, and a low `cache_hit` means the prompt cache is not being reused.
 - The web UI shows the runner's status (online, host, version, active runs).
-- `launchctl print gui/$(id -u)/com.scalexy.espauto.runner` shows whether launchd has it running.
+- `launchctl print gui/$(id -u)/dev.phonepilot.runner` shows whether launchd has it running.
 
 ## Limits
 
@@ -96,7 +102,7 @@ Remove it with `pnpm --filter @esp-auto/agent uninstall-runner` (keeps the confi
   120K tokens, and once after the agent's rules change: each chat records a fingerprint of the static prompt and the
   tool list (`rulesKey`), and a chat begun under other rules is not continued, so after a prompt change every phone
   starts on a fresh chat for its next task and continues normally from then on. Repair runs never join a chat. The
-  phone → session links are kept in `~/.config/esp-auto/chats.json` (delete it to start every phone's chat fresh); a session that cannot be resumed falls back to a new chat. Continued
+  phone → session links are kept in `~/.config/phonepilot/chats.json` (delete it to start every phone's chat fresh); a session that cannot be resumed falls back to a new chat. Continued
   tasks are fast and cheap because the earlier chat is served from the prompt cache.
 - **Effort** `medium` by default: phone tasks are many short tool steps, and every model turn is time the user watches.
 - **Fallback model** (`claude-opus-5-5`) when the main model is overloaded, instead of failing the task.

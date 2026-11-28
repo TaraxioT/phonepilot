@@ -1,6 +1,6 @@
 // One phone's conversation: your tasks as your messages, the AI's replies streaming in, setup and Clicker events as
 // system messages; the composer pinned at the bottom; the right panel beside it.
-import type { PhoneSummary, Run, RunListResponse } from "@esp-auto/contracts";
+import type { PhoneSummary, Run, RunListResponse } from "@phonepilot/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ChevronLeft, Maximize2, PanelRight, Search } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";

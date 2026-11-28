@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
-import { CmdEnvelope, FrameRequest, hubErrorCode, InternalFrameResponse, MAX_JPEG_BYTES, SnapshotResponse, StoredRunEvent, UiMessage } from "@esp-auto/contracts";
+import { CmdEnvelope, FrameRequest, hubErrorCode, InternalFrameResponse, MAX_JPEG_BYTES, SnapshotResponse, StoredRunEvent, UiMessage } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import { hubFor } from "../../src/hub/client.js";
 import type { DeviceHub } from "../../src/hub/DeviceHub.js";

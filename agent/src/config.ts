@@ -1,12 +1,29 @@
-// Runner configuration: the process environment, then ~/.config/esp-auto/runner.env (KEY=VALUE lines, # comments).
+// Runner configuration: the process environment, then <config dir>/runner.env (KEY=VALUE lines, # comments).
 // Real environment variables win over the file. The internal token can also come from a token file
-// (INTERNAL_TOKEN_FILE, default ~/.config/esp-auto/internal-token). Nothing here ever logs the token.
-import { readFileSync } from "node:fs";
+// (INTERNAL_TOKEN_FILE, default <config dir>/internal-token). Nothing here ever logs the token.
+// The config dir is ~/.config/phonepilot, or ~/.config/esp-auto (its name before the rename to Phonepilot) while only
+// that one exists: configDir().
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
 /** The deployed Worker (cloud/wrangler.jsonc vars.HUB_BASE_URL). */
 export const DEFAULT_HUB_BASE_URL = "https://esp-auto.mathew.workers.dev";
+
+/** The settings folder's name under ~/.config, and its name before the rename to Phonepilot (2026-11-29). */
+export const CONFIG_DIR_NAME = "phonepilot";
+export const LEGACY_CONFIG_DIR_NAME = "esp-auto";
+
+/**
+ * Where the runner keeps runner.env, internal-token and chats.json: ~/.config/phonepilot, or ~/.config/esp-auto when
+ * ~/.config/phonepilot does not exist and ~/.config/esp-auto does (an install from before the rename keeps working
+ * untouched). When both exist the new one wins. agent/scripts/install-runner.sh uses the same rule.
+ */
+export function configDir(home: string = homedir(), exists: (path: string) => boolean = existsSync): string {
+  const dir = join(home, ".config", CONFIG_DIR_NAME);
+  const legacy = join(home, ".config", LEGACY_CONFIG_DIR_NAME);
+  return !exists(dir) && exists(legacy) ? legacy : dir;
+}
 
 export interface RunnerConfig {
   hubBaseUrl: string;
@@ -46,6 +63,8 @@ export interface LoadConfigOptions {
   home?: string;
   /** Returns the file's text, or undefined when it does not exist. */
   readFile?: (path: string) => string | undefined;
+  /** Whether a folder exists (configDir's fallback to the folder from before the rename). Default: fs.existsSync. */
+  exists?: (path: string) => boolean;
   defaultWorkspace: string;
 }
 
@@ -64,7 +83,8 @@ export function loadConfig(opts: LoadConfigOptions): ConfigResult {
   const procEnv = opts.env ?? process.env;
   const home = opts.home ?? homedir();
   const read = opts.readFile ?? readIfExists;
-  const envFile = join(home, ".config", "esp-auto", "runner.env");
+  const dir = configDir(home, opts.exists ?? existsSync);
+  const envFile = join(dir, "runner.env");
 
   let fileEnv: Record<string, string> = {};
   let fileRead = false;
@@ -88,7 +108,7 @@ export function loadConfig(opts: LoadConfigOptions): ConfigResult {
   let internalToken = get("INTERNAL_TOKEN");
   let tokenSource = procEnv.INTERNAL_TOKEN?.trim() ? "INTERNAL_TOKEN (environment)" : `INTERNAL_TOKEN (${envFile})`;
   if (!internalToken) {
-    const tokenFile = expandHome(get("INTERNAL_TOKEN_FILE") ?? join(home, ".config", "esp-auto", "internal-token"), home);
+    const tokenFile = expandHome(get("INTERNAL_TOKEN_FILE") ?? join(dir, "internal-token"), home);
     let text: string | undefined;
     try {
       text = read(tokenFile);

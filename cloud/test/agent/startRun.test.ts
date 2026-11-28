@@ -1,4 +1,4 @@
-import { HubError, RUNNER_DO_NAME, type StartAgentRun, hubErrorCode } from "@esp-auto/contracts";
+import { HubError, RUNNER_DO_NAME, type StartAgentRun, hubErrorCode } from "@phonepilot/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { startAgentRun } from "../../src/agent/startRun.js";
 import type { Env } from "../../src/env.js";

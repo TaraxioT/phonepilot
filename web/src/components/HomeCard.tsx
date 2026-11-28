@@ -1,6 +1,6 @@
 // "Leave it at home": what a phone needs so it can be used from here with nobody there. Its unlock code (kept on the
 // Clicker, never on esp-auto), an iPhone's screen sharing starting by itself (Teach), and a short checklist.
-import type { PhoneSummary } from "@esp-auto/contracts";
+import type { PhoneSummary } from "@phonepilot/contracts";
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, errorCode, patchPhone, useLearnShare } from "../api";

@@ -2,7 +2,7 @@
 // through its Clicker, the phone's buttons, waking and unlocking it, and what you and the AI do drawn on it as it
 // happens. The side panel shows it small; the large view (routes/ControlView.tsx) shows the same component big. Both
 // share one frame loop per phone (liveFrames.ts). The rules (thresholds, keys, Esc) live in control.ts.
-import { type DeviceCommand, type PhoneSummary, SYSTEM_KEYS, type SystemAction } from "@esp-auto/contracts";
+import { type DeviceCommand, type PhoneSummary, SYSTEM_KEYS, type SystemAction } from "@phonepilot/contracts";
 import { ArrowLeft, House, Layers, Lock, LockOpen, Maximize2, Search, Sun, Volume1, Volume2 } from "lucide-react";
 import { type ClipboardEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiRequestError, errorCode, useLock, useUnlock, useWake } from "../api";

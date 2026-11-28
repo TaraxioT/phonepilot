@@ -1,10 +1,10 @@
 import { env } from "cloudflare:workers";
-import { ApiError, HubError } from "@esp-auto/contracts";
+import { ApiError, HubError } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import { withJsonErrors } from "../src/env.js";
 
 const ctx = {} as ExecutionContext;
-const req = new Request("https://esp-auto.test/internal/rigs/r1/status");
+const req = new Request("https://phonepilot.test/internal/rigs/r1/status");
 
 describe("error contract", () => {
   it("HUB_BASE_URL is configured for the local agent runner", () => {

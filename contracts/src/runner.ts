@@ -22,7 +22,7 @@ export const RUNNER_START_TIMEOUT_MS = 10_000;
 export const RunnerHello = z.object({
   t: z.literal("hello"),
   protocol: z.literal(RUNNER_PROTOCOL),
-  /** Runner build, e.g. "esp-auto-runner/0.2.0". */
+  /** Runner build, e.g. "phonepilot-runner/0.2.0". */
   version: z.string(),
   /** Machine name, shown in the UI. */
   host: z.string(),

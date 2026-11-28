@@ -11,8 +11,8 @@ import type {
   SetupStepState,
   WebSetupProgressRequest,
   WifiNetwork,
-} from "@esp-auto/contracts";
-import { clickerIdFromName } from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
+import { clickerIdFromName } from "@phonepilot/contracts";
 import { errorCode } from "./api";
 import { errorText } from "./errors";
 import { SerialLinkError, type SetupLink, UsbCancelled } from "./serial";

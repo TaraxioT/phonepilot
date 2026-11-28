@@ -3,7 +3,7 @@
 // phone's UI socket. With autoplay on, each step follows the one before by itself; the dev panel (DevPanel.tsx) drives
 // any step by hand. Tests call the same methods directly.
 import { type Action, type BringUpStep, clickerFeatures, type DeviceCommand, type HubErrorCode, type RunEvent, type SetupStep,
-  SYSTEM_KEYS } from "@esp-auto/contracts";
+  SYSTEM_KEYS } from "@phonepilot/contracts";
 import { appendEvent, frameOf, hub, hubIdOf, type MockDb, type MockPhone } from "./db";
 import type { MockHubs } from "./handlers";
 import { homeAppAt, listRowAt, type Scene } from "./screens";

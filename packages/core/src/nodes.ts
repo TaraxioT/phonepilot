@@ -1,5 +1,5 @@
 // Accessibility-tree helpers shared by performAction (phone-side waits) and the agent (layout lists, approval gate).
-import type { A11yNode, OcrBox, TreeSnapshot } from "@esp-auto/contracts";
+import type { A11yNode, OcrBox, TreeSnapshot } from "@phonepilot/contracts";
 
 const clean = (s: string | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
 

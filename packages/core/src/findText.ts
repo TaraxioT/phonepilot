@@ -1,4 +1,4 @@
-import type { A11yNode, Frame, OcrBox } from "@esp-auto/contracts";
+import type { A11yNode, Frame, OcrBox } from "@phonepilot/contracts";
 
 /** Boxes whose tops differ by less than this are on the same row (sorted left-to-right). */
 const ROW_TOLERANCE = 0.01;

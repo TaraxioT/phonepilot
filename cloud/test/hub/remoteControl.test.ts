@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import {
   ApiError, DeviceAck, FrameRequest, hubErrorCode, LIVE_FRAME_HEADERS, StoredRunEvent, USER_ACTIONS_HEADER, USER_ACTIONS_MAX, UserActions,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import type { DeviceHub } from "../../src/hub/DeviceHub.js";
 import { apiPost, rejection } from "../phones/helpers.js";

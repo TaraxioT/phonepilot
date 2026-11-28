@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { RUNNER_STALE_MS, type Run } from "@esp-auto/contracts";
+import { RUNNER_STALE_MS, type Run } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import { STALL_MS, APPROVAL_STALL_MS, failAgentRun, lastEventAt, runVerdict } from "../../src/agent/watchdog.js";
 import { getRun, insertRun, newRunId } from "../../src/db.js";

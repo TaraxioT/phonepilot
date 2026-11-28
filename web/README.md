@@ -1,4 +1,4 @@
-# @esp-auto/web
+# @phonepilot/web
 
 Tappet for your computer: an app-like messaging window. Your phones down the side, one conversation per phone (your
 tasks are your messages, the AI's steps and screenshots stream in), the composer at the bottom, the phone's live screen
@@ -30,7 +30,7 @@ Chrome/Edge on a computer) and the flow in `src/usbSetup.ts`. Production builds 
 
 ## Rules
 
-- **Shapes come from `@esp-auto/contracts`.** `src/api.ts` parses every response with its contract schema. The website
+- **Shapes come from `@phonepilot/contracts`.** `src/api.ts` parses every response with its contract schema. The website
   uses `/api/phones*`, `/api/clickers` and runs by `phoneId` only.
 - **Live, never by reload.** `src/live.ts` keeps one UI socket per phone (`src/ws.ts`): pushed statuses patch the phone
   list (`src/phones.ts` `applyStatus`, the cloud's own `summarize` mapping), run events stream into the conversation,

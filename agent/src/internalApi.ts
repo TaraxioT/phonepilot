@@ -2,7 +2,7 @@
 // Failures throw Error("<code>: <detail>") so callers read them with hubErrorCode(e), as over DO RPC.
 import {
   ApiError, ApprovalStatusResponse, type CreateApprovalRequest, CreateApprovalResponse, type RunEvent, type SaveRecipeRequest, SaveRecipeResponse,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 
 /** No Worker call may hang a run: each one gives up after this (the long-poll adds its wait on top). */
 export const HTTP_TIMEOUT_MS = 30_000;

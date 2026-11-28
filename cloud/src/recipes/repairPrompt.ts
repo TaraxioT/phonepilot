@@ -1,5 +1,5 @@
 // Lane R. Prompt for the repair agent run started when a recipe checkpoint fails.
-import type { ActionError, Recipe } from "@esp-auto/contracts";
+import type { ActionError, Recipe } from "@phonepilot/contracts";
 
 /** Param name parts that mark a value as secret (names are snake_case, /^[a-z][a-z0-9_]*$/). */
 const SECRET_PARTS = new Set(["secret", "password", "passwd", "pass", "passcode", "pin", "otp", "token", "apikey", "cvv", "cvc", "iban", "ssn"]);

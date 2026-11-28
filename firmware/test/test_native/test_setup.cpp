@@ -52,7 +52,7 @@ static void test_setup_valid_fixtures_parse() {
   TEST_ASSERT_EQUAL_STRING("correct horse battery", c.password.c_str());
   TEST_ASSERT_EQUAL((int)Parse::Ok, (int)parse(readFixture("SetupCommand.set_server.json"), &c));
   TEST_ASSERT_EQUAL((int)Op::SetServer, (int)c.op);
-  TEST_ASSERT_EQUAL_STRING("https://esp-auto.example.workers.dev", c.origin.c_str());
+  TEST_ASSERT_EQUAL_STRING("https://phonepilot.example.com", c.origin.c_str());
   TEST_ASSERT_EQUAL_STRING("rig_01J9Z3F2K8Q4W6E8R0T2Y4U6I8", c.rigId.c_str());
   TEST_ASSERT_EQUAL_STRING("bt_9f8e7d6c5b4a39281706f5e4d3c2b1a0ffeeddccbbaa", c.bridgeToken.c_str());
   TEST_ASSERT_EQUAL((int)Parse::Ok, (int)parse(readFixture("SetupCommand.scan_wifi.json"), &c));
@@ -301,7 +301,7 @@ static void test_serial_setup_fixtures_parse() {
   TEST_ASSERT_EQUAL_STRING("correct horse", c.password.c_str());
   TEST_ASSERT_EQUAL((int)SerialLine::Ok, (int)line("setup " + compact(readFixture("SerialSetupCommand.set_server.json")), &c));
   TEST_ASSERT_EQUAL((int)Op::SetServer, (int)c.op);
-  TEST_ASSERT_EQUAL_STRING("https://esp-auto.example.workers.dev", c.origin.c_str());
+  TEST_ASSERT_EQUAL_STRING("https://phonepilot.example.com", c.origin.c_str());
   TEST_ASSERT_EQUAL_STRING("01JCLICKER0000000000000000", c.rigId.c_str());
   TEST_ASSERT_EQUAL_STRING("b_3f9c1e5a7d2b4c6e8f0a1b2c3d4e5f60", c.bridgeToken.c_str());
   TEST_ASSERT_EQUAL((int)SerialLine::Ok, (int)line("setup {\"op\":\"pair\"}", &c));

@@ -2,6 +2,6 @@
   "rigId": "rig_02",
   "bridgeToken": "bt_example",
   "phoneToken": "pt_example",
-  "phonePairingUri": "phonebridge://pair?u=https%3A%2F%2Fesp-auto.example.workers.dev&r=rig_02&t=pt_example",
-  "pairingLink": "https://esp-auto.example.workers.dev/pair#r=rig_02&t=tok"
+  "phonePairingUri": "phonebridge://pair?u=https%3A%2F%2Fphonepilot.example.com&r=rig_02&t=pt_example",
+  "pairingLink": "https://phonepilot.example.com/pair#r=rig_02&t=tok"
 }

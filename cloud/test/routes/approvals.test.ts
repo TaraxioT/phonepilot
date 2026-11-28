@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { Approval, ApprovalStatusResponse, CreateApprovalResponse, StoredRunEvent, UiMessage } from "@esp-auto/contracts";
+import { Approval, ApprovalStatusResponse, CreateApprovalResponse, StoredRunEvent, UiMessage } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import { insertRun, newRunId } from "../../src/db.js";
 import { hubFor } from "../../src/hub/client.js";

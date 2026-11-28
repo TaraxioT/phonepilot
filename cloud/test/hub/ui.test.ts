@@ -1,5 +1,5 @@
 // The `ui` command's pure parts: transliteration, run → screen state, the ≤ 2/s throttle, and Clicker names.
-import { DeviceCommand } from "@esp-auto/contracts";
+import { DeviceCommand } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import {
   clickerDisplayName, IDLE_RUN, nameFromHello, nextUiRun, toAscii, UI_MIN_INTERVAL_MS, UI_PHONE_MAX, UI_TASK_MAX, uiCommand, UiThrottle,

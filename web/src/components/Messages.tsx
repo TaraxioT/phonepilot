@@ -1,6 +1,6 @@
 // Chat messages (system.md § Messages): your task, the AI's working bubble with live steps and screenshots, the
 // answer, system messages and the typing indicator.
-import type { Run } from "@esp-auto/contracts";
+import type { Run } from "@phonepilot/contracts";
 import { Hand } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useRun } from "../api";

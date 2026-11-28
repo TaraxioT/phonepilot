@@ -1,6 +1,6 @@
 // Pure helpers that turn a task's StoredRunEvents into what the conversation shows: steps in plain words, the
 // screenshots with the taps that led to them, and the answer.
-import type { Action, ActionError, DeviceCommand, RunEvent, StoredRunEvent } from "@esp-auto/contracts";
+import type { Action, ActionError, DeviceCommand, RunEvent, StoredRunEvent } from "@phonepilot/contracts";
 import { keyWords } from "./control";
 
 /** `by: "you"` = the person did it from the live screen (a user_action), drawn in their own colour. */

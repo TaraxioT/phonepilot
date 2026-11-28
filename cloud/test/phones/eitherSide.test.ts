@@ -2,7 +2,7 @@
 // the new-Clicker reuse rule shared by /app/clickers and its twin, and "skipped never undoes done" for the Clicker
 // network steps.
 import { env } from "cloudflare:workers";
-import { ApiError, AppBridgeTokenResponse, AppNewClickerResponse, RigStatus } from "@esp-auto/contracts";
+import { ApiError, AppBridgeTokenResponse, AppNewClickerResponse, RigStatus } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import { sha256Hex } from "../../src/auth.js";
 import { getClicker, getPhone } from "../../src/db.js";

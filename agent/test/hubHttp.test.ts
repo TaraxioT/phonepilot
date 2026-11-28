@@ -1,4 +1,4 @@
-import { hubErrorCode, USER_ACTIONS_HEADER } from "@esp-auto/contracts";
+import { hubErrorCode, USER_ACTIONS_HEADER } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import {
   AUTO_WAKE_HTTP_MS, HttpHubClient, TASK_HTTP_TIMEOUT_MS, UNLOCK_HTTP_TIMEOUT_MS, WAKE_HTTP_TIMEOUT_MS, waitHttpTimeoutMs,

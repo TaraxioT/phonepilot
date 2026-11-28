@@ -68,7 +68,7 @@ class PhoneProtocolTest {
         assertEquals("""{"t":"ack","id":"01JCF8Z5Q7H3K9M2N4P6R8T0VW","ok":false}""", PhoneProtocol(port).handle(Fixtures.text("ClipboardSet.default.json")))
     }
 
-    private class TreePort(val src: TreeSource?, var save: SaveImageResult = SaveImageResult.Ok("Screenshot_x_esp-auto.jpg")) : PhoneProtocol.Port {
+    private class TreePort(val src: TreeSource?, var save: SaveImageResult = SaveImageResult.Ok("Screenshot_x_phonepilot.jpg")) : PhoneProtocol.Port {
         var frames = 0
         override suspend fun frame(req: FrameRequest): FrameResult { frames++; return FrameResult.Ok(FrameResponse(id = "", ts = 1, w = 1, h = 1, jpegB64 = "", ocr = emptyList())) }
         override suspend fun setClipboard(text: String) = true
@@ -139,7 +139,7 @@ class PhoneProtocolTest {
     }
 
     @Test fun saveImageRepliesOkOrErr() = runTest {
-        val port = TreePort(null, SaveImageResult.Ok("Screenshot_20261114-221500_esp-auto.jpg"))
+        val port = TreePort(null, SaveImageResult.Ok("Screenshot_20261114-221500_phonepilot.jpg"))
         val p = PhoneProtocol(port)
         assertEquals(Fixtures.json("SaveImageResponse.ok.json"), Json.parseToJsonElement(p.handle(Fixtures.text("SaveImageRequest.default.json"))!!))
         port.save = SaveImageResult.Err(SaveImageErrorCode.not_broadcasting)
@@ -153,7 +153,7 @@ class PhoneProtocolTest {
     }
 
     @Test fun screenshotNameLooksLikeASystemScreenshot() {
-        assertEquals("Screenshot_20261114-221500_esp-auto.jpg",
+        assertEquals("Screenshot_20261114-221500_phonepilot.jpg",
             ScreenshotName.of(java.time.ZonedDateTime.of(2026, 11, 14, 22, 15, 0, 0, java.time.ZoneOffset.UTC).toInstant().toEpochMilli(), java.time.ZoneOffset.UTC))
     }
 

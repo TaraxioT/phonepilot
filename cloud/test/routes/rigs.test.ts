@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { RigListResponse } from "@esp-auto/contracts";
+import { RigListResponse } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import { sha256Hex } from "../../src/auth.js";
 import { api, BASE, createRig } from "./helpers.js";

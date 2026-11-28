@@ -1,6 +1,6 @@
 // Routines: saved tasks that replay without the AI. List, detail (versions, steps, run on a phone, schedule, webhook)
 // and the editor.
-import type { PhoneSummary, RecipeDraft, RecipeVersion } from "@esp-auto/contracts";
+import type { PhoneSummary, RecipeDraft, RecipeVersion } from "@phonepilot/contracts";
 import { Play, Plus } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";

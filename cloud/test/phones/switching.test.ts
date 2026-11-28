@@ -1,7 +1,7 @@
 // "Use it here": set_mode across kinds (fw 0.2.0 path kept), select_phone on fw ≥ 0.3.0, the 409 for same-kind switching
 // on older firmware, busy during a run; the Clicker's `ui` command (fw ≥ 0.3.0 only, ≤ 2/s); clickerConnected.
 import { env } from "cloudflare:workers";
-import { ApiError, CmdEnvelope, PhoneSummary, RigStatus } from "@esp-auto/contracts";
+import { ApiError, CmdEnvelope, PhoneSummary, RigStatus } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import { getClicker, insertRun, newRunId } from "../../src/db.js";
 import { hubFor } from "../../src/hub/client.js";

@@ -2,7 +2,7 @@
 // prompt to finish the Bluetooth link, and the card says "Finish on the phone" until it has.
 // "Either side" (2026-11-25): or set the Clicker up here over USB (Web Serial), a brand-new one included. The computer
 // does Wi-Fi and online; the Bluetooth step is always one tap on the phone. Progress from either side shows in one list.
-import type { ClickerSummary, PhoneSummary, SetupProgress, SetupStep, WifiNetwork } from "@esp-auto/contracts";
+import type { ClickerSummary, PhoneSummary, SetupProgress, SetupStep, WifiNetwork } from "@phonepilot/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, keys, useAttach, useClickers, usePhones } from "../api";

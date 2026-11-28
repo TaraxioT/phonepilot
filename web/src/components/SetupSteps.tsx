@@ -1,6 +1,6 @@
 // The setup step list (design/system.md § Setup step list): Add phone's steps, and the Clicker's steps in Attach
 // Clicker, where what the phone reported and what this computer did show as one list.
-import type { PhoneSummary, SetupProgress, SetupStep } from "@esp-auto/contracts";
+import type { PhoneSummary, SetupProgress, SetupStep } from "@phonepilot/contracts";
 import { useRef } from "react";
 import { stepHint, stepTitle } from "../phones";
 import { Stamp, type StampState } from "./ui";

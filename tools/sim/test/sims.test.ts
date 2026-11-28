@@ -4,7 +4,7 @@ import { join } from "node:path";
 import {
   CmdEnvelope, ClipboardSet, DeviceAck, FrameRequest, FrameResponse, LaunchRequest, LaunchResponse, MAX_JPEG_BYTES, PhoneAck, BridgeHello, PhoneHello,
   SaveImageRequest, SaveImageResponse, TreeError, TreeRequest, TreeResponse, WaitRequest, WaitResponse,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import { startFakeBridge } from "../src/fakeBridge.js";

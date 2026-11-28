@@ -1,1 +1,1 @@
-{ "op": "set_server", "origin": "https://esp-auto.example.workers.dev", "rigId": "rig_01J9Z3F2K8Q4W6E8R0T2Y4U6I8", "bridgeToken": "bt_9f8e7d6c5b4a39281706f5e4d3c2b1a0ffeeddccbbaa" }
+{ "op": "set_server", "origin": "https://phonepilot.example.com", "rigId": "rig_01J9Z3F2K8Q4W6E8R0T2Y4U6I8", "bridgeToken": "bt_9f8e7d6c5b4a39281706f5e4d3c2b1a0ffeeddccbbaa" }

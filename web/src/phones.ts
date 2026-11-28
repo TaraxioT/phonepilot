@@ -1,7 +1,7 @@
 // The phone model the computer shows: PhoneSummary from GET /api/phones, kept live by the hub status (RigStatus) each
 // phone's UI socket pushes. `summarize` is the cloud's own mapping (cloud/src/phones/service.ts summarize), so a pushed
 // status and a fresh GET agree field for field.
-import { type BringUpStep, clickerFeatures, type PhoneSummary, type RigStatus, type SetupProgress, type SetupStep } from "@esp-auto/contracts";
+import { type BringUpStep, clickerFeatures, type PhoneSummary, type RigStatus, type SetupProgress, type SetupStep } from "@phonepilot/contracts";
 
 /** The firmware that adds same-kind switching and in-app iPhone attach (cloud UPDATE_TO). */
 export const UPDATE_TO = "0.3.0";

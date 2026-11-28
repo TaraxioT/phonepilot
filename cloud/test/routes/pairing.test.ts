@@ -1,5 +1,5 @@
 import { env, exports } from "cloudflare:workers";
-import { CreateRigResponse, hubErrorCode } from "@esp-auto/contracts";
+import { CreateRigResponse, hubErrorCode } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import { hubFor } from "../../src/hub/client.js";
 import { APPLE_APP_SITE_ASSOCIATION } from "../../src/routes/wellKnown.js";

@@ -1,6 +1,6 @@
 // Lane C. Cloudflare Access (public /api/*), INTERNAL_TOKEN (/internal/*), bridge tokens (/ws/bridge) and phone tokens
 // (/app/*, /ws/phone).
-import { HubError } from "@esp-auto/contracts";
+import { HubError } from "@phonepilot/contracts";
 import { getPhoneByTokenHash, hubIdOf, type PhoneRow } from "./db.js";
 import type { Env } from "./env.js";
 

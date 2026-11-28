@@ -2,8 +2,8 @@
 // and a fake phone that answers frame_req / wake_req as told.
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
-import { type Platform, RigStatus } from "@esp-auto/contracts";
-import { BRING_UP_TIMING } from "@esp-auto/core";
+import { type Platform, RigStatus } from "@phonepilot/contracts";
+import { BRING_UP_TIMING } from "@phonepilot/core";
 import { hubFor } from "../../src/hub/client.js";
 import type { DeviceHub } from "../../src/hub/DeviceHub.js";
 import { encodeBase64 } from "../../src/hub/frames.js";

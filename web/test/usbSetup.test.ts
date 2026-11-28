@@ -1,6 +1,6 @@
 // The USB setup flow with a fake Clicker and a fake esp-auto: which steps run, in what order, and what each failure says.
-import type { ClickerSummary, PhoneSummary, SerialSetupStatus, WebSetupProgressRequest, WifiNetwork } from "@esp-auto/contracts";
-import statusV036 from "@esp-auto/contracts/fixtures/SerialSetupStatus.v036.json";
+import type { ClickerSummary, PhoneSummary, SerialSetupStatus, WebSetupProgressRequest, WifiNetwork } from "@phonepilot/contracts";
+import statusV036 from "@phonepilot/contracts/fixtures/SerialSetupStatus.v036.json";
 import { describe, expect, it, vi } from "vitest";
 import { type SetupCmd, type SetupLink, SerialLinkError, UsbCancelled } from "../src/serial";
 import { canJoin, clickerNameFrom, explainWifi, tidyNetworks, UsbSetup, type UsbStage } from "../src/usbSetup";

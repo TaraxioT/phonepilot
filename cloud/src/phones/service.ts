@@ -5,7 +5,7 @@
 import {
   type AppNewClickerResponse, type ClickerSummary, clickerFeatures, type CreatePhoneResponse, HubError, hubErrorCode, type PhoneSummary,
   type RigStatus, type Run, type SetupProgressRequest, type SetupStep,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 import { newToken, sha256Hex } from "../auth.js";
 import {
   deletePhoneRow, getActivePhoneId, getClicker, getPhone, hubIdOf, insertClicker, insertPhone, isUnusedSetupClicker, lastRunsByPhone,

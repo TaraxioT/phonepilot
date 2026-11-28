@@ -1,7 +1,7 @@
 // Lane A: the AgentRunner DO (the local agent runner's WebSocket end) and its watchdog.
 import { env, exports } from "cloudflare:workers";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { hubErrorCode, RUNNER_DO_NAME, RunnerStatus, type StartAgentRun } from "@esp-auto/contracts";
+import { hubErrorCode, RUNNER_DO_NAME, RunnerStatus, type StartAgentRun } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import type { AgentRunner } from "../../src/agent/AgentRunner.js";
 import { getRun, insertRun, newRunId } from "../../src/db.js";
@@ -14,7 +14,7 @@ type Stub = DurableObjectStub<AgentRunner>;
 /** A fresh AgentRunner per test (the production one is the singleton RUNNER_DO_NAME). */
 const freshRunner = (): Stub => env.AGENT_RUNNER.getByName(`test-${crypto.randomUUID()}`);
 
-const hello = (activeRunIds: string[] = []) => ({ t: "hello", protocol: 1, version: "esp-auto-runner/0.2.0", host: "georges-mac", activeRunIds });
+const hello = (activeRunIds: string[] = []) => ({ t: "hello", protocol: 1, version: "phonepilot-runner/0.2.0", host: "georges-mac", activeRunIds });
 
 async function connect(stub: Stub, activeRunIds?: string[]): Promise<TestSocket> {
   const s = await socketFrom(await stub.fetch(`${BASE}/ws/runner`, { headers: { Upgrade: "websocket" } }), "runner");
@@ -70,7 +70,7 @@ describe("/ws/runner", () => {
     s.send(hello(["run_a"]));
     for (let i = 0; i < 100 && !(await stub.status()).host; i++) await sleep(10);
     const status = RunnerStatus.parse(await (await api("/api/runner")).json());
-    expect(status).toMatchObject({ online: true, host: "georges-mac", version: "esp-auto-runner/0.2.0", activeRunIds: ["run_a"] });
+    expect(status).toMatchObject({ online: true, host: "georges-mac", version: "phonepilot-runner/0.2.0", activeRunIds: ["run_a"] });
     expect(status.connectedAt).toBeTypeOf("number");
     expect(status.lastSeenAt).toBeTypeOf("number");
 

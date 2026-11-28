@@ -2,7 +2,7 @@
 import {
   HookRunRequest, HubError, RecipeDraft, type RecipeListResponse, type RecipeSummary, RunRecipeRequest, type SaveRecipeResponse, SaveRecipeRequest, ScheduleRequest,
   type StartRunResponse, type WebhookTokenResponse,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 import { bearer, newToken, requireAccess, requireInternal, safeEqual, sha256Hex } from "../auth.js";
 import { getClicker, getPhone, hubIdOf, listPhones, type PhoneRow } from "../db.js";
 import type { Env, Handler } from "../env.js";

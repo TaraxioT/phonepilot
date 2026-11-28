@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- esp-auto local runner (LaunchAgent). Written by agent/scripts/install-runner.sh; the __PLACEHOLDERS__ are filled there. -->
+<!-- Phonepilot local runner (LaunchAgent). Written by agent/scripts/install-runner.sh; the __PLACEHOLDERS__ are filled there. -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>com.scalexy.espauto.runner</string>
+  <string>dev.phonepilot.runner</string>
   <key>ProgramArguments</key>
   <array>
     <string>__NODE__</string>

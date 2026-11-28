@@ -2,7 +2,7 @@
 // By default ("realtime") the ack waits for the gesture's own duration, like the real bridge.
 // CLI: sim-bridge --url wss://… --rig ID --token T [--fail-rate 0.1] [--latency 40] [--mode touch] [--no-realtime]
 import { parseArgs } from "node:util";
-import { AckError, BridgeHello, CmdEnvelope, type DeviceCommand, DeviceAck, PointerMode } from "@esp-auto/contracts";
+import { AckError, BridgeHello, CmdEnvelope, type DeviceCommand, DeviceAck, PointerMode } from "@phonepilot/contracts";
 import type { WebSocket } from "ws";
 import { connect, isMain, sleep } from "./connect.js";
 

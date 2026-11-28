@@ -1,5 +1,5 @@
-import { type ApprovalState, HubError, type Recipe, type RecipeDraft, type RigStatus, type RunEvent, type RunStatus, Recipe as RecipeSchema } from "@esp-auto/contracts";
-import { box, FakeHub } from "@esp-auto/core/testing";
+import { type ApprovalState, HubError, type Recipe, type RecipeDraft, type RigStatus, type RunEvent, type RunStatus, Recipe as RecipeSchema } from "@phonepilot/contracts";
+import { box, FakeHub } from "@phonepilot/core/testing";
 import { describe, expect, it } from "vitest";
 import { type RecipeRunDeps, type RepairRequest, runRecipe, type StepLike } from "../../src/recipes/RecipeRunWorkflow.js";
 import { approvalsRequired } from "../../src/recipes/runs.js";

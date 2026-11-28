@@ -1,4 +1,4 @@
-import { hubErrorCode } from "@esp-auto/contracts";
+import { hubErrorCode } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import { InternalApi } from "../src/internalApi.js";
 

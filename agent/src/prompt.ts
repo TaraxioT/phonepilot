@@ -8,8 +8,8 @@
 // The platform's driving notes live here (not in a skill) so a run starts acting on its first turn instead of spending a
 // turn reading a skill. The recipes skill stays on demand: it matters only when a run saves one.
 import { SYSTEM_PROMPT_DYNAMIC_BOUNDARY } from "@anthropic-ai/claude-agent-sdk";
-import type { Platform, RigStatus, StartAgentRun } from "@esp-auto/contracts";
-import { viewSize } from "@esp-auto/core";
+import type { Platform, RigStatus, StartAgentRun } from "@phonepilot/contracts";
+import { viewSize } from "@phonepilot/core";
 
 const PLATFORM_NAME = { ios: "iOS", android: "Android" } as const;
 

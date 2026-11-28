@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { writeFileSync } from "node:fs";
 import { test } from "vitest";
-import type { Frame, HubClient } from "@esp-auto/contracts";
+import type { Frame, HubClient } from "@phonepilot/contracts";
 import { performAction } from "../../packages/core/src/performAction.ts";
 
 const HUB = process.env.S5_HUB ?? "http://127.0.0.1:8787";

@@ -1,6 +1,6 @@
 import type { HookInput, SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
-import type { ApprovalState, CreateApprovalRequest, RunEvent, StartAgentRun } from "@esp-auto/contracts";
-import { box, makeFrame } from "@esp-auto/core/testing";
+import type { ApprovalState, CreateApprovalRequest, RunEvent, StartAgentRun } from "@phonepilot/contracts";
+import { box, makeFrame } from "@phonepilot/core/testing";
 import { describe, expect, it } from "vitest";
 import { makeApprovalHook, makeRequestApprovalTool } from "../src/hooks/approval.js";
 import type { CallToolResult } from "../src/tools/result.js";

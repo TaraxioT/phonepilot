@@ -1,5 +1,5 @@
 // Lane C. How the rest of the Worker (lanes R and A) reaches a rig's DeviceHub.
-import type { CommandInput, DeviceAck, Frame, FrameOptions, HubClient, TreeOptions, TreeSnapshot, WaitTextInput, WaitTextResult } from "@esp-auto/contracts";
+import type { CommandInput, DeviceAck, Frame, FrameOptions, HubClient, TreeOptions, TreeSnapshot, WaitTextInput, WaitTextResult } from "@phonepilot/contracts";
 import type { Env } from "../env.js";
 import type { DeviceHub } from "./DeviceHub.js";
 

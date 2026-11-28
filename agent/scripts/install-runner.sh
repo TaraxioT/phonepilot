@@ -1,22 +1,29 @@
 #!/bin/sh
-# Installs the esp-auto local runner as a macOS LaunchAgent (starts at login, restarts if it exits). Idempotent: run it
+# Installs the Phonepilot local runner as a macOS LaunchAgent (starts at login, restarts if it exits). Idempotent: run it
 # again after pulling changes to rebuild and restart. Never writes secrets; runner.env starts from a placeholder template.
-#   pnpm --filter @esp-auto/agent install-runner
+#   pnpm --filter @phonepilot/agent install-runner
 set -eu
 
-LABEL=com.scalexy.espauto.runner
+LABEL=dev.phonepilot.runner
+# The LaunchAgent's label before the rename to Phonepilot (2026-11-29): booted out and removed below.
+OLD_LABEL=com.scalexy.espauto.runner
 AGENT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 PLIST_TEMPLATE="$AGENT_DIR/launchd/$LABEL.plist.template"
 ENV_TEMPLATE="$AGENT_DIR/launchd/runner.env.template"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
-CONFIG_DIR="$HOME/.config/esp-auto"
+# Settings and token: ~/.config/phonepilot, or the folder from before the rename (~/.config/esp-auto) while only that one
+# exists, the same rule as agent/src/config.ts configDir().
+CONFIG_DIR="$HOME/.config/phonepilot"
+if [ ! -d "$CONFIG_DIR" ] && [ -d "$HOME/.config/esp-auto" ]; then
+  CONFIG_DIR="$HOME/.config/esp-auto"
+fi
 ENV_FILE="$CONFIG_DIR/runner.env"
 TOKEN_FILE="$CONFIG_DIR/internal-token"
-LOG="$HOME/Library/Logs/esp-auto-runner.log"
+LOG="$HOME/Library/Logs/phonepilot-runner.log"
 DOMAIN="gui/$(id -u)"
 
 if [ "$(uname -s)" != Darwin ]; then
-  echo "install-runner: macOS only (launchd). Elsewhere run: pnpm --filter @esp-auto/agent start" >&2
+  echo "install-runner: macOS only (launchd). Elsewhere run: pnpm --filter @phonepilot/agent start" >&2
   exit 1
 fi
 
@@ -55,15 +62,28 @@ plutil -lint "$TMP_PLIST" > /dev/null
 mv "$TMP_PLIST" "$PLIST"
 echo "Wrote $PLIST"
 
-# Reload: bootout (if loaded) is asynchronous, so wait for the old job to go before bootstrapping the new one.
-if launchctl print "$DOMAIN/$LABEL" > /dev/null 2>&1; then
-  launchctl bootout "$DOMAIN/$LABEL" 2> /dev/null || true
-  i=0
-  while launchctl print "$DOMAIN/$LABEL" > /dev/null 2>&1 && [ $i -lt 50 ]; do
-    sleep 0.2
-    i=$((i + 1))
-  done
+# Stops a loaded job and waits for it to go (bootout is asynchronous).
+stop_job() {
+  if launchctl print "$DOMAIN/$1" > /dev/null 2>&1; then
+    launchctl bootout "$DOMAIN/$1" 2> /dev/null || true
+    i=0
+    while launchctl print "$DOMAIN/$1" > /dev/null 2>&1 && [ $i -lt 50 ]; do
+      sleep 0.2
+      i=$((i + 1))
+    done
+  fi
+}
+
+# The runner as installed before the rename: stop it and remove its LaunchAgent, so only one runner ever runs.
+OLD_PLIST="$HOME/Library/LaunchAgents/$OLD_LABEL.plist"
+if launchctl print "$DOMAIN/$OLD_LABEL" > /dev/null 2>&1 || [ -f "$OLD_PLIST" ]; then
+  stop_job "$OLD_LABEL"
+  rm -f "$OLD_PLIST"
+  echo "Removed the old LaunchAgent $OLD_LABEL."
 fi
+
+# Reload: wait for the old job to go before bootstrapping the new one.
+stop_job "$LABEL"
 launchctl enable "$DOMAIN/$LABEL"
 launchctl bootstrap "$DOMAIN" "$PLIST"
 echo "Loaded $LABEL into $DOMAIN."

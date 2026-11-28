@@ -1,6 +1,6 @@
 // Rides out a brief phone or Clicker disconnect (a network blip, the phone app reconnecting) instead of ending the run.
 // needs_clicker is never retried: the phone has no attached Clicker serving it, and only the user can change that.
-import { hubErrorCode } from "@esp-auto/contracts";
+import { hubErrorCode } from "@phonepilot/contracts";
 
 /** Waits between attempts: about 44 s in all before giving up. */
 export const RECONNECT_BACKOFF_MS = [2000, 4000, 8000, 15000, 15000] as const;

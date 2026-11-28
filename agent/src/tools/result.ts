@@ -1,6 +1,6 @@
 // MCP tool results, typed through the Agent SDK so the agent package needs no direct MCP SDK dependency.
 import type { SdkMcpToolDefinition } from "@anthropic-ai/claude-agent-sdk";
-import type { Frame } from "@esp-auto/contracts";
+import type { Frame } from "@phonepilot/contracts";
 
 export type CallToolResult = Awaited<ReturnType<SdkMcpToolDefinition["handler"]>>;
 export type Content = CallToolResult["content"][number];

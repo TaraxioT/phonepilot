@@ -4,7 +4,7 @@ import { isRefused, markdownTable, normaliseOrigin, pairPageUrl, pickClicker, re
 
 describe("smoke-lib", () => {
   it("pairPageUrl drops the fragment (the token never leaves the phone)", () => {
-    expect(pairPageUrl("https://esp-auto.example/pair#p=ph_1&t=secret")).toBe("https://esp-auto.example/pair");
+    expect(pairPageUrl("https://phonepilot.example/pair#p=ph_1&t=secret")).toBe("https://phonepilot.example/pair");
   });
 
   it("isRefused accepts 401, 403 and Access's 302 only", () => {

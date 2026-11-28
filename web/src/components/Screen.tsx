@@ -1,5 +1,5 @@
 // Phone screens: the sidebar's mini screen, screenshots with tap markers (the Clicker's tap echo), and the viewer.
-import type { PhoneSummary } from "@esp-auto/contracts";
+import type { PhoneSummary } from "@phonepilot/contracts";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type CSSProperties, useEffect, useState } from "react";
 import { frameUrl } from "../api";

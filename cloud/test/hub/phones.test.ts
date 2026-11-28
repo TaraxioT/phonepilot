@@ -1,7 +1,7 @@
 // One board, several phones: per-phone sockets, the active phone, switching (set_mode) and adding phones.
 import { env, exports } from "cloudflare:workers";
 import type { D1Migration } from "cloudflare:test";
-import { AddPhoneResponse, ApiError, CmdEnvelope, hubErrorCode, RigStatus } from "@esp-auto/contracts";
+import { AddPhoneResponse, ApiError, CmdEnvelope, hubErrorCode, RigStatus } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import { phoneForToken, sha256Hex, newToken } from "../../src/auth.js";
 import { hubFor } from "../../src/hub/client.js";

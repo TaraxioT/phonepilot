@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { introspectWorkflow } from "cloudflare:test";
 import {
   ApiError, type RecipeDraft, RecipeSummary, RunListResponse, SaveRecipeResponse, StartRunResponse, WebhookTokenResponse,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getRun } from "../../src/db.js";
 import { hubFor } from "../../src/hub/client.js";

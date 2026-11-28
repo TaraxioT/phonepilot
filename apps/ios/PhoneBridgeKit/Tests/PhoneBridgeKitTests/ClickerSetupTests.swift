@@ -9,7 +9,7 @@ final class ClickerSetupTests: XCTestCase {
         XCTAssertEqual(try obj(SetupCommand.scanWifi.json()), try obj(Fixtures.data("SetupCommand.scan_wifi.json")))
         XCTAssertEqual(try obj(SetupCommand.setWifi(ssid: "HomeNet", password: "correct horse battery").json()),
                        try obj(Fixtures.data("SetupCommand.set_wifi.json")))
-        XCTAssertEqual(try obj(SetupCommand.setServer(origin: "https://esp-auto.example.workers.dev", rigId: "rig_01J9Z3F2K8Q4W6E8R0T2Y4U6I8",
+        XCTAssertEqual(try obj(SetupCommand.setServer(origin: "https://phonepilot.example.com", rigId: "rig_01J9Z3F2K8Q4W6E8R0T2Y4U6I8",
                                                       bridgeToken: "bt_9f8e7d6c5b4a39281706f5e4d3c2b1a0ffeeddccbbaa").json()),
                        try obj(Fixtures.data("SetupCommand.set_server.json")))
         // The origin goes out unescaped ("https://", not "https:\/\/") so it fits the 512-byte value.

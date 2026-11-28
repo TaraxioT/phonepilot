@@ -1,6 +1,6 @@
 // Lane C. The `ui` command (fw ≥ 0.3.0): what only the hub knows, for the Clicker's screen and LEDs (contracts/src/device.ts).
 // Pure helpers, so the throttle, the run → screen mapping and the transliteration are unit-tested without a Clicker.
-import { clickerIdFromName, type DeviceCommand, type RunEvent } from "@esp-auto/contracts";
+import { clickerIdFromName, type DeviceCommand, type RunEvent } from "@phonepilot/contracts";
 
 /** At most 2 `ui` commands per second per Clicker; the latest state wins. */
 export const UI_MIN_INTERVAL_MS = 500;

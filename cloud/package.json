@@ -1,5 +1,5 @@
 {
-  "name": "@esp-auto/cloud",
+  "name": "@phonepilot/cloud",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -7,11 +7,11 @@
     "test": "node scripts/ensure-web-dist.mjs && vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "dev": "node scripts/ensure-web-dist.mjs && wrangler dev",
-    "deploy": "pnpm --filter @esp-auto/web build && wrangler deploy"
+    "deploy": "pnpm --filter @phonepilot/web build && wrangler deploy"
   },
   "dependencies": {
-    "@esp-auto/contracts": "workspace:*",
-    "@esp-auto/core": "workspace:*",
+    "@phonepilot/contracts": "workspace:*",
+    "@phonepilot/core": "workspace:*",
     "ulid": "^3.0.2"
   },
   "devDependencies": {

@@ -3,7 +3,7 @@
 // once by the app shell (useLiveSync). Nothing here reloads the page; it patches what changed and refetches only the
 // lists a change makes stale.
 import { HUB_CLOSE, type PhoneListResponse, type PhoneSummary, type RigStatus, type Run, type RunListResponse,
-  type StoredRunEvent } from "@esp-auto/contracts";
+  type StoredRunEvent } from "@phonepilot/contracts";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { api, keys, knownRun, patchPhone, putRun, usePhones, useRuns } from "./api";

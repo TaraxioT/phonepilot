@@ -2,11 +2,11 @@
 // steps in plain words, the composer's banner, and the Neo tokens in styles.css.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { PhoneListResponse, PhoneSummary, RigStatus, StoredRunEvent } from "@esp-auto/contracts";
-import phoneList from "@esp-auto/contracts/fixtures/PhoneListResponse.default.json";
-import noClicker from "@esp-auto/contracts/fixtures/PhoneSummary.no_clicker.json";
-import phoneOnly from "@esp-auto/contracts/fixtures/RigStatus.phone_only.json";
-import phonesFirst from "@esp-auto/contracts/fixtures/RigStatus.phones_first.json";
+import { PhoneListResponse, PhoneSummary, RigStatus, StoredRunEvent } from "@phonepilot/contracts";
+import phoneList from "@phonepilot/contracts/fixtures/PhoneListResponse.default.json";
+import noClicker from "@phonepilot/contracts/fixtures/PhoneSummary.no_clicker.json";
+import phoneOnly from "@phonepilot/contracts/fixtures/RigStatus.phone_only.json";
+import phonesFirst from "@phonepilot/contracts/fixtures/RigStatus.phones_first.json";
 import { describe, expect, it } from "vitest";
 import { composerBlock } from "../src/components/Composer";
 import { clickerNote, countUnread } from "../src/live";

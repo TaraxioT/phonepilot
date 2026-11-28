@@ -1,7 +1,7 @@
 // A simulated Clicker on the computer's USB port (dev server and tests): answers the serial setup commands the way
 // firmware 0.3.4 and later do, and comes online in the mock backend when it gets its server settings. So the whole "Set up
 // over USB" flow can be clicked through with no hardware. The dev panel picks what gets plugged in next.
-import type { SerialSetupStatus, WifiNetwork } from "@esp-auto/contracts";
+import type { SerialSetupStatus, WifiNetwork } from "@phonepilot/contracts";
 import { SerialLinkError, type SetupCmd, type SetupLink } from "../serial";
 import { clickerNameFrom } from "../usbSetup";
 import type { MockDb } from "./db";

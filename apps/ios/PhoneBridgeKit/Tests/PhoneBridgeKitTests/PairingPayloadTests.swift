@@ -5,17 +5,17 @@ final class PairingPayloadTests: XCTestCase {
     // MARK: New forms (p=)
 
     func testParsesNewWebLink() throws {
-        let link = try PairingLink.parse("https://esp-auto.example.workers.dev/pair#p=ph_02&t=pt_example")
+        let link = try PairingLink.parse("https://phonepilot.example.com/pair#p=ph_02&t=pt_example")
         XCTAssertEqual(link.form, .web)
-        XCTAssertEqual(link.payload.origin.absoluteString, "https://esp-auto.example.workers.dev")
+        XCTAssertEqual(link.payload.origin.absoluteString, "https://phonepilot.example.com")
         XCTAssertEqual(link.payload.phoneId, "ph_02")
         XCTAssertEqual(link.payload.token, "pt_example")
     }
 
     func testParsesNewCustomScheme() throws {
-        let link = try PairingLink.parse("phonebridge://pair?u=https%3A%2F%2Fesp-auto.example.workers.dev&p=ph_02&t=pt_example")
+        let link = try PairingLink.parse("phonebridge://pair?u=https%3A%2F%2Fphonepilot.example.com&p=ph_02&t=pt_example")
         XCTAssertEqual(link.form, .customScheme)
-        XCTAssertEqual(link.payload, PairingPayload(origin: URL(string: "https://esp-auto.example.workers.dev")!, phoneId: "ph_02", token: "pt_example"))
+        XCTAssertEqual(link.payload, PairingPayload(origin: URL(string: "https://phonepilot.example.com")!, phoneId: "ph_02", token: "pt_example"))
     }
 
     func testContractFixtureLinksParse() throws {

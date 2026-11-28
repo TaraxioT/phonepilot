@@ -4,7 +4,7 @@
 // never stops a run. Reconnects forever with capped, jittered backoff and says hello (with the active runs) every time.
 import {
   RUNNER_HEARTBEAT_MS, RUNNER_PROTOCOL, type RunnerToWorker, type StartAgentRun, WorkerToRunner,
-} from "@esp-auto/contracts";
+} from "@phonepilot/contracts";
 
 /** The slice of the WHATWG WebSocket the client uses (Node's global WebSocket fits). */
 export interface WsLike {

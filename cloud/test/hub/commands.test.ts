@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
-import { CmdEnvelope, DeviceAck, hubErrorCode, RigStatus, StoredRunEvent, UiMessage } from "@esp-auto/contracts";
+import { CmdEnvelope, DeviceAck, hubErrorCode, RigStatus, StoredRunEvent, UiMessage } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import { insertRun } from "../../src/db.js";
 import { hubFor } from "../../src/hub/client.js";

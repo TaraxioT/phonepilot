@@ -1,5 +1,5 @@
 // The right panel (system.md § Right panel): the live screen you can use, the Clicker card, Leave it at home and Details.
-import type { PhoneSummary } from "@esp-auto/contracts";
+import type { PhoneSummary } from "@phonepilot/contracts";
 import { ChevronDown, ChevronRight, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";

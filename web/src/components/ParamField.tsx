@@ -1,4 +1,4 @@
-import type { Recipe } from "@esp-auto/contracts";
+import type { Recipe } from "@phonepilot/contracts";
 import { useId, useState } from "react";
 import { Button } from "./ui";
 

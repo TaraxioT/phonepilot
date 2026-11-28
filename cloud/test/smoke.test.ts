@@ -8,7 +8,7 @@ describe("worker skeleton", () => {
     "/internal/rigs/r1/status",
     "/ws/bridge?rig=r1",
   ])("lane C route %s is implemented and refuses unauthenticated callers (401)", async (path) => {
-    const res = await exports.default.fetch(`https://esp-auto.test${path}`);
+    const res = await exports.default.fetch(`https://phonepilot.test${path}`);
     expect(res.status).toBe(401);
   });
 
@@ -17,12 +17,12 @@ describe("worker skeleton", () => {
     ["POST", "/hooks/recipes/x/run"],
     ["POST", "/internal/recipes"],
   ])("lane R route %s %s is implemented and refuses unauthenticated callers (401)", async (method, path) => {
-    const res = await exports.default.fetch(`https://esp-auto.test${path}`, { method });
+    const res = await exports.default.fetch(`https://phonepilot.test${path}`, { method });
     expect(res.status).toBe(401);
   });
 
   it("GET / serves web/dist/index.html (the built website, or scripts/ensure-web-dist.mjs's placeholder)", async () => {
-    const res = await exports.default.fetch("https://esp-auto.test/");
+    const res = await exports.default.fetch("https://phonepilot.test/");
     expect(res.status).toBe(200);
     expect(await res.text()).toContain("<title>Tappet</title>");
   });

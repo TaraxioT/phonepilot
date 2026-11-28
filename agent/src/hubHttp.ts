@@ -4,8 +4,8 @@
 import {
   type CommandInput, DeviceAck, type Frame, type FrameOptions, type HubClient, HubError, hubErrorCode, InternalFrameResponse, LaunchAppResponse,
   RigStatus, SaveScreenshotResponse, type TreeOptions, TreeSnapshot, USER_ACTIONS_HEADER, type WaitTextInput, type WaitTextResult,
-} from "@esp-auto/contracts";
-import { BRING_UP_TIMING } from "@esp-auto/core";
+} from "@phonepilot/contracts";
+import { BRING_UP_TIMING } from "@phonepilot/core";
 import { z } from "zod";
 import { HTTP_TIMEOUT_MS, type InternalApi } from "./internalApi.js";
 import { type OwnerAction, parseUserActionsHeader } from "./userActions.js";

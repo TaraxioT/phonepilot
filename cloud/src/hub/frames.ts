@@ -1,6 +1,6 @@
 // Lane C. Frame bytes: base64 ⇄ bytes, R2 storage at frames/<rigId>/<yyyymmdd>/<ulid>.jpg. Portrait only in v1: pointer
-// actions on a landscape frame fail with landscape_unsupported, enforced by @esp-auto/core (performAction).
-import { type Frame, type FrameMeta, type FrameResponse, HubError, MAX_JPEG_BYTES } from "@esp-auto/contracts";
+// actions on a landscape frame fail with landscape_unsupported, enforced by @phonepilot/core (performAction).
+import { type Frame, type FrameMeta, type FrameResponse, HubError, MAX_JPEG_BYTES } from "@phonepilot/contracts";
 import { ulid } from "ulid";
 
 /** Default wait for a frame beyond settleMs. */

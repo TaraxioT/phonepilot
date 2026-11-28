@@ -9,7 +9,7 @@ static void test_status_json_fields() {
   Snapshot s;
   s.name = "Clicker-F429-A"; s.fw = "0.3.3"; s.mode = "abs_mouse";
   s.wifi = true; s.ssid = "Home"; s.ip = "192.168.0.12"; s.rssi = -48; s.host = "clicker-f429";
-  s.server = "online"; s.serverHost = "esp-auto.example.dev"; s.rig = "01RIG"; s.reconnects = 2;
+  s.server = "online"; s.serverHost = "phonepilot.example.dev"; s.rig = "01RIG"; s.reconnects = 2;
   s.ble = true; s.peer = "51:01:4e:9e:6d:be"; s.peerPhone = "ph_1"; s.activePhone = "ph_1";
   s.pairing = true; s.pairingLeftS = 90;
   s.hwJson = R"({"screen":null,"led":"ws2812","ledPin":48})";

@@ -1,5 +1,5 @@
 // Lane R. How recipe runs reach the rig: the rig's DeviceHub over DO RPC (lane C's cloud/src/hub/client.ts).
-import type { ApprovalState, HubClient, RigStatus, RunEvent } from "@esp-auto/contracts";
+import type { ApprovalState, HubClient, RigStatus, RunEvent } from "@phonepilot/contracts";
 import type { Env } from "../env.js";
 import { DoHubClient, hubFor } from "../hub/client.js";
 

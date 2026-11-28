@@ -1,7 +1,7 @@
 // Lane C: phone liveness. A half-open phone socket must not keep reporting phone.online=true.
 import { env } from "cloudflare:workers";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { hubErrorCode, UiMessage } from "@esp-auto/contracts";
+import { hubErrorCode, UiMessage } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import { hubFor } from "../../src/hub/client.js";
 import type { DeviceHub } from "../../src/hub/DeviceHub.js";

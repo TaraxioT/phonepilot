@@ -1,5 +1,5 @@
 {
-  "name": "@esp-auto/web",
+  "name": "@phonepilot/web",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
     "e2e": "playwright test"
   },
   "dependencies": {
-    "@esp-auto/contracts": "workspace:*",
+    "@phonepilot/contracts": "workspace:*",
     "@fontsource-variable/archivo": "^5.3.0",
     "@fontsource-variable/atkinson-hyperlegible-next": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",

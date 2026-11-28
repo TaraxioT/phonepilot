@@ -1,6 +1,6 @@
 // Per-run tool state. One RunState per runAgent call.
-import type { A11yNode, Frame, OcrBox, TreeSnapshot } from "@esp-auto/contracts";
-import { type TreeSupport, treeView, usefulNodes, viewSize } from "@esp-auto/core";
+import type { A11yNode, Frame, OcrBox, TreeSnapshot } from "@phonepilot/contracts";
+import { type TreeSupport, treeView, usefulNodes, viewSize } from "@phonepilot/core";
 import type { OwnerAction } from "../userActions.js";
 
 /**

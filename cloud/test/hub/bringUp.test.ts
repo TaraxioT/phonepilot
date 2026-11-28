@@ -2,7 +2,7 @@
 // unlock), lock, the bring-up on every path, /app/share-prompt and learn-share.
 import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
-import { ApiError, type BringUp, type DeviceAck, hubErrorCode, PhoneSummary, type RigStatus, UNLOCK_MAX_ATTEMPTS } from "@esp-auto/contracts";
+import { ApiError, type BringUp, type DeviceAck, hubErrorCode, PhoneSummary, type RigStatus, UNLOCK_MAX_ATTEMPTS } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import type { DeviceHub } from "../../src/hub/DeviceHub.js";
 import { api, BASE, internal } from "../routes/helpers.js";

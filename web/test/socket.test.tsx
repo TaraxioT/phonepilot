@@ -1,4 +1,4 @@
-import { HUB_CLOSE } from "@esp-auto/contracts";
+import { HUB_CLOSE } from "@phonepilot/contracts";
 import { act, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { phoneSocket } from "../src/mocks/handlers";

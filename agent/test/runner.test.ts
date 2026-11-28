@@ -1,6 +1,6 @@
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { HubError, type RigStatus, type RunEvent, type StartAgentRun } from "@esp-auto/contracts";
-import { FakeHub } from "@esp-auto/core/testing";
+import { HubError, type RigStatus, type RunEvent, type StartAgentRun } from "@phonepilot/contracts";
+import { FakeHub } from "@phonepilot/core/testing";
 import { describe, expect, it } from "vitest";
 import { promptText } from "../src/prompt.js";
 import { agentEffort, agentFallbackModel, agentModel, approvalsEnabled, DEFAULT_WORKSPACE, IDLE_LIMIT_MS, MAX_TURNS, placementNote, pointerModeFor,
@@ -475,7 +475,7 @@ describe("runAgent", () => {
       HUB_BASE_URL: "https://h", ANTHROPIC_BASE_URL: "http://proxy", ANTHROPIC_AUTH_TOKEN: "x", CLAUDE_CODE_OAUTH_TOKEN: "y",
       ANTHROPIC_CUSTOM_HEADERS: "h: v", CLAUDECODE: "1" });
     expect(env).toEqual({ PATH: "/bin", HOME: "/Users/me", USER: "me", LOGNAME: "me", SHELL: "/bin/zsh", TMPDIR: "/tmp", LANG: "en_GB.UTF-8",
-      LC_ALL: "C", TZ: "Europe/London", CLAUDE_AGENT_SDK_CLIENT_APP: "esp-auto-runner/0.2.0",
+      LC_ALL: "C", TZ: "Europe/London", CLAUDE_AGENT_SDK_CLIENT_APP: "phonepilot-runner/0.2.0",
       CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" });
   });
 

@@ -41,7 +41,7 @@ class PairingPayloadTest {
     @Test fun `old r= links are still accepted, without a phone id`() {
         for (key in listOf("pairingLink", "phonePairingUri")) {
             val p = PairingPayload.parse(field("AddPhoneResponse.default.json", key))
-            assertEquals("https://esp-auto.example.workers.dev", p.origin)
+            assertEquals("https://phonepilot.example.com", p.origin)
             assertNull(p.phoneId)
             assertEquals("pt_example", p.token)
         }

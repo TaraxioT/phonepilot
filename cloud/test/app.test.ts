@@ -1,6 +1,6 @@
 // Lane C (C6): phone app API under /app/* — phone-token auth, outside Cloudflare Access.
 import { env, exports } from "cloudflare:workers";
-import { ApiError, AppBridgeTokenResponse, DeviceAck, RigStatus } from "@esp-auto/contracts";
+import { ApiError, AppBridgeTokenResponse, DeviceAck, RigStatus } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import { verifyRigToken } from "../src/auth.js";
 import { hubFor } from "../src/hub/client.js";

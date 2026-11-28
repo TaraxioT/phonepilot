@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { introspectWorkflow } from "cloudflare:test";
-import { hubErrorCode, type Recipe, Recipe as RecipeSchema, RecipeDetail, type RecipeDraft, SaveRecipeResponse } from "@esp-auto/contracts";
+import { hubErrorCode, type Recipe, Recipe as RecipeSchema, RecipeDetail, type RecipeDraft, SaveRecipeResponse } from "@phonepilot/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getRun } from "../../src/db.js";
 import { hubFor } from "../../src/hub/client.js";
