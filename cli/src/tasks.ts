@@ -1,6 +1,5 @@
 // Spinners and live logs for long steps.
 import type { RunResult } from "./exec.ts";
-import { tail } from "./exec.ts";
 import { p, UserError } from "./ui.ts";
 
 /** Runs `fn` under a spinner; the spinner ends with `done` (or the returned string) or the error. */
@@ -23,8 +22,9 @@ export async function streamed(title: string, fn: (onLine: (l: string) => void) 
   const r = await fn((l) => log.message(l.length > 160 ? l.slice(0, 157) + "…" : l));
   if (r.code === 0) log.success(done ?? title);
   else {
+    // The log above already shows the output; the error only names the step.
     log.error(`${title}: failed`, { showLog: true });
-    throw new UserError(`${title} failed`, tail(r, 15));
+    throw new UserError(`${title} failed (its output is above).`);
   }
   return r;
 }

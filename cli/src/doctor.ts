@@ -4,6 +4,7 @@ import { homedir, platform } from "node:os";
 import { join } from "node:path";
 import { run, which } from "./exec.ts";
 import { cfWhoami, wranglerWhoami } from "./cloudflare.ts";
+import { findPio } from "./pio.ts";
 import { pc } from "./ui.ts";
 
 export type Part = "hub" | "runner" | "keyboard" | "iphone" | "android";
@@ -32,11 +33,6 @@ export function androidSdk(): string | null {
   return candidates.find((d) => d && existsSync(join(d, "platform-tools"))) ?? null;
 }
 
-export function pioPath(): string | null {
-  const local = join(homedir(), ".platformio", "penv", "bin", "pio");
-  return which("pio") ?? which("platformio") ?? (existsSync(local) ? local : null);
-}
-
 export async function claudeLoggedIn(): Promise<boolean | null> {
   if (!which("claude")) return null;
   const r = await run("claude", ["auth", "status"]);
@@ -63,8 +59,12 @@ export async function checks(root?: string): Promise<Check[]> {
   out.push({ part: "runner", name: "Claude login", ok: logged === true, detail: logged ? "signed in" : "not signed in", fix: "claude auth login  (a Claude Pro or Max plan)" });
   out.push({ part: "runner", name: "macOS or Linux", ok: mac || platform() === "linux", detail: platform() });
 
-  const pio = pioPath();
-  out.push({ part: "keyboard", name: "PlatformIO", ok: !!pio, detail: pio ? "found" : "not found", fix: mac ? "brew install platformio" : "pipx install platformio", optional: true });
+  const { best, all } = await findPio();
+  out.push({
+    part: "keyboard", name: "PlatformIO", ok: !!best, optional: true,
+    detail: best ? `${best.version} on Python ${best.python}` : all.length ? `none usable (${all.map((x) => x.why).join("; ")})` : "not found",
+    fix: "`phonepilot keyboard` sets one up",
+  });
 
   if (mac) {
     const xcode = await version("xcodebuild", ["-version"]);

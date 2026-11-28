@@ -147,13 +147,15 @@ it to type it on the lock screen; the code is kept only on the Keyboard, never o
 - **The codes are not encrypted on the Keyboard** (NVS encryption is off on these builds): anyone holding the board
   with a flash reader can read them. Treat the Keyboard like a key to those phones.
 
-**Python note:** the pioarduino platform (Arduino core 3.3.x) refuses Python 3.15, which Homebrew's `pio` uses.
-Run PlatformIO from a Python 3.14 venv instead:
+**PlatformIO note:** the pinned pioarduino platform (Arduino core 3.3.x) needs PlatformIO Core 6.2.0 on Python
+3.10–3.14. It refuses Python 3.15 (Homebrew's `pio`) and a suffixed Core such as `6.2.0.post1` ("not compatible with
+PlatformIO Core v6.2.0-post.1"). `npx phonepilot keyboard` checks every PlatformIO it finds and, when none fits, sets
+up its own in `~/.phonepilot/platformio` with uv. By hand:
 
 ```
-uv venv -p python3.14 ~/.local/share/pio-py314
-VIRTUAL_ENV=~/.local/share/pio-py314 uv pip install platformio==6.2.0
-~/.local/share/pio-py314/bin/pio test -e native
+uv venv -p 3.13 ~/.phonepilot/platformio
+uv pip install --python ~/.phonepilot/platformio/bin/python platformio==6.2.0
+~/.phonepilot/platformio/bin/pio test -e native
 ```
 
 Rulings made in this lane are in [`LEDGER.md`](LEDGER.md).

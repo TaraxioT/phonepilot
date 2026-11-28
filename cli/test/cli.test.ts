@@ -101,3 +101,28 @@ describe("setEnvValue", () => {
     expect(text).toContain("AGENT_MODEL=x");
   });
 });
+
+describe("PlatformIO's Python", () => {
+  it("accepts 3.10 to 3.14 only (the ESP32 platform refuses the rest)", async () => {
+    const { pythonSupported } = await import("../src/pio.ts");
+    expect(["3.10", "3.12", "3.14"].map(pythonSupported)).toEqual([true, true, true]);
+    expect(["3.9", "3.15", "4.0", null].map((v) => pythonSupported(v))).toEqual([false, false, false, false]);
+  });
+});
+
+describe("PlatformIO's interpreter", () => {
+  it("reads a plain shebang and pip/uv's /bin/sh trampoline", async () => {
+    const { interpretersOf } = await import("../src/pio.ts");
+    expect(interpretersOf("/nowhere/bin/pio", "#!/opt/py/bin/python3.13\nimport sys")).toEqual(["/opt/py/bin/python3.13"]);
+    expect(interpretersOf("/nowhere/bin/pio", "#!/bin/sh\n'''exec' '/long path/bin/python' \"$0\" \"$@\"\n' '''")).toEqual(["/long path/bin/python"]);
+    expect(interpretersOf("/nowhere/bin/pio", "#!/usr/bin/env python3")).toEqual(["python3"]);
+  });
+});
+
+describe("PlatformIO Core's version", () => {
+  it("needs a plain 6.2.0 or newer; a suffixed build like 6.2.0.post1 is refused by the ESP32 platform", async () => {
+    const { pioVersionOk } = await import("../src/pio.ts");
+    expect(["6.2.0", "6.3.1", "7.0.0"].map(pioVersionOk)).toEqual([true, true, true]);
+    expect(["6.2.0.post1", "6.1.18", "6.2.0rc1", null].map((v) => pioVersionOk(v))).toEqual([false, false, false, false]);
+  });
+});

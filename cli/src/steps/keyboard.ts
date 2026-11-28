@@ -3,9 +3,9 @@ import { readdirSync } from "node:fs";
 import { platform } from "node:os";
 import { join } from "node:path";
 import { hubUrl } from "../config.ts";
-import { pioPath } from "../doctor.ts";
-import { run, which } from "../exec.ts";
-import { streamed } from "../tasks.ts";
+import { run } from "../exec.ts";
+import { findPio, installPlan, managedDir } from "../pio.ts";
+import { spin, streamed } from "../tasks.ts";
 import { code, guard, link, p, pc, UserError } from "../ui.ts";
 import type { Ctx } from "./hub.ts";
 
@@ -25,17 +25,22 @@ export function serialPorts(): string[] {
 }
 
 async function ensurePio(): Promise<string> {
-  const found = pioPath();
-  if (found) return found;
-  const mac = platform() === "darwin";
-  const cmd = mac && which("brew") ? ["brew", "install", "platformio"] : which("pipx") ? ["pipx", "install", "platformio"] : null;
-  if (!cmd) throw new UserError("PlatformIO is needed to build the firmware.", "Install it: https://platformio.org/install/cli, then run `phonepilot keyboard`.");
-  const ok = guard(await p.confirm({ message: `Install PlatformIO now? (${code(cmd.join(" "))})`, initialValue: true }));
+  const { best, all } = await spin("Looking for PlatformIO", findPio, (r) => (r.best ? `PlatformIO ${r.best.version} on Python ${r.best.python}: ${r.best.path}` : "No PlatformIO here can build the ESP32 firmware"));
+  if (best) return best.path;
+  const unsupported = all.filter((x) => !x.ok);
+  if (unsupported.length) {
+    p.log.warn(`Found PlatformIO, but none that can build it: ${unsupported.map((x) => `${x.path} (${x.why})`).join("; ")}.`);
+  }
+  const plan = installPlan();
+  if (!plan) {
+    throw new UserError("PlatformIO 6.2.0 on Python 3.10–3.14 is needed to build the firmware.", "Install uv (https://docs.astral.sh/uv/), then run `phonepilot keyboard` again: Phonepilot sets PlatformIO up with it.");
+  }
+  const ok = guard(await p.confirm({ message: `Set up PlatformIO for Phonepilot in ${managedDir()}? (${code(plan.label)})`, initialValue: true }));
   if (!ok) throw new UserError("PlatformIO is needed to build the firmware.");
-  await streamed("Installing PlatformIO", (onLine) => run(cmd[0]!, cmd.slice(1), { onLine }), "PlatformIO installed");
-  const now = pioPath();
-  if (!now) throw new UserError("PlatformIO installed, but `pio` isn't on PATH yet.", "Open a new terminal and run `phonepilot keyboard` again.");
-  return now;
+  for (const [cmd, args] of plan.steps) await streamed("Setting up PlatformIO", (onLine) => run(cmd, args, { onLine }), "PlatformIO ready");
+  const now = await findPio();
+  if (!now.best) throw new UserError("PlatformIO was set up but can't be found.", managedDir());
+  return now.best.path;
 }
 
 async function pickPort(): Promise<string> {
