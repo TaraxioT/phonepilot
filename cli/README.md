@@ -2,7 +2,7 @@
 
 **Leave your phones at home. Use them from anywhere, by hand or with AI.**
 
-This is the setup tool for [Phonepilot](https://github.com/0xgeorgemathew/phonepilot): it builds your own copy, on
+This is the setup tool for [Phonepilot](https://github.com/TaraxioT/phonepilot): it builds your own copy, on
 your own accounts.
 
 ```sh
@@ -29,6 +29,6 @@ It checks your computer, signs you in to Cloudflare in the browser, asks which o
 
 **You need:** macOS or Linux with Node.js 22+ and git, a Cloudflare account, a Claude Pro or Max plan, an ESP32-S3
 board per phone, and for the apps Xcode (iPhone) or the Android SDK. The full list is in the
-[main README](https://github.com/0xgeorgemathew/phonepilot#what-you-need).
+[main README](https://github.com/TaraxioT/phonepilot#what-you-need).
 
 MIT licensed.

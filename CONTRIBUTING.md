@@ -6,7 +6,7 @@ ESP32 firmware and two phone apps, so a few rules keep the parts in step.
 ## Getting set up
 
 ```sh
-git clone https://github.com/0xgeorgemathew/phonepilot && cd phonepilot
+git clone https://github.com/TaraxioT/phonepilot && cd phonepilot
 pnpm install
 pnpm test && pnpm typecheck
 pnpm --filter @phonepilot/web dev    # the website with its built-in simulator: no hardware or Cloudflare needed

@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { run, which } from "./exec.ts";
 
-export const REPO_URL = process.env.PHONEPILOT_REPO ?? "https://github.com/0xgeorgemathew/phonepilot.git";
+export const REPO_URL = process.env.PHONEPILOT_REPO ?? "https://github.com/TaraxioT/phonepilot.git";
 
 export function isCheckout(dir: string): boolean {
   return existsSync(join(dir, "pnpm-workspace.yaml")) && existsSync(join(dir, "cloud", "wrangler.jsonc")) && existsSync(join(dir, "agent", "package.json"));
