@@ -137,8 +137,12 @@ export const IOS_SHORTCUT_TIMING = {
   addressFocusMs: 500,
   /** After typing the link, before ENTER. */
   beforeEnterMs: 400,
-  /** Safari's "Open this page in 'Shortcuts'?" is up ~2 s after ENTER, its Open button the default. */
+  /** Safari's "Open this page in 'Shortcuts'?" is up ~2 s after ENTER, its Open button the default; sometimes later. */
   confirmMs: 2_000,
+  /** The confirm ENTER is pressed CONFIRM_TRIES times this far apart: a dialog that comes up late (seen on the iPhone
+   *  2026-11-29: up only after the one ENTER, so the run went home with the dialog open and the Shortcut never ran) still
+   *  gets one. A spare ENTER is harmless: on the Shortcuts library (measured) and on Safari's page it does nothing. */
+  confirmRetryMs: 1_500,
   /** The shortcut runs (Shortcuts comes to the front) within ~2.5 s of the confirm. */
   runMs: 2_500,
 } as const;
@@ -161,6 +165,9 @@ export const shortcutLink = (name: string): string => `shortcuts://run-shortcut?
  *   it works with AssistiveTouch off.
  * Run only on an iPhone known to be unlocked: on a passcode prompt that takes letters, every ENTER would be a wrong code.
  */
+/** How many times the confirm ENTER is pressed (IOS_SHORTCUT_TIMING.confirmRetryMs apart). */
+export const CONFIRM_TRIES = 3;
+
 export function iosRunShortcutSequence(name: string): Sequence {
   const t = IOS_SHORTCUT_TIMING;
   const link = shortcutLink(name);
@@ -168,7 +175,9 @@ export function iosRunShortcutSequence(name: string): Sequence {
   for (let i = 0; i < link.length; i += TYPE_CHUNK_MAX) typed.push(cmd({ op: "type", text: link.slice(i, i + TYPE_CHUNK_MAX), charDelayMs: 25 }));
   const enter = cmd({ op: "key", key: "ENTER", mods: [] });
   return [...openAppSequence("Safari"), wait(t.safariOpenMs), cmd({ op: "key", key: "l", mods: ["GUI"] }), wait(t.addressFocusMs),
-    ...typed, wait(t.beforeEnterMs), enter, wait(t.confirmMs), enter, wait(t.runMs), ...GO_HOME.ios];
+    ...typed, wait(t.beforeEnterMs), enter, wait(t.confirmMs),
+    ...Array.from({ length: CONFIRM_TRIES }, (_, i) => (i === 0 ? [enter] : [wait(t.confirmRetryMs), enter])).flat(),
+    wait(t.runMs), ...GO_HOME.ios];
 }
 
 /**

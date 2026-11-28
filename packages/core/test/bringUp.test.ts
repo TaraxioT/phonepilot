@@ -108,10 +108,11 @@ describe("running a Shortcut (iPhone, Safari's shortcuts:// link)", () => {
       ...openAppSequence("Safari"), { waitMs: t.safariOpenMs },
       { cmd: { op: "key", key: "l", mods: ["GUI"] } }, { waitMs: t.addressFocusMs },
       { cmd: { op: "type", text: "shortcuts://run-shortcut?name=Phonepilot%20Hands%20On", charDelayMs: 25 } }, { waitMs: t.beforeEnterMs },
-      { cmd: enter }, { waitMs: t.confirmMs }, { cmd: enter }, { waitMs: t.runMs },
+      { cmd: enter }, { waitMs: t.confirmMs }, { cmd: enter }, { waitMs: t.confirmRetryMs }, { cmd: enter },
+      { waitMs: t.confirmRetryMs }, { cmd: enter }, { waitMs: t.runMs },
       { cmd: HOME_KEY.ios }, { waitMs: 500 }, { cmd: esc }, { waitMs: 300 }, { cmd: esc }, { waitMs: 400 },
     ]);
-    expect(t).toEqual({ safariOpenMs: 2_500, addressFocusMs: 500, beforeEnterMs: 400, confirmMs: 2_000, runMs: 2_500 });
+    expect(t).toEqual({ safariOpenMs: 2_500, addressFocusMs: 500, beforeEnterMs: 400, confirmMs: 2_000, confirmRetryMs: 1_500, runMs: 2_500 });
   });
 
   test("the shortcut's name is never typed into Spotlight (it ranks the last-run shortcut, or a contact, first)", () => {
