@@ -31,3 +31,9 @@ To try your change on real hardware, set up your own Phonepilot with `pnpm phone
 
 Keep them focused, describe what you tested and on which phone or board, and expect CI to run the TypeScript,
 firmware, iPhone and Android test suites.
+
+## Releasing
+
+- **The CLI** (`npx phonepilot`): bump `version` in `cli/package.json` and push to `main`. `publish-cli.yml` publishes
+  it to npm through trusted publishing (no token) and tags the commit `cli-v<version>`.
+- **Keyboard firmware images:** push a `v<version>` tag; `release.yml` attaches the built images to a GitHub release.

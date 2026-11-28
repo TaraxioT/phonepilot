@@ -1,6 +1,5 @@
-# On a version tag (v0.2.0): build the Keyboard firmware images and attach them to the GitHub release, and publish the
-# CLI to npm with provenance. npm publishing uses trusted publishing (OIDC): add this repository and workflow as a
-# trusted publisher of the `phonepilot` package on npmjs.com first; no token is stored here.
+# On a version tag (v0.2.0): build the Keyboard firmware images and attach them to the GitHub release.
+# The npm package is published by publish-cli.yml, on push.
 name: Release
 
 on:
@@ -9,7 +8,6 @@ on:
 
 permissions:
   contents: write
-  id-token: write
 
 jobs:
   firmware:
@@ -35,16 +33,3 @@ jobs:
           files: out/*
           generate_release_notes: true
 
-  npm:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter phonepilot test
-      - run: npm publish --provenance --access public
-        working-directory: cli
