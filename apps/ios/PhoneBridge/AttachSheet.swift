@@ -164,18 +164,26 @@ struct AttachSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var controller = AttachController()
+    @State private var cheers = 0
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s7) {
-                    header
+                    header.rise(0)
                     panel
-                    StepList(steps: rows) { _ in EmptyView() }
+                        .id(panelKey)
+                        .transition(.asymmetric(insertion: .scale(scale: 0.94).combined(with: .opacity), removal: .opacity))
+                    Card(label: "Steps", tone: .keyboard, icon: "list.bullet") {
+                        StepList(steps: rows) { _ in EmptyView() }
+                    }
+                    .rise(1)
                 }
                 .padding(Space.gutter)
+                .animation(Motion.insert, value: panelKey)
             }
-            .background(Neo.surface)
+            .background { AuroraBackground() }
+            .overlay { ConfettiBurst(trigger: cheers).ignoresSafeArea() }
             .navigationTitle(request.entry == .finish ? "Finish attaching" : "Attach Phonepilot Keyboard")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -187,8 +195,9 @@ struct AttachSheet: View {
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-        .overlay(alignment: .top) { Rectangle().fill(Neo.border).frame(height: Border.strong).ignoresSafeArea() }
+        .presentationCornerRadius(Radius.sheet + 8)
         .onAppear { controller.start(request.entry, model: model) }
+        .onChange(of: controller.phase) { _, p in if p == .done { cheers += 1 } }
         // A full-screen cover (the test tap's target) hides the sheet and SwiftUI may report that as a disappearance:
         // that is not the sheet closing, so the attach goes on.
         .onDisappear { if !controller.showTarget { controller.cancel("sheet disappeared") } }
@@ -208,9 +217,28 @@ struct AttachSheet: View {
         dismiss()
     }
 
+    /// Changes only when the panel shows a different kind of thing, so the panel swaps with a transition.
+    private var panelKey: String {
+        switch controller.phase {
+        case .idle, .preparing, .connecting, .joiningWifi, .goingOnline, .waitingConnected, .picking, .wifi, .testTap: "waiting"
+        case .pickMouse: "pickMouse"
+        case .settings: "settings"
+        case .waitingOnline: "online"
+        case .done: "done"
+        case .notFound, .unavailable, .failed: "problem"
+        case .cancelled: "cancelled"
+        }
+    }
+
     private var header: some View {
-        HStack(alignment: .center, spacing: Space.s4) {
-            ClickerGlyph(state: controller.phase == .done ? .attached : .base, size: Size.glyphHero).foregroundStyle(Neo.ink)
+        HStack(alignment: .center, spacing: Space.s5) {
+            GlyphTile(tone: controller.phase == .done ? .done : .keyboard, size: 76) {
+                ClickerGlyph(state: controller.phase == .done ? .attached : .base, size: Size.glyphHero)
+            }
+            .keyframeAnimator(initialValue: 1.0, trigger: controller.phase == .done) { v, scale in v.scaleEffect(scale) } keyframes: { _ in
+                SpringKeyframe(0.8, duration: 0.12)
+                SpringKeyframe(1.0, duration: 0.6, spring: .bouncy)
+            }
             Text(request.entry == .finish
                  ? "The computer attached a Phonepilot Keyboard to this iPhone. Finish attaching it here."
                  : "Keep the Phonepilot Keyboard plugged in and close to this iPhone.")
@@ -222,14 +250,19 @@ struct AttachSheet: View {
     @ViewBuilder private var panel: some View {
         switch controller.phase {
         case .idle, .preparing, .connecting, .joiningWifi, .goingOnline, .waitingConnected, .picking, .wifi, .testTap:
-            Card { waitingLine }
+            Card(tone: .keyboard) {
+                VStack(alignment: .leading, spacing: Space.s4) {
+                    waitingLine
+                    WorkingBar(fill: Tone.keyboard.color)
+                }
+            }
         case .pickMouse:
-            Card(label: "One more pick") {
+            Card(label: "One more pick", tone: .needs, icon: "hand.tap.fill") {
                 Text("The Phonepilot Keyboard restarted for this iPhone. Pick it once more so iOS connects it.")
                     .neo(.body).foregroundStyle(Neo.ink).fixedSize(horizontal: false, vertical: true)
             }
         case .settings(let bt):
-            Card(label: "In Settings") {
+            Card(label: "In Settings", tone: .screen, icon: "gearshape.fill") {
                 VStack(alignment: .leading, spacing: Space.s3) {
                     Group {
                         if let bt {
@@ -252,7 +285,7 @@ struct AttachSheet: View {
                 }
             }
         case .waitingOnline(let text):
-            Card(label: "On the computer") {
+            Card(label: "On the computer", tone: .computer, icon: "desktopcomputer") {
                 VStack(alignment: .leading, spacing: Space.s3) {
                     Text(text).neo(.body).foregroundStyle(Neo.ink).fixedSize(horizontal: false, vertical: true)
                     Text("This step ticks by itself once the Phonepilot Keyboard is online.")
@@ -264,7 +297,7 @@ struct AttachSheet: View {
                 }
             }
         case .done:
-            Card {
+            Card(tone: .done) {
                 HStack(spacing: Space.s4) {
                     Stamp(state: .done, size: Size.stampLarge)
                     Text("Ready. The AI can tap and type on this phone.").neo(.bodyStrong).foregroundStyle(Neo.ink)
@@ -310,7 +343,7 @@ struct AttachSheet: View {
     }
 
     private func problem(_ text: String, note: String? = nil) -> some View {
-        Card {
+        Card(tone: .broken) {
             HStack(alignment: .top, spacing: Space.s4) {
                 Stamp(state: .failed, size: Size.stampLarge)
                 VStack(alignment: .leading, spacing: Space.s3) {
@@ -327,17 +360,17 @@ struct AttachSheet: View {
         VStack(spacing: Space.s3) {
             switch controller.phase {
             case .pickMouse where controller.askingMouse:
-                Button("Continue") { Haptics.primary(); controller.answerMouse(true) }.buttonStyle(.primary)
+                Button("Continue") { Haptics.primary(); controller.answerMouse(true) }.buttonStyle(NeoButtonStyle.tone(.keyboard))
             case .settings:
-                Button("Open Settings") { Haptics.primary(); SystemSettings.open() }.buttonStyle(.primary)
+                Button("Open Settings") { Haptics.primary(); SystemSettings.open() }.buttonStyle(NeoButtonStyle.tone(.screen))
             case .done:
                 Button("Done") { close() }.buttonStyle(.primary)
             case .failed(let f) where f.atTestTap:
-                Button("Try the tap again") { Haptics.primary(); controller.retryTap(model: model) }.buttonStyle(.primary)
+                Button("Try the tap again") { Haptics.primary(); controller.retryTap(model: model) }.buttonStyle(NeoButtonStyle.tone(.keyboard))
                 Button("Skip the test") { controller.skipTap(model: model) }.buttonStyle(.ghost)
             case .failed, .notFound:
                 Button("Try again") { Haptics.primary(); controller.cancel("try again"); controller.start(request.entry, model: model) }
-                    .buttonStyle(.primary)
+                    .buttonStyle(NeoButtonStyle.tone(.keyboard))
             case .unavailable:
                 Button("Close") { close() }.buttonStyle(.secondary)
             default:
@@ -347,7 +380,18 @@ struct AttachSheet: View {
         .padding(.horizontal, Space.gutter)
         .padding(.bottom, Space.s5)
         .padding(.top, Space.s3)
-        .background(Neo.surface)
+        .background {
+            if hasBottomAction { Rectangle().fill(.ultraThinMaterial).ignoresSafeArea(edges: .bottom) }
+        }
+        .animation(Motion.standard, value: panelKey)
+    }
+
+    private var hasBottomAction: Bool {
+        switch controller.phase {
+        case .pickMouse: controller.askingMouse
+        case .settings, .done, .failed, .notFound, .unavailable: true
+        default: false
+        }
     }
 
     private var rows: [StepRow] {
@@ -411,7 +455,7 @@ struct WifiForm: View {
                 }
                 .padding(Space.gutter)
             }
-            .background(Neo.surface)
+            .background { AuroraBackground() }
             .navigationTitle("Wi-Fi for the Keyboard")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -419,10 +463,10 @@ struct WifiForm: View {
             }
             .safeAreaInset(edge: .bottom) {
                 Button("Join") { join() }
-                    .buttonStyle(.primary)
+                    .buttonStyle(NeoButtonStyle.tone(.keyboard))
                     .disabled(ssid.isEmpty)
                     .padding(Space.gutter)
-                    .background(Neo.surface)
+                    .background(.ultraThinMaterial)
             }
         }
         .presentationDetents([.medium, .large])
@@ -470,7 +514,9 @@ struct WifiForm: View {
                     if n != prompt.networks.last { CardRule() }
                 }
             }
-            .face(RoundedRectangle(cornerRadius: Radius.sm), fill: Neo.surface)
+            .clipShape(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+            .face(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous), fill: Neo.surface)
+            .hardShadow(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous), offset: Shadow.md, color: Tone.keyboard.color)
         }
     }
 }
@@ -487,18 +533,38 @@ struct TestTapTarget: View {
     var body: some View {
         ZStack {
             Neo.screenBackdrop.ignoresSafeArea()
-            VStack {
-                Text("Test tap").neo(.label).foregroundStyle(Color.white.opacity(0.8))
+            RadialGradient(colors: [Neo.brandStart.opacity(0.55), Neo.brandMid.opacity(0.18), .clear], center: .center, startRadius: 20, endRadius: 420)
+                .ignoresSafeArea()
+            VStack(spacing: Space.s3) {
+                ToneChip(text: "Test tap", tone: .ai, icon: "hand.tap.fill")
                 Text("Don't touch the screen. The Phonepilot Keyboard taps the target.").neo(.body).foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
                 Spacer()
             }
             .padding(.top, 80)
+            .padding(.horizontal, Space.gutter)
+            if !reduceMotion && !hit {
+                // Rings calling the tap in toward the middle.
+                TimelineView(.animation) { ctx in
+                    let t = ctx.date.timeIntervalSinceReferenceDate
+                    ZStack {
+                        ForEach(0..<3) { i in
+                            let q = (t / 1.8 + Double(i) / 3).truncatingRemainder(dividingBy: 1)
+                            Circle().stroke(Neo.tapMarker.opacity(q * 0.7), lineWidth: 3)
+                                .frame(width: 140 + (1 - q) * 200, height: 140 + (1 - q) * 200)
+                        }
+                    }
+                }
+                .allowsHitTesting(false)
+            }
             ZStack {
+                Circle().fill(Neo.tapMarker.opacity(0.15)).frame(width: 140, height: 140)
                 Circle().stroke(Neo.tapMarker, lineWidth: 6).frame(width: 140, height: 140)
                 Circle().fill(Neo.tapMarker).frame(width: 24, height: 24)
+                if hit { Image(systemName: "checkmark").font(.system(size: 44, weight: .black)).foregroundStyle(.white).transition(.scale) }
             }
             .scaleEffect(hit && !reduceMotion ? 1.3 : 1)
-            .opacity(hit ? 0.4 : 1)
+            .opacity(hit ? 0.6 : 1)
             .frame(width: 220, height: 220)
             .contentShape(Circle())
             .onTapGesture {

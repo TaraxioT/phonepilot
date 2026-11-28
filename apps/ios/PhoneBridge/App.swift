@@ -385,14 +385,15 @@ struct RootView: View {
                     HomeView()
                 }
             }
-            .transition(.opacity)
+            .transition(.asymmetric(insertion: .scale(scale: 0.96).combined(with: .opacity), removal: .opacity))
             .neoScreen()
         }
         // The one broadcast picker, invisible: "Show screen to the AI", "Stop sharing" and the automatic sheet press it.
         .background(BroadcastPicker(launcher: model.broadcast).frame(width: 1, height: 1).opacity(0.02).allowsHitTesting(false))
         .animation(Motion.standard, value: model.linked)
         .animation(Motion.standard, value: model.setupSeen)
-        .neoScreen()
+        .background(Neo.canvas.ignoresSafeArea())
+        .tint(Neo.accent)
         .alert("Link this iPhone to a different Phonepilot?", isPresented: Binding(get: { model.pending != nil }, set: { if !$0 { model.pending = nil } }),
                presenting: model.pending) { _ in
             Button("Link") { model.confirmPending() }
