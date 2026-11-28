@@ -34,8 +34,8 @@ connected, a 0.3.7 Keyboard advertises only `Phonepilot` (a 0.3.6 one `Tappet Ke
 advertisement has no room for more.
 
 **What keeps its old name on purpose** (this rename is the names people see and the repo's own package names; nothing
-has to be linked or attached again): the link scheme `phonebridge://`; app ids, bundle ids and app groups
-(`com.scalexy.espauto.…`); the server address and the Worker, database and bucket names; error codes (`needs_clicker`),
+has to be linked or attached again; app ids, bundle ids, the hub's address and its Cloudflare resource names are each
+person's own settings, written by `phonepilot`): the link scheme `phonebridge://`; error codes (`needs_clicker`),
 contract fields, routes, Swift and Kotlin type names (`PhoneBridge…`, `Clicker…`), Xcode targets, Kotlin packages and
 firmware env names. The runner's settings folder is now `~/.config/phonepilot`, and an install that only has
 `~/.config/esp-auto` keeps using that one. The accessory's own screen keeps showing only state words and its own
