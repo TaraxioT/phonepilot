@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { join } from "node:path";
 import { run, which } from "./exec.ts";
+import { cfWhoami, wranglerWhoami } from "./cloudflare.ts";
 import { pc } from "./ui.ts";
 
 export type Part = "hub" | "runner" | "keyboard" | "iphone" | "android";
@@ -42,7 +43,7 @@ export async function claudeLoggedIn(): Promise<boolean | null> {
   return /"loggedIn"\s*:\s*true/.test(r.stdout);
 }
 
-export async function checks(): Promise<Check[]> {
+export async function checks(root?: string): Promise<Check[]> {
   const out: Check[] = [];
   const nodeMajor = Number(process.versions.node.split(".")[0]);
   out.push({ part: "hub", name: "Node.js 22+", ok: nodeMajor >= 22, detail: process.versions.node, fix: "https://nodejs.org (or `brew install node`)" });
@@ -50,6 +51,11 @@ export async function checks(): Promise<Check[]> {
   out.push({ part: "hub", name: "git", ok: !!git, detail: git ?? "not found", fix: mac ? "xcode-select --install" : "your package manager" });
   const pnpm = await version("pnpm");
   out.push({ part: "hub", name: "pnpm", ok: true, detail: pnpm ?? "not installed: Phonepilot runs it through npx", optional: true });
+  if (root) {
+    const [cf, wr] = await Promise.all([cfWhoami(), wranglerWhoami(root)]);
+    out.push({ part: "hub", name: "Cloudflare (cf)", ok: cf.authenticated, detail: cf.authenticated ? `signed in${cf.email ? ` as ${cf.email}` : ""}` : "not signed in: setup opens the browser", optional: true });
+    out.push({ part: "hub", name: "wrangler", ok: wr.loggedIn, detail: wr.loggedIn ? "signed in" : "not signed in: setup opens the browser", optional: true });
+  }
 
   const claude = await version("claude");
   const logged = await claudeLoggedIn();

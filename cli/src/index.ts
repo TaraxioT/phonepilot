@@ -72,7 +72,7 @@ async function wizard(dirFlag?: string): Promise<void> {
   const root = await getCheckout(dirFlag);
   const cfg = loadConfig(root);
   const ctx: Ctx = { root, cfg };
-  const list = await spin("Checking this computer", checks, "Checked this computer");
+  const list = await spin("Checking this computer", () => checks(root), "Checked this computer");
   p.note(formatChecks(list), "What you have");
   const blocking = list.filter((c) => !c.ok && !c.optional && c.part === "hub");
   if (blocking.length) throw new UserError(`Missing: ${blocking.map((c) => c.name).join(", ")}.`, blocking.map((c) => `${c.name}: ${c.fix}`).join("\n"));
@@ -172,7 +172,7 @@ async function main(): Promise<void> {
   const ctx: Ctx = { root, cfg: loadConfig(root) };
   switch (args.cmd) {
     case "doctor": {
-      const list = await spin("Checking this computer", checks, "Checked");
+      const list = await spin("Checking this computer", () => checks(root), "Checked");
       p.note(formatChecks(list), "What you have");
       return;
     }
