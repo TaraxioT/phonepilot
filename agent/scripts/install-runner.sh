@@ -100,6 +100,11 @@ if [ -s "$TOKEN_FILE" ] || grep -q '^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,
 else
   echo "  - Put the Worker's INTERNAL_TOKEN in $TOKEN_FILE (chmod 600) or in $ENV_FILE"
 fi
-echo "  - Optional settings (HUB_BASE_URL, AGENT_MODEL, …): $ENV_FILE"
+if grep -q '^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}HUB_BASE_URL[[:space:]]*=[[:space:]]*[^[:space:]]' "$ENV_FILE"; then
+  echo "  - hub (HUB_BASE_URL): set"
+else
+  echo "  - Set your hub: HUB_BASE_URL=https://… in $ENV_FILE (required; npx phonepilot runner writes it)"
+fi
+echo "  - Optional settings (AGENT_MODEL, …): $ENV_FILE"
 echo "  - After changing settings: launchctl kickstart -k $DOMAIN/$LABEL"
 echo "  - Logs: tail -f $LOG   (look for 'runner socket: connected' and, per run, 'apiKeySource none')"

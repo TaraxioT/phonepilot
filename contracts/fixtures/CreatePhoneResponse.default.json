@@ -1,6 +1,6 @@
 {
   "phoneId": "ph_01",
   "phoneToken": "ttttttttttttttttttttttttttttttttttttttttttt",
-  "phonePairingUri": "phonebridge://pair?u=https%3A%2F%2Fesp-auto.mathew.workers.dev&p=ph_01&t=ttttttttttttttttttttttttttttttttttttttttttt",
-  "pairingLink": "https://esp-auto.mathew.workers.dev/pair#p=ph_01&t=ttttttttttttttttttttttttttttttttttttttttttt"
+  "phonePairingUri": "phonebridge://pair?u=https%3A%2F%2Fphonepilot.example.com&p=ph_01&t=ttttttttttttttttttttttttttttttttttttttttttt",
+  "pairingLink": "https://phonepilot.example.com/pair#p=ph_01&t=ttttttttttttttttttttttttttttttttttttttttttt"
 }

@@ -3,14 +3,31 @@
 // it creates and deletes, and (when a Clicker is online) attach / Use it here / detach of that phone, after which the
 // Clicker's previous phone is served again. Prints a markdown table and exits 1 if any check failed.
 //
-//   ORIGIN=https://esp-auto.mathew.workers.dev INTERNAL_TOKEN=… node cloud/scripts/smoke-live.mjs
+//   INTERNAL_TOKEN=… node cloud/scripts/smoke-live.mjs
+//
+// The hub: HUB_BASE_URL (e.g. HUB_BASE_URL=https://phonepilot.example.com), else hub.url / hub.hostname in the repo's
+// phonepilot.config.json (written by `npx phonepilot`).
 //
 // INTERNAL_TOKEN and the throwaway phone's token are never printed (every output cell is redacted).
 // Note: attaching the throwaway phone (an "Android phone" until it says hello) makes the Clicker serve it, so a Clicker
 // serving an iPhone switches to touch mode and back; don't run it while a task is running.
-import { isRefused, markdownTable, normaliseOrigin, pairPageUrl, pickClicker, redact, tally } from "./smoke-lib.mjs";
+import { readFileSync } from "node:fs";
+import { hubOrigin, isRefused, markdownTable, pairPageUrl, pickClicker, redact, tally } from "./smoke-lib.mjs";
 
-const ORIGIN = normaliseOrigin(process.env.ORIGIN);
+function readConfig() {
+  const path = new URL("../../phonepilot.config.json", import.meta.url);
+  let text;
+  try { text = readFileSync(path, "utf8"); } catch { return null; }
+  try { return JSON.parse(text); } catch (e) { throw new Error(`phonepilot.config.json isn't valid JSON: ${e.message}`); }
+}
+
+let ORIGIN;
+try {
+  ORIGIN = hubOrigin(process.env, readConfig());
+} catch (e) {
+  console.error(e.message);
+  process.exit(2);
+}
 const INTERNAL_TOKEN = process.env.INTERNAL_TOKEN ?? "";
 if (!INTERNAL_TOKEN) {
   console.error("INTERNAL_TOKEN is not set");

@@ -43,11 +43,28 @@ export function tally(rows) {
   return { passed, failed, skipped, ok: failed === 0 };
 }
 
-/** Normalises ORIGIN to its origin (no path, no trailing slash): https, or http for a local `wrangler dev`. Throws otherwise. */
+const NO_HUB = "No hub to test. Set HUB_BASE_URL (e.g. HUB_BASE_URL=https://phonepilot.example.com), or run `npx phonepilot` "
+  + "so phonepilot.config.json at the repo root names your hub (hub.url or hub.hostname).";
+
+/** Normalises the hub URL to its origin (no path, no trailing slash): https, or http for a local `wrangler dev`. Throws otherwise. */
 export function normaliseOrigin(raw) {
-  if (!raw) throw new Error("ORIGIN is not set (e.g. ORIGIN=https://esp-auto.mathew.workers.dev)");
+  if (!raw) throw new Error(NO_HUB);
   const u = new URL(raw);
   const local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
-  if (u.protocol !== "https:" && !(local && u.protocol === "http:")) throw new Error("ORIGIN must be https:// (http:// only for localhost)");
+  if (u.protocol !== "https:" && !(local && u.protocol === "http:")) throw new Error("The hub URL must be https:// (http:// only for localhost)");
   return u.origin;
+}
+
+/**
+ * Which hub to test: HUB_BASE_URL from the environment, else phonepilot.config.json's hub.url, else
+ * https://<hub.hostname>. `config` is the parsed file or null when there is none. Throws a how-to-fix error when neither
+ * names a hub.
+ */
+export function hubOrigin(env, config) {
+  const fromEnv = env?.HUB_BASE_URL?.trim();
+  if (fromEnv) return normaliseOrigin(fromEnv);
+  const hub = config?.hub;
+  if (typeof hub?.url === "string" && hub.url.trim()) return normaliseOrigin(hub.url.trim());
+  if (typeof hub?.hostname === "string" && hub.hostname.trim()) return normaliseOrigin(`https://${hub.hostname.trim()}`);
+  throw new Error(NO_HUB);
 }

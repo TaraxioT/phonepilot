@@ -1,6 +1,6 @@
 // The live smoke test's pure helpers (cloud/scripts/smoke-lib.mjs).
 import { describe, expect, it } from "vitest";
-import { isRefused, markdownTable, normaliseOrigin, pairPageUrl, pickClicker, redact, tally } from "../../scripts/smoke-lib.mjs";
+import { hubOrigin, isRefused, markdownTable, normaliseOrigin, pairPageUrl, pickClicker, redact, tally } from "../../scripts/smoke-lib.mjs";
 
 describe("smoke-lib", () => {
   it("pairPageUrl drops the fragment (the token never leaves the phone)", () => {
@@ -37,9 +37,20 @@ describe("smoke-lib", () => {
   });
 
   it("normaliseOrigin: https (or http on localhost) origins only", () => {
-    expect(normaliseOrigin("https://esp-auto.mathew.workers.dev/")).toBe("https://esp-auto.mathew.workers.dev");
+    expect(normaliseOrigin("https://phonepilot.example.com/")).toBe("https://phonepilot.example.com");
     expect(normaliseOrigin("http://localhost:8787")).toBe("http://localhost:8787");
-    expect(() => normaliseOrigin("http://esp-auto.mathew.workers.dev")).toThrow(/https/);
-    expect(() => normaliseOrigin(undefined as unknown as string)).toThrow(/ORIGIN/);
+    expect(() => normaliseOrigin("http://phonepilot.example.com")).toThrow(/https/);
+    expect(() => normaliseOrigin(undefined as unknown as string)).toThrow(/HUB_BASE_URL/);
+  });
+
+  it("hubOrigin: HUB_BASE_URL, else phonepilot.config.json hub.url, else https://hub.hostname", () => {
+    const config = { hub: { url: "https://from-config.example.com/x", hostname: "from-hostname.example.com" } };
+    expect(hubOrigin({ HUB_BASE_URL: "https://phonepilot.example.com/" }, config)).toBe("https://phonepilot.example.com");
+    expect(hubOrigin({ HUB_BASE_URL: " " }, config)).toBe("https://from-config.example.com");
+    expect(hubOrigin({}, { hub: { hostname: "from-hostname.example.com" } })).toBe("https://from-hostname.example.com");
+    expect(hubOrigin({ HUB_BASE_URL: "http://localhost:8787" }, null)).toBe("http://localhost:8787");
+    expect(() => hubOrigin({}, null)).toThrow(/HUB_BASE_URL.*phonepilot\.config\.json/s);
+    expect(() => hubOrigin({}, { hub: {} })).toThrow(/HUB_BASE_URL/);
+    expect(() => hubOrigin({}, {})).toThrow(/hub\.url or hub\.hostname/);
   });
 });

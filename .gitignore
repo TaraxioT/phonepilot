@@ -24,3 +24,9 @@ docs/backups/
 
 # Local build output of the bt-keepalive tool
 bt-keepalive/bt-keepalive
+
+# Per-deployment files written by the setup CLI (`npx phonepilot`); the tracked files hold generic defaults.
+phonepilot.config.json
+cloud/wrangler.deploy.json
+apps/ios/Config/Local.xcconfig
+apps/ios/build/

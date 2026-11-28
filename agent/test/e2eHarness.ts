@@ -1,6 +1,6 @@
 // Shared setup for the opt-in end-to-end tests (A5, X3): a Worker, a throwaway rig, sim-bridge and sim-phone.
 //   local    (default)          wrangler dev on a temporary D1/R2/DO state
-//   deployed (E2E_ORIGIN=https://…)  the deployed Worker and its remote D1; INTERNAL_TOKEN must match the Worker secret
+//   deployed (E2E_ORIGIN=https://…)  the deployed Worker and its remote D1 (cloud/wrangler.deploy.json); INTERNAL_TOKEN must match the Worker secret
 // The agent authenticates with this Mac's `claude auth login` (runner.ts sdkEnv; no API key). Secrets come from the
 // environment or agent/.env.e2e (gitignored): INTERNAL_TOKEN in deployed mode. Nothing here prints them.
 import { type ChildProcess, execFile, spawn } from "node:child_process";
@@ -64,7 +64,9 @@ export async function startHarness(opts: { label: string; frames?: string }): Pr
   }
 
   const wrangler = (...args: string[]) => exec("pnpm", ["exec", "wrangler", ...args], { cwd: cloudDir, maxBuffer: 16 * 1024 * 1024 });
-  const where = persist ? ["--local", "--persist-to", persist] : ["--remote"];
+  // The deployed Worker's D1 is named in cloud/wrangler.deploy.json (written by `phonepilot deploy`); wrangler.jsonc is
+  // the generic template.
+  const where = persist ? ["--local", "--persist-to", persist] : ["--remote", "--config", "wrangler.deploy.json"];
   const d1 = (sql: string) => wrangler("d1", "execute", "DB", ...where, "--json", "--command", sql);
   const query = async <T>(sql: string): Promise<T[]> => {
     const { stdout } = await d1(sql);

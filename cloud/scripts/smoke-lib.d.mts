@@ -7,3 +7,5 @@ export function redact(text: unknown, secrets: (string | null | undefined)[]): s
 export function markdownTable(rows: SmokeRow[]): string;
 export function tally(rows: SmokeRow[]): { passed: number; failed: number; skipped: number; ok: boolean };
 export function normaliseOrigin(raw: string | undefined): string;
+export interface PhonepilotConfigLike { hub?: { url?: unknown; hostname?: unknown } }
+export function hubOrigin(env: { HUB_BASE_URL?: string } | undefined, config: PhonepilotConfigLike | null | undefined): string;

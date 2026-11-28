@@ -45,7 +45,7 @@ function accessToken(req: Request): string | null {
   return m ? m[1]! : null;
 }
 
-/** Validates the Access JWT (RS256, aud = ACCESS_AUD, iss = team domain, not expired). Throws unauthorized. */
+/** Validates the Access JWT (RS256, aud includes one of the comma-separated ACCESS_AUD tags, iss = team domain, not expired). Throws unauthorized. */
 export async function requireAccess(req: Request, env: Env): Promise<{ email: string }> {
   const token = accessToken(req);
   if (!token) throw new HubError("unauthorized", "missing Access token");
@@ -71,7 +71,8 @@ export async function requireAccess(req: Request, env: Env): Promise<{ email: st
 
   const now = Math.floor(Date.now() / 1000);
   const auds = Array.isArray(claims.aud) ? claims.aud : claims.aud ? [claims.aud] : [];
-  if (!auds.includes(env.ACCESS_AUD)) throw new HubError("unauthorized", "wrong audience");
+  const allowed = (env.ACCESS_AUD ?? "").split(",").map((a) => a.trim()).filter((a) => a.length > 0);
+  if (!auds.some((a) => allowed.includes(a))) throw new HubError("unauthorized", "wrong audience");
   if (claims.iss !== `https://${env.ACCESS_TEAM_DOMAIN}`) throw new HubError("unauthorized", "wrong issuer");
   if (typeof claims.exp !== "number" || claims.exp < now) throw new HubError("unauthorized", "expired");
   if (typeof claims.nbf === "number" && claims.nbf > now + 60) throw new HubError("unauthorized", "not yet valid");

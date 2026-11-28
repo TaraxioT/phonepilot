@@ -1,13 +1,25 @@
 // Bindings and routes here are part of the contract: record changes in docs/contract-changes.md (see docs/conventions.md).
+//
+// A generic template: `wrangler dev` and the vitest pool use it as-is. Deploys go through `phonepilot deploy`, which
+// layers your own values on top (account, hostname, D1 id, app IDs) into the git-ignored cloud/wrangler.deploy.json and
+// deploys that. Don't put deployment-specific values in this file.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "esp-auto",
-  "account_id": "a22fe9411b81705409eb7cdf9be367e3",
+  "name": "phonepilot",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
-  "vars": { "HUB_BASE_URL": "https://esp-auto.mathew.workers.dev" },
+  "vars": {
+    // Public origin of this Worker; the local agent runner calls /internal/* here.
+    "HUB_BASE_URL": "http://localhost:8787",
+    // /.well-known/apple-app-site-association: comma-separated "<TEAMID>.<bundle id>" app IDs. Empty → 404.
+    "APPLE_APP_IDS": "",
+    // /.well-known/assetlinks.json: the Android applicationId and its comma-separated SHA-256 signing-cert
+    // fingerprints. Either empty → 404.
+    "ANDROID_PACKAGE": "",
+    "ANDROID_CERT_SHA256": ""
+  },
   "durable_objects": {
     "bindings": [
       { "name": "DEVICE_HUB", "class_name": "DeviceHub" },
@@ -15,25 +27,26 @@
       { "name": "AGENT_RUNNER", "class_name": "AgentRunner" }
     ]
   },
-  "migrations": [
-    { "tag": "v1", "new_sqlite_classes": ["DeviceHub", "AgentContainer"] },
-    // The agent moved from a Cloudflare Container to a local runner on the user's Mac.
-    { "tag": "v2", "new_sqlite_classes": ["AgentRunner"], "deleted_classes": ["AgentContainer"] }
-  ],
-  "workflows": [{ "name": "recipe-run", "binding": "RECIPE_RUN", "class_name": "RecipeRunWorkflow" }],
-  "d1_databases": [{ "binding": "DB", "database_name": "esp-auto", "database_id": "8da1a038-5608-43ee-9053-5fea50b35442", "migrations_dir": "migrations" }],
-  "r2_buckets": [{ "binding": "FRAMES", "bucket_name": "esp-auto-frames" }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DeviceHub", "AgentRunner"] }],
+  "workflows": [{ "name": "phonepilot-recipe-run", "binding": "RECIPE_RUN", "class_name": "RecipeRunWorkflow" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "phonepilot", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
+  "r2_buckets": [{ "binding": "FRAMES", "bucket_name": "phonepilot-frames" }],
   "assets": {
     // Git-ignored build output: `pnpm deploy` builds the website first; `pnpm dev` / `pnpm test` write a placeholder
     // index.html when it is missing (scripts/ensure-web-dist.mjs).
     "directory": "../web/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    // /pair (SPA route) and /.well-known/assetlinks.json are plain assets; apple-app-site-association has no extension, so
-    // the Worker serves it with content-type application/json (src/routes/wellKnown.ts).
-    "run_worker_first": ["/api/*", "/app/*", "/internal/*", "/ws/*", "/hooks/*", "/.well-known/apple-app-site-association"]
+    // /pair is an SPA route (plain asset). The two /.well-known files are built by the Worker from the vars above
+    // (src/routes/wellKnown.ts); apple-app-site-association also has no extension, so it needs the Worker's
+    // content-type application/json anyway.
+    "run_worker_first": [
+      "/api/*", "/app/*", "/internal/*", "/ws/*", "/hooks/*",
+      "/.well-known/apple-app-site-association", "/.well-known/assetlinks.json"
+    ]
   },
   "triggers": { "crons": ["* * * * *"] }
-  // Secrets (wrangler secret put): INTERNAL_TOKEN, ACCESS_TEAM_DOMAIN, ACCESS_AUD. No Claude credential lives here: the agent
-  // runs on the user's Mac under their own `claude` login (contracts/src/runner.ts).
+  // Secrets (`phonepilot deploy` sets them; or wrangler secret put): INTERNAL_TOKEN, ACCESS_TEAM_DOMAIN, ACCESS_AUD
+  // (ACCESS_AUD may list several AUD tags, comma-separated). No Claude credential lives here: the agent runs on the
+  // user's Mac under their own `claude` login (contracts/src/runner.ts).
 }

@@ -31,9 +31,13 @@ Guards:
 ## Setup
 
 1. Log in with your Claude subscription: `claude auth login` (check with `claude auth status`).
-2. The internal token: the runner reads `~/.config/phonepilot/internal-token` (just the token, `chmod 600`). It must match
+2. Your hub: `HUB_BASE_URL` in `~/.config/phonepilot/runner.env` (e.g. `HUB_BASE_URL=https://phonepilot.example.com`).
+   It is required; `npx phonepilot runner` writes it for you. Without it the runner stops at startup with: "HUB_BASE_URL
+   isn't set. Run `npx phonepilot runner` (it writes ~/.config/phonepilot/runner.env), or add HUB_BASE_URL=https://…
+   there yourself."
+3. The internal token: the runner reads `~/.config/phonepilot/internal-token` (just the token, `chmod 600`). It must match
    the Worker's `INTERNAL_TOKEN` secret. Alternatively set `INTERNAL_TOKEN` (or `INTERNAL_TOKEN_FILE`) in the env file.
-3. Install the LaunchAgent (builds, writes `~/Library/LaunchAgents/dev.phonepilot.runner.plist`, creates
+4. Install the LaunchAgent (builds, writes `~/Library/LaunchAgents/dev.phonepilot.runner.plist`, creates
    `~/.config/phonepilot/runner.env` from a template if missing, loads it; safe to re-run after pulling changes). It
    also stops and removes the LaunchAgent from before the rename (`com.scalexy.espauto.runner`), if there is one:
 
@@ -46,8 +50,8 @@ exist and `~/.config/esp-auto` does, the runner and `install-runner` keep using 
 internal-token, chats.json), so nothing has to be moved. To switch, move the folder:
 `mv ~/.config/esp-auto ~/.config/phonepilot`. Once `~/.config/phonepilot` exists, the old folder is no longer read.
 
-`HUB_BASE_URL` defaults to `https://esp-auto.mathew.workers.dev`. Optional settings in `~/.config/phonepilot/runner.env`
-(`KEY=VALUE`, `#` comments; real environment variables win): `HUB_BASE_URL`, `INTERNAL_TOKEN`, `INTERNAL_TOKEN_FILE`,
+Settings in `~/.config/phonepilot/runner.env` (`KEY=VALUE`, `#` comments; real environment variables win):
+`HUB_BASE_URL` (required, no default), and optionally `INTERNAL_TOKEN`, `INTERNAL_TOKEN_FILE`,
 `AGENT_MODEL` (default `claude-sonnet-5-5`), `AGENT_EFFORT` (`low` · `medium` (default) · `high` · `xhigh` · `max`),
 `AGENT_FALLBACK_MODEL` (used when the main model is overloaded; default `claude-opus-5-5`, `none` turns it off),
 `AGENT_CHAT_MINUTES` (how long after a task the next one on that phone continues its chat; default `60`, `0` turns chats off),

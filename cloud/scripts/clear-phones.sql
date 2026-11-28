@@ -1,6 +1,6 @@
 -- Phones-first reset (docs/decisions/2026-11-14-phones-first.md §2 "Reset"): forget every phone, keep everything else.
 -- Run LAST, only after the live smoke test passed:
---   cd cloud && npx wrangler d1 execute esp-auto --remote --file scripts/clear-phones.sql
+--   cd cloud && npx wrangler d1 execute DB --remote -c wrangler.deploy.json --file scripts/clear-phones.sql
 --
 -- What it does:
 --   * deletes every phone (phones, and the legacy rig_phones the previous Worker read): their tokens stop working;

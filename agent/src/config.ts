@@ -1,14 +1,12 @@
 // Runner configuration: the process environment, then <config dir>/runner.env (KEY=VALUE lines, # comments).
-// Real environment variables win over the file. The internal token can also come from a token file
+// Real environment variables win over the file. HUB_BASE_URL (your hub, e.g. https://phonepilot.example.com) is required:
+// there is no default hub. The internal token can also come from a token file
 // (INTERNAL_TOKEN_FILE, default <config dir>/internal-token). Nothing here ever logs the token.
 // The config dir is ~/.config/phonepilot, or ~/.config/esp-auto (its name before the rename to Phonepilot) while only
 // that one exists: configDir().
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-
-/** The deployed Worker (cloud/wrangler.jsonc vars.HUB_BASE_URL). */
-export const DEFAULT_HUB_BASE_URL = "https://esp-auto.mathew.workers.dev";
 
 /** The settings folder's name under ~/.config, and its name before the rename to Phonepilot (2026-11-29). */
 export const CONFIG_DIR_NAME = "phonepilot";
@@ -38,6 +36,10 @@ export interface RunnerConfig {
   /** ANTHROPIC_API_KEY was set (env or file); it is ignored. */
   apiKeyIgnored: boolean;
 }
+
+/** The config error when no hub is configured (env or runner.env). */
+export const HUB_BASE_URL_MISSING = "HUB_BASE_URL isn't set. Run `npx phonepilot runner` (it writes ~/.config/phonepilot/runner.env), "
+  + "or add HUB_BASE_URL=https://… there yourself.";
 
 export type ConfigResult = { ok: true; config: RunnerConfig } | { ok: false; error: string };
 
@@ -102,7 +104,9 @@ export function loadConfig(opts: LoadConfigOptions): ConfigResult {
   for (const [k, v] of Object.entries(procEnv)) if (v !== undefined && v !== "") env[k] = v;
   const get = (k: string): string | undefined => env[k]?.trim() || undefined;
 
-  const hubBaseUrl = (get("HUB_BASE_URL") ?? DEFAULT_HUB_BASE_URL).replace(/\/+$/, "");
+  const rawHub = get("HUB_BASE_URL");
+  if (!rawHub) return { ok: false, error: HUB_BASE_URL_MISSING };
+  const hubBaseUrl = rawHub.replace(/\/+$/, "");
   if (!/^https?:\/\/[^/]+/.test(hubBaseUrl)) return { ok: false, error: `HUB_BASE_URL must be an http(s) URL, got "${hubBaseUrl}"` };
 
   let internalToken = get("INTERNAL_TOKEN");

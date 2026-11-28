@@ -2,7 +2,8 @@ import { env, exports } from "cloudflare:workers";
 import { CreateRigResponse, hubErrorCode } from "@phonepilot/contracts";
 import { describe, expect, it } from "vitest";
 import { hubFor } from "../../src/hub/client.js";
-import { APPLE_APP_SITE_ASSOCIATION } from "../../src/routes/wellKnown.js";
+import { type Env, withJsonErrors } from "../../src/env.js";
+import { AASA_PATH, appleAppSiteAssociation, appleAppSiteAssociationBody, ASSETLINKS_PATH, assetLinks } from "../../src/routes/wellKnown.js";
 import { openPhone, sleep } from "../hub/sockets.js";
 import { api, BASE, createRig } from "./helpers.js";
 
@@ -84,14 +85,20 @@ describe("platform from the phone's hello", () => {
   });
 });
 
+const ctx = {} as ExecutionContext;
+const wellKnown = (handler: (req: Request, e: Env) => Response, path: string, vars: Partial<Env>, method = "GET") =>
+  withJsonErrors(async (req, e) => handler(req, e))(new Request(`${BASE}${path}`, { method }), { ...env, ...vars }, ctx);
+
 describe("/.well-known/apple-app-site-association", () => {
-  it("is served by the Worker as application/json without Access", async () => {
+  it("is served by the Worker as application/json without Access, from APPLE_APP_IDS", async () => {
     const res = await exports.default.fetch(`${BASE}/.well-known/apple-app-site-association`);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toMatch(/^application\/json/);
-    const body = await res.json();
-    expect(body).toEqual(APPLE_APP_SITE_ASSOCIATION);
-    expect(body).toEqual({ applinks: { details: [{ appIDs: ["B2AA43A5CZ.com.scalexy.espauto.phonebridge"], components: [{ "/": "/pair*" }] }] } });
+    // vitest.config.ts: "ABCDE12345.…, ,FGHIJ67890.…" → trimmed, the empty entry dropped.
+    expect(await res.json()).toEqual({ applinks: { details: [{
+      appIDs: ["ABCDE12345.dev.phonepilot.example.phonebridge", "FGHIJ67890.dev.phonepilot.example.phonebridge"],
+      components: [{ "/": "/pair*" }],
+    }] } });
   });
 
   it("HEAD works; other methods → 405", async () => {
@@ -99,5 +106,51 @@ describe("/.well-known/apple-app-site-association", () => {
     expect(head.status).toBe(200);
     expect(head.headers.get("content-type")).toMatch(/^application\/json/);
     expect((await exports.default.fetch(`${BASE}/.well-known/apple-app-site-association`, { method: "POST" })).status).toBe(405);
+  });
+
+  it.each(["", " , "])("APPLE_APP_IDS %j → 404 not_found", async (ids) => {
+    const res = await wellKnown(appleAppSiteAssociation, AASA_PATH, { APPLE_APP_IDS: ids });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ error: "not_found" });
+  });
+
+  it("builds the body from one app ID", () => {
+    expect(appleAppSiteAssociationBody({ APPLE_APP_IDS: " T1.a.b ", ANDROID_PACKAGE: "", ANDROID_CERT_SHA256: "" }))
+      .toEqual({ applinks: { details: [{ appIDs: ["T1.a.b"], components: [{ "/": "/pair*" }] }] } });
+  });
+});
+
+describe("/.well-known/assetlinks.json", () => {
+  it("is served by the Worker as application/json without Access, from ANDROID_PACKAGE + ANDROID_CERT_SHA256", async () => {
+    const res = await exports.default.fetch(`${BASE}/.well-known/assetlinks.json`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/^application\/json/);
+    expect(await res.json()).toEqual([{
+      relation: ["delegate_permission/common.handle_all_urls"],
+      target: {
+        namespace: "android_app",
+        package_name: "dev.phonepilot.app",
+        sha256_cert_fingerprints: [
+          "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99",
+          "11:22:33:44:55:66:77:88:99:00:AA:BB:CC:DD:EE:FF:11:22:33:44:55:66:77:88:99:00:AA:BB:CC:DD:EE:FF",
+        ],
+      },
+    }]);
+  });
+
+  it("HEAD works; other methods → 405", async () => {
+    expect((await exports.default.fetch(`${BASE}/.well-known/assetlinks.json`, { method: "HEAD" })).status).toBe(200);
+    expect((await exports.default.fetch(`${BASE}/.well-known/assetlinks.json`, { method: "PUT" })).status).toBe(405);
+  });
+
+  it.each([
+    ["no package", { ANDROID_PACKAGE: "" }],
+    ["no fingerprints", { ANDROID_CERT_SHA256: "" }],
+    ["blank fingerprints", { ANDROID_CERT_SHA256: " ,, " }],
+    ["neither", { ANDROID_PACKAGE: " ", ANDROID_CERT_SHA256: "" }],
+  ])("%s → 404 not_found", async (_, vars) => {
+    const res = await wellKnown(assetLinks, ASSETLINKS_PATH, vars);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ error: "not_found" });
   });
 });

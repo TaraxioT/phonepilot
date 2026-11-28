@@ -1,6 +1,6 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { verifyRigToken } from "../../src/auth.js";
+import { requireAccess, verifyRigToken } from "../../src/auth.js";
 import { accessJwt, api, BASE, createRig, internal } from "./helpers.js";
 
 describe("auth", () => {
@@ -21,6 +21,19 @@ describe("auth", () => {
   ])("api with %s → 401", async (_, claims) => {
     const res = await exports.default.fetch(`${BASE}/api/rigs`, { headers: { "Cf-Access-Jwt-Assertion": await accessJwt(claims) } });
     expect(res.status).toBe(401);
+  });
+
+  it("ACCESS_AUD may list several AUD tags; a token whose aud includes any of them passes", async () => {
+    const req = async (aud: string[]) => new Request(`${BASE}/api/rigs`, { headers: { "Cf-Access-Jwt-Assertion": await accessJwt({ aud }) } });
+    const several = { ...env, ACCESS_AUD: "old-hostname-aud, test-access-aud ,," };
+    await expect(requireAccess(await req(["test-access-aud"]), several)).resolves.toEqual({ email: "owner@example.com" });
+    await expect(requireAccess(await req(["old-hostname-aud"]), several)).resolves.toEqual({ email: "owner@example.com" });
+    await expect(requireAccess(await req(["unrelated", "old-hostname-aud"]), several)).resolves.toBeTruthy();
+    await expect(requireAccess(await req(["someone-else"]), several)).rejects.toThrow(/wrong audience/);
+    // A token can't sneak in on the separator or on an empty entry.
+    await expect(requireAccess(await req(["old-hostname-aud, test-access-aud"]), several)).rejects.toThrow(/wrong audience/);
+    await expect(requireAccess(await req([""]), several)).rejects.toThrow(/wrong audience/);
+    await expect(requireAccess(await req(["test-access-aud"]), { ...env, ACCESS_AUD: "" })).rejects.toThrow(/wrong audience/);
   });
 
   it("api with a tampered signature → 401", async () => {

@@ -13,9 +13,16 @@ export interface Env {
   ASSETS: Fetcher;
   /** Public origin of this Worker; the local agent runner calls /internal/* here. */
   HUB_BASE_URL: string;
+  /** Comma-separated "<TEAMID>.<bundle id>" iOS app IDs for apple-app-site-association; empty → 404 there. */
+  APPLE_APP_IDS: string;
+  /** Android applicationId for assetlinks.json; empty → 404 there. */
+  ANDROID_PACKAGE: string;
+  /** Comma-separated SHA-256 signing-cert fingerprints (AA:BB:…) for assetlinks.json; empty → 404 there. */
+  ANDROID_CERT_SHA256: string;
   // Secrets
   INTERNAL_TOKEN: string;
   ACCESS_TEAM_DOMAIN: string;
+  /** One or more Access application AUD tags, comma-separated; a token matching any of them passes. */
   ACCESS_AUD: string;
 }
 

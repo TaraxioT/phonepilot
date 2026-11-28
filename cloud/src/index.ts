@@ -5,7 +5,7 @@ import { handleScheduled } from "./recipes/scheduler.js";
 import { handleApi } from "./routes/api.js";
 import { handleApp } from "./routes/app.js";
 import { handleInternal } from "./routes/internal.js";
-import { AASA_PATH, appleAppSiteAssociation } from "./routes/wellKnown.js";
+import { AASA_PATH, appleAppSiteAssociation, ASSETLINKS_PATH, assetLinks } from "./routes/wellKnown.js";
 import { handleWs } from "./routes/ws.js";
 
 export { AgentRunner } from "./agent/AgentRunner.js";
@@ -24,8 +24,9 @@ const route = withJsonErrors(async (req, env, ctx) => {
   if (pathname.startsWith("/api/")) return handleApi(req, env, ctx);
   // Phone app API: phone-token auth, outside Cloudflare Access (contracts/src/setup.ts APP_ROUTES).
   if (pathname.startsWith("/app/")) return handleApp(req, env, ctx);
-  // Public (Access bypass), Worker-first so it gets content-type application/json.
-  if (pathname === AASA_PATH) return appleAppSiteAssociation(req);
+  // Public (Access bypass), Worker-first: built from this deployment's vars, served as application/json.
+  if (pathname === AASA_PATH) return appleAppSiteAssociation(req, env);
+  if (pathname === ASSETLINKS_PATH) return assetLinks(req, env);
   return env.ASSETS.fetch(req);
 });
 

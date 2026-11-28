@@ -1,7 +1,7 @@
 // Simulator end-to-end (task A5; X3 step 1 with E2E_ORIGIN). Opt-in: E2E=1 and the secrets in e2eHarness.ts. Real API
 // calls, costs cents.
 //   pnpm --filter @phonepilot/agent test:e2e                                          (wrangler dev)
-//   E2E_ORIGIN=https://esp-auto.mathew.workers.dev pnpm --filter @phonepilot/agent test:e2e   (deployed Worker)
+//   E2E_ORIGIN=https://phonepilot.example.com pnpm --filter @phonepilot/agent test:e2e   (deployed Worker)
 // Seeds a throwaway rig and a run, connects sim-bridge and sim-phone (tools/sim/frames/ios-home), then runs the real runner
 // in-process against the Worker's /internal API.
 import type { Frame, FrameOptions, RunEvent, StartAgentRun } from "@phonepilot/contracts";

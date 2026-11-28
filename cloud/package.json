@@ -7,7 +7,7 @@
     "test": "node scripts/ensure-web-dist.mjs && vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "dev": "node scripts/ensure-web-dist.mjs && wrangler dev",
-    "deploy": "pnpm --filter @phonepilot/web build && wrangler deploy"
+    "deploy": "pnpm --dir .. phonepilot deploy"
   },
   "dependencies": {
     "@phonepilot/contracts": "workspace:*",
