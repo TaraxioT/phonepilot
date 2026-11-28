@@ -275,7 +275,7 @@ function Conversation({ phone, allPhones }: { phone: PhoneSummary; allPhones: Ph
         <>
           {!wide ? <div className="panel-scrim" onClick={() => setOverlayPanel(false)} aria-hidden /> : null}
           <RightPanel phone={phone} onAttach={() => shell.attach(phone.id)}
-            onUsb={() => shell.attach(phone.id, { usb: true })} onClose={togglePanel} />
+            onUsb={() => shell.attach(phone.id, { usb: true })} onFirmware={() => shell.firmware(phone.id)} onClose={togglePanel} />
         </>
       ) : null}
     </div>

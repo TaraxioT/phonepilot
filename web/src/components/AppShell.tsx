@@ -8,13 +8,23 @@ import { getPanelOpen, getLastPhone, setPanelOpen } from "../prefs";
 import { AddPhoneSheet } from "./AddPhoneSheet";
 import { AttachSheet } from "./AttachSheet";
 import { focusComposer, modKey } from "./Composer";
+import { FirmwareSheet } from "./FirmwareSheet";
 import { sheetOpen } from "./Sheet";
 import { Sidebar } from "./Sidebar";
 import { Switcher, type SwitcherCommand } from "./Switcher";
 
-/** `usb`: open Attach Clicker straight into setting the Clicker up over USB. */
-type Shell = { addPhone: () => void; attach: (phoneId: string, opts?: { usb?: boolean }) => void; switcher: () => void };
-const ShellContext = createContext<Shell>({ addPhone: () => undefined, attach: () => undefined, switcher: () => undefined });
+/**
+ * `usb`: open Attach Clicker straight into setting the Clicker up over USB; `reuse`: and connect on the port the
+ * firmware installer just used. `firmware`: Install or update firmware (from a phone's page, it can carry on to Set up
+ * over USB for that phone).
+ */
+type Shell = {
+  addPhone: () => void;
+  attach: (phoneId: string, opts?: { usb?: boolean; reuse?: boolean }) => void;
+  firmware: (phoneId?: string) => void;
+  switcher: () => void;
+};
+const ShellContext = createContext<Shell>({ addPhone: () => undefined, attach: () => undefined, firmware: () => undefined, switcher: () => undefined });
 export const useShell = () => useContext(ShellContext);
 
 /** Fired on window to stop the task on the open phone (⌘.). */
@@ -42,14 +52,20 @@ export function AppShell() {
   const location = useLocation();
   const compact = useCompact();
   const [adding, setAdding] = useState(false);
-  const [attachFor, setAttachFor] = useState<{ id: string; usb: boolean } | null>(null);
+  const [attachFor, setAttachFor] = useState<{ id: string; usb: boolean; reuse?: boolean } | null>(null);
+  const [firmwareFor, setFirmwareFor] = useState<{ phoneId?: string } | null>(null);
   const [switcher, setSwitcher] = useState(false);
   const list = phones.data?.phones ?? [];
 
   const openPhone = useCallback((phoneId: string) => navigate(`/phones/${encodeURIComponent(phoneId)}`), [navigate]);
   useLiveSync(openPhone);
 
-  const shell = useMemo<Shell>(() => ({ addPhone: () => setAdding(true), attach: (id, opts) => setAttachFor({ id, usb: !!opts?.usb }), switcher: () => setSwitcher(true) }), []);
+  const shell = useMemo<Shell>(() => ({
+    addPhone: () => setAdding(true),
+    attach: (id, opts) => setAttachFor({ id, usb: !!opts?.usb, reuse: !!opts?.reuse }),
+    firmware: (phoneId) => setFirmwareFor({ phoneId }),
+    switcher: () => setSwitcher(true),
+  }), []);
 
   const newTask = useCallback(() => {
     const onPhone = location.pathname.startsWith("/phones/");
@@ -105,7 +121,14 @@ export function AppShell() {
         </main>
       </div>
       {adding ? <AddPhoneSheet onClose={() => setAdding(false)} /> : null}
-      {attachPhone ? <AttachSheet key={attachPhone.id} phone={attachPhone} usb={attachFor?.usb} onClose={() => setAttachFor(null)} /> : null}
+      {attachPhone ? <AttachSheet key={attachPhone.id} phone={attachPhone} usb={attachFor?.usb} reuse={attachFor?.reuse} onClose={() => setAttachFor(null)} /> : null}
+      {firmwareFor ? (
+        <FirmwareSheet onClose={() => setFirmwareFor(null)} onContinue={firmwareFor.phoneId ? () => {
+          const id = firmwareFor.phoneId!;
+          setFirmwareFor(null);
+          setAttachFor({ id, usb: true, reuse: true });
+        } : undefined} />
+      ) : null}
       {switcher ? <Switcher phones={list} commands={commands} onPhone={openPhone} onClose={() => setSwitcher(false)} /> : null}
     </ShellContext.Provider>
   );

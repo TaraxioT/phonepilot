@@ -9,8 +9,11 @@ import type { MockDb } from "./db";
 import type { MockHubs } from "./handlers";
 import type { Simulator } from "./sim";
 
-/** What is plugged in: a brand-new Clicker, one of the account's (offline), or one too old to answer. */
-export type UsbPlug = "new" | "known" | "old";
+/**
+ * What is plugged in: a brand-new Clicker, one of the account's (offline), one too old to answer, or a blank (erased)
+ * one that restarts in a loop, so its USB drops a moment after the port opens and it never answers.
+ */
+export type UsbPlug = "new" | "known" | "old" | "blank";
 
 /** The firmware the simulated hub has (what /firmware/manifest.json would say). */
 export const SIM_LATEST_FW = "0.3.7";
@@ -45,7 +48,7 @@ export class SimUsbClicker implements SetupLink {
     const hex = known?.name.match(/([0-9A-F]{4})$/)?.[1] ?? "7E09";
     // A new Keyboard runs fw 0.3.7 and calls itself "Phonepilot Keyboard XXXX"; a known one is still on 0.3.4 ("Clicker-XXXX").
     const fw = installed ?? (plug === "old" ? "0.3.0" : known ? "0.3.4" : "0.3.7");
-    this.silent = plug === "old" && !installed;
+    this.silent = (plug === "old" || plug === "blank") && !installed;
     this.st = { fw, mode: "touch", wifi: known ? "failed" : "unset", server: known ? "unreachable" : "unset",
       bleConnected: false, name: fw === "0.3.7" ? `Phonepilot Keyboard ${hex}` : `Clicker-${hex}`, pairing: false,
       ...(known ? { rigId: known.id, ssid: "Old network", err: "no_ap" } : {}) };
@@ -53,6 +56,8 @@ export class SimUsbClicker implements SetupLink {
       known.online = false;
       this.hubs.pushStatus(known.id);
     }
+    // No firmware: it restarts every couple of seconds, and each restart drops its built-in USB.
+    if (plug === "blank" && !installed) this.later(1_200, () => this.unplug());
   }
 
   private later(ms: number, fn: () => void) {
@@ -218,6 +223,8 @@ export class SimUsbPort {
   /** What the hub has and how to install it, like flash.ts webFirmware. */
   readonly firmware: UsbFirmware = {
     latest: async () => ({ version: SIM_LATEST_FW }),
+    // The simulated port list has one entry: what the panel says is plugged in.
+    pick: async () => undefined,
     install: (onProgress) => this.install(onProgress),
     reopen: () => this.reopen(),
   };

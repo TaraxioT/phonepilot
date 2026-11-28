@@ -10,7 +10,8 @@ import { errorText } from "../errors";
 import { usbFirmware } from "../flash";
 import { finishOnPhone } from "../phones";
 import { openClickerLink, usbOpenerTiming, usbSupported } from "../serial";
-import { canJoin, PAIRING_MS, type UsbSetup as UsbSetupFlow, UsbSetup, type UsbState, WORDS } from "../usbSetup";
+import { canJoin, PAIRING_MS, type UsbSetup as UsbSetupFlow, UsbSetup, type UsbStage, type UsbState, WORDS } from "../usbSetup";
+import { FirmwarePanel, FlashProgressView } from "./FirmwareSheet";
 import { SetupSteps } from "./SetupSteps";
 import { Sheet } from "./Sheet";
 import { Button, ClickerGlyph, type StampState } from "./ui";
@@ -53,12 +54,16 @@ export function usbChecklist(phone: PhoneSummary, local: UsbState["local"], clic
   return out;
 }
 
-export function AttachSheet({ phone, usb: startUsb, onClose }: { phone: PhoneSummary; usb?: boolean; onClose: () => void }) {
+/**
+ * `usb`: open straight into setting the Keyboard up over USB. `reuse`: and connect at once on the port the firmware
+ * installer just used (Install or update firmware → Set up over USB).
+ */
+export function AttachSheet({ phone, usb: startUsb, reuse, onClose }: { phone: PhoneSummary; usb?: boolean; reuse?: boolean; onClose: () => void }) {
   const clickers = useClickers();
   const phones = usePhones();
   const attach = useAttach(phone.id);
   const list = clickers.data?.clickers ?? [];
-  const [mode, setMode] = useState<"pick" | "usb">(startUsb ? "usb" : "pick");
+  const [mode, setMode] = useState<"pick" | "usb" | "firmware">(startUsb || reuse ? "usb" : "pick");
   const usb = useUsbSetup(phone);
   const canUsb = usbSupported();
   const ready = !!usb.state && usb.state.stage.k === "phone" && phoneReady(phone, usb.state.clickerId);
@@ -67,11 +72,28 @@ export function AttachSheet({ phone, usb: startUsb, onClose }: { phone: PhoneSum
     setMode("usb");
     void usb.flow().start();
   };
+  const continueOnPort = () => {
+    setMode("usb");
+    void usb.flow().start({ reuse: true });
+  };
+  useEffect(() => {
+    if (reuse && usbSupported()) void usb.flow().start({ reuse: true });
+    // only when the sheet opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const noSerial = (
     <p className="muted" role="note">
       This browser can't reach a Phonepilot Keyboard over USB. Use Chrome or Edge on a computer, or finish on the phone: open Phonepilot on {phone.name} and tap Attach Phonepilot Keyboard.
     </p>
   );
+
+  if (mode === "firmware") {
+    return (
+      <Sheet title="Install or update firmware" onClose={onClose}>
+        <FirmwarePanel onContinue={continueOnPort} onDone={() => setMode("usb")} />
+      </Sheet>
+    );
+  }
 
   if (mode === "usb") {
     return (
@@ -79,7 +101,7 @@ export function AttachSheet({ phone, usb: startUsb, onClose }: { phone: PhoneSum
         <p className="sheet-lede">
           This computer puts the Phonepilot Keyboard on Wi-Fi and gets it online. The last step is one tap on {phone.name}, where Bluetooth asks to connect.
         </p>
-        {canUsb ? <UsbPanel phone={phone} state={usb.state} flow={usb.flow} ready={ready} /> : noSerial}
+        {canUsb ? <UsbPanel phone={phone} state={usb.state} flow={usb.flow} ready={ready} onFirmware={() => setMode("firmware")} /> : noSerial}
       </Sheet>
     );
   }
@@ -98,6 +120,7 @@ export function AttachSheet({ phone, usb: startUsb, onClose }: { phone: PhoneSum
             <>
               <p className="muted">Plug the Phonepilot Keyboard into this computer with a USB cable and set it up here.</p>
               <Button kind="primary" onClick={startUsbNow}>Set up over USB</Button>
+              <Button kind="ghost" onClick={() => setMode("firmware")}>New or blank Keyboard? Install the firmware first</Button>
               <p className="muted">Or open Phonepilot on {phone.name} and tap Attach Phonepilot Keyboard. It sets the new Keyboard up over Bluetooth.</p>
             </>
           ) : (
@@ -130,7 +153,12 @@ export function AttachSheet({ phone, usb: startUsb, onClose }: { phone: PhoneSum
       {list.length ? (
         <div className="usb-offer">
           <p className="muted">A new Phonepilot Keyboard, or one that's offline? Plug it into this computer and set it up here.</p>
-          {canUsb ? <Button kind="secondary" onClick={startUsbNow}>Set up over USB</Button> : noSerial}
+          {canUsb ? (
+            <>
+              <Button kind="secondary" onClick={startUsbNow}>Set up over USB</Button>
+              <Button kind="ghost" onClick={() => setMode("firmware")}>New or blank Keyboard? Install the firmware first</Button>
+            </>
+          ) : noSerial}
         </div>
       ) : null}
     </Sheet>
@@ -175,7 +203,15 @@ function useUsbSetup(phone: PhoneSummary) {
   return { state, flow };
 }
 
-function UsbPanel({ phone, state, flow, ready }: { phone: PhoneSummary; state: UsbState | null; flow: () => UsbSetupFlow; ready: boolean }) {
+/** The sentence for a Keyboard that never answered. */
+function noAnswerWords(stage: Extract<UsbStage, { k: "no_answer" }>, phone: PhoneSummary): string {
+  if (stage.why === "dropped") return stage.firmware ? WORDS.restarting : WORDS.droppedNoFirmware;
+  if (stage.why === "unopened") return stage.firmware ? WORDS.unopened : WORDS.cantOpen;
+  return stage.firmware ? WORDS.noFirmware : WORDS.needsUpdate(phone.name);
+}
+
+function UsbPanel({ phone, state, flow, ready, onFirmware }: { phone: PhoneSummary; state: UsbState | null; flow: () => UsbSetupFlow;
+  ready: boolean; onFirmware: () => void }) {
   const stage = state?.stage ?? { k: "idle" as const };
   const records = usbChecklist(phone, state?.local ?? {}, state?.clickerId ?? null);
   const atPhone = stage.k === "phone";
@@ -205,6 +241,7 @@ function UsbPanel({ phone, state, flow, ready }: { phone: PhoneSummary; state: U
         <div className="usb-step">
           <p>Plug the Phonepilot Keyboard into this computer with a USB cable. Then choose it in the list your browser shows.</p>
           <Button kind="primary" onClick={() => void flow().start()}>Choose the Phonepilot Keyboard</Button>
+          <Button kind="ghost" onClick={onFirmware}>New or blank Keyboard? Install the firmware first</Button>
         </div>
       ) : null}
       {stage.k === "choosing" ? <p className="muted" role="status">Choose the Phonepilot Keyboard in the list your browser shows.</p> : null}
@@ -220,18 +257,10 @@ function UsbPanel({ phone, state, flow, ready }: { phone: PhoneSummary; state: U
           </div>
         </div>
       ) : null}
-      {stage.k === "flashing" ? (
-        <div className="usb-step usb-flash">
-          <p role="status">{WORDS.flashing[stage.phase]}</p>
-          <div className="flash-bar" role="progressbar" aria-label="Installing the firmware" aria-valuemin={0} aria-valuemax={100} aria-valuenow={stage.pct}>
-            <span style={{ width: `${stage.pct}%` }} />
-          </div>
-          <p className="muted"><span className="flash-pct">{stage.pct}%</span> · {WORDS.keepPlugged}</p>
-        </div>
-      ) : null}
+      {stage.k === "flashing" ? <FlashProgressView phase={stage.phase} pct={stage.pct} /> : null}
       {stage.k === "no_answer" ? (
         <div className="usb-step">
-          <p className="inline-error" role="alert">{stage.firmware ? WORDS.noFirmware : WORDS.needsUpdate(phone.name)}</p>
+          <p className="inline-error" role="alert">{noAnswerWords(stage, phone)}</p>
           {stage.firmware ? (
             <div className="card-actions">
               <Button kind="primary" onClick={() => void flow().installFirmware()}>Install Phonepilot firmware</Button>

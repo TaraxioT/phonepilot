@@ -130,9 +130,9 @@ export function DevPanel({ mock, scenario, onScenario }: { mock: Mock; scenario:
       <button type="button" style={btn} onClick={() => sim.addClicker()}>Set up a new Phonepilot Keyboard</button>
 
       <p style={small}>USB (Set up over USB)</p>
-      {(["new", "known", "old"] as const).map((k) => (
+      {(["new", "known", "old", "blank"] as const).map((k) => (
         <button key={k} type="button" style={{ ...btn, borderColor: usb.plug === k ? "#2BD576" : "#8AB4FF" }} onClick={() => usb.setPlug(k)}>
-          Plug in: {k === "new" ? "a brand-new Phonepilot Keyboard" : k === "known" ? "your Phonepilot Keyboard (offline, firmware 0.3.4: offers an update)" : "a Keyboard on old firmware (no answer: install firmware)"}
+          Plug in: {k === "new" ? "a brand-new Phonepilot Keyboard" : k === "known" ? "your Phonepilot Keyboard (offline, firmware 0.3.4: offers an update)" : k === "old" ? "a Keyboard on old firmware (no answer: install firmware)" : "an erased Keyboard (restarts in a loop: install firmware)"}
         </button>
       ))}
       {usb.current ? <button type="button" style={btn} onClick={() => usb.unplug()}>Pull the USB cable</button> : null}

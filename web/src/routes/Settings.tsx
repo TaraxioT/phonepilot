@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { useRunner } from "../api";
+import { useShell } from "../components/AppShell";
 import { InstallButton } from "../components/InstallButton";
 import { PageHead } from "../components/Page";
 import { Button, Card, StatusDot } from "../components/ui";
 import { askForNotifications, notificationPermission } from "../notify";
+import { usbSupported } from "../serial";
 import { setTheme, type Theme, useTheme } from "../prefs";
 
 const THEMES: Array<{ value: Theme; label: string }> = [
@@ -16,6 +18,7 @@ export function Settings() {
   const theme = useTheme();
   const runner = useRunner();
   const [permission, setPermission] = useState(notificationPermission);
+  const shell = useShell();
   return (
     <div className="page">
       <PageHead title="Settings" />
@@ -50,6 +53,14 @@ export function Settings() {
                 </div>
               </>
             )}
+        </Card>
+        <Card label="Phonepilot Keyboard">
+          <p>Install or update the Phonepilot Keyboard's firmware over USB. Use it for a new or erased Keyboard, or one that keeps restarting. You don't need a phone for this.</p>
+          {usbSupported() ? (
+            <div className="card-actions"><Button kind="secondary" onClick={() => shell.firmware()}>Install or update firmware</Button></div>
+          ) : (
+            <p className="muted" role="note">Use Chrome or Edge on a computer to install firmware over USB.</p>
+          )}
         </Card>
         <Card label="Desktop app">
           <p>Desktop app coming soon.</p>

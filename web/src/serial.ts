@@ -304,8 +304,11 @@ export async function openSerialLink(port: SerialPortLike, serial: SerialLike | 
 /** The port openUsb picked last, and what it said it is: the firmware installer uses it, and reopenUsb finds it again. */
 let picked: { port: SerialPortLike; info: UsbPortInfo } | null = null;
 
-/** Asks the person to pick the Clicker's port, then opens it. Call it straight from a click (the browser needs that). */
-export async function openUsb(): Promise<SetupLink> {
+/**
+ * Asks the person to pick the Clicker's port and remembers it, without opening it (the firmware installer opens it
+ * itself). Call it straight from a click (the browser needs that). Throws UsbCancelled when nothing was picked.
+ */
+export async function pickUsbPort(): Promise<SerialPortLike> {
   const serial = webSerial();
   if (!serial) throw new Error("no Web Serial");
   let port: SerialPortLike;
@@ -316,7 +319,13 @@ export async function openUsb(): Promise<SetupLink> {
     throw e;
   }
   picked = { port, info: portInfo(port) };
-  return openSerialLink(port, serial);
+  return port;
+}
+
+/** Asks the person to pick the Clicker's port, then opens it. Call it straight from a click (the browser needs that). */
+export async function openUsb(): Promise<SetupLink> {
+  const port = await pickUsbPort();
+  return openSerialLink(port, webSerial());
 }
 
 function portInfo(port: SerialPortLike): UsbPortInfo {
@@ -369,6 +378,34 @@ export async function reopenUsb(timeoutMs: number, { everyMs = 500, firstMs = 1_
     }
     if (Date.now() + everyMs > until) throw lastError instanceof Error ? lastError : new Error("not back");
     await new Promise((r) => setTimeout(r, everyMs));
+  }
+}
+
+/**
+ * The picked Keyboard's port as it is now, without opening it: the same object when the page still has it, else one
+ * with the same USB ids (it came back as a new object after dropping off). Looks every 250 ms for up to `timeoutMs`.
+ */
+export async function findUsbPort(timeoutMs: number, serial: SerialLike | null = webSerial()): Promise<SerialPortLike | null> {
+  if (!picked) return null;
+  const want = picked;
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    let ports: SerialPortLike[] = [];
+    try {
+      ports = (await serial?.getPorts?.()) ?? [want.port];
+    } catch {
+      ports = [want.port];
+    }
+    const found = ports.find((p) => p === want.port) ?? ports.find((p) => {
+      const i = portInfo(p);
+      return i.usbVendorId === want.info.usbVendorId && i.usbProductId === want.info.usbProductId;
+    });
+    if (found) {
+      picked = { port: found, info: portInfo(found) };
+      return found;
+    }
+    if (Date.now() + 250 > until) return null;
+    await new Promise((r) => setTimeout(r, 250));
   }
 }
 

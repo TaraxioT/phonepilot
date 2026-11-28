@@ -2,14 +2,17 @@
 // itself against a stand-in esptool-js (which parts go where, the flash settings, and that a bad image is never written).
 import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { boardFor, fetchFirmwareManifest, FirmwareError, type FirmwareManifest, installFirmware, olderThan } from "../src/flash";
-import type { SerialPortLike } from "../src/serial";
+import { boardFor, fetchFirmwareManifest, FirmwareError, type FirmwareManifest, installFirmware, olderThan, webFirmware } from "../src/flash";
+import { forgetUsbPort, type SerialPortLike } from "../src/serial";
 
 // ── a stand-in esptool-js ──
 const esp = vi.hoisted(() => ({
   chipName: "ESP32-S3",
   flashSize: "4MB" as string | undefined,
   mainFails: false,
+  /** main() fails this many more times, then works (a Keyboard restarting in a loop). */
+  mainFailsLeft: 0,
+  devices: [] as unknown[],
   calls: [] as string[],
   writeOptions: null as null | Record<string, unknown>,
   loaderOptions: null as null | Record<string, unknown>,
@@ -20,6 +23,7 @@ vi.mock("esptool-js", () => {
   class Transport {
     constructor(readonly device: unknown, readonly tracing: boolean) {
       esp.calls.push("transport");
+      esp.devices.push(device);
     }
     async setDTR(v: boolean) {
       esp.signals.push(["dtr", v]);
@@ -39,6 +43,10 @@ vi.mock("esptool-js", () => {
     async main() {
       esp.calls.push("main");
       if (esp.mainFails) throw new Error("Failed to connect with the device");
+      if (esp.mainFailsLeft > 0) {
+        esp.mainFailsLeft--;
+        throw new Error("Failed to connect with the device");
+      }
       this.chip = { CHIP_NAME: esp.chipName };
       return `${esp.chipName} (QFN56) (revision v0.2)`;
     }
@@ -104,6 +112,8 @@ beforeEach(() => {
   esp.chipName = "ESP32-S3";
   esp.flashSize = "4MB";
   esp.mainFails = false;
+  esp.mainFailsLeft = 0;
+  esp.devices = [];
   esp.calls = [];
   esp.writeOptions = null;
   esp.loaderOptions = null;
@@ -248,7 +258,57 @@ describe("installing", () => {
   it("no bootloader answering: fails, lets the port go, and doesn't try to restart what it never reached", async () => {
     esp.mainFails = true;
     const err = await installFirmware(port(), MANIFEST, () => undefined, { fetchFn: fakeFetch().fn }).catch((e: unknown) => e);
-    expect((err as FirmwareError).kind).toBe("failed");
+    expect((err as FirmwareError).kind).toBe("connect");
     expect(esp.calls).toEqual(["transport", "main", "disconnect"]);
+  });
+});
+
+describe("the hub's installer over Web Serial", () => {
+  function withSerial(first: SerialPortLike, later: () => SerialPortLike[]) {
+    const serial = Object.assign(new EventTarget(), { requestPort: vi.fn(async () => first), getPorts: vi.fn(async () => later()) });
+    Object.defineProperty(navigator, "serial", { configurable: true, value: serial });
+    return serial;
+  }
+  const serve = () => {
+    const files = { ...FILES, "manifest.json": new TextEncoder().encode(JSON.stringify(MANIFEST)) };
+    return fakeFetch(files);
+  };
+
+  it("picks the port without opening a setup link, and retries when a restarting Keyboard's port comes back as a new one", async () => {
+    const a = port();
+    const b = port();
+    withSerial(a, () => [b]);
+    try {
+      const f = serve();
+      const fw = webFirmware(f.fn);
+      expect(await fw.latest()).toEqual({ version: "0.3.7" });
+      await fw.pick();
+      esp.mainFailsLeft = 1;
+      const progress: string[] = [];
+      await fw.install((p) => progress.push(p.phase));
+      expect(esp.devices).toEqual([a, b]);
+      expect(esp.calls.filter((c) => c === "writeFlash")).toHaveLength(1);
+      expect(progress.at(-1)).toBe("restarting");
+    } finally {
+      delete (navigator as { serial?: unknown }).serial;
+      forgetUsbPort();
+    }
+  });
+
+  it("gives up after three tries at the bootloader, with the BOOT-button kind of failure", async () => {
+    const a = port();
+    withSerial(a, () => [a]);
+    try {
+      const fw = webFirmware(serve().fn);
+      await fw.pick();
+      esp.mainFails = true;
+      const err = await fw.install(() => undefined).catch((e: unknown) => e);
+      expect((err as FirmwareError).kind).toBe("connect");
+      expect(esp.calls.filter((c) => c === "main")).toHaveLength(3);
+      expect(esp.calls).not.toContain("writeFlash");
+    } finally {
+      delete (navigator as { serial?: unknown }).serial;
+      forgetUsbPort();
+    }
   });
 });

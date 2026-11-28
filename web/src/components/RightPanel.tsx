@@ -14,7 +14,7 @@ import { RemoteScreen } from "./RemoteScreen";
 import { Sheet } from "./Sheet";
 import { Button, Card, ClickerGlyph, StatusDot } from "./ui";
 
-function ClickerCard({ phone, onAttach, onUsb }: { phone: PhoneSummary; onAttach: () => void; onUsb: () => void }) {
+function ClickerCard({ phone, onAttach, onUsb, onFirmware }: { phone: PhoneSummary; onAttach: () => void; onUsb: () => void; onFirmware?: () => void }) {
   const use = useUseClicker(phone.id);
   const detach = useDetach(phone.id);
   const [confirm, setConfirm] = useState(false);
@@ -79,6 +79,7 @@ function ClickerCard({ phone, onAttach, onUsb }: { phone: PhoneSummary; onAttach
       {error ? <p className="inline-error" role="alert">{errorText(error)}</p> : null}
       <div className="card-actions">
         {actions === "attach" ? <Button kind="primary" size="sm" onClick={onAttach}>Attach Phonepilot Keyboard</Button> : null}
+        {actions === "attach" && onFirmware && usbSupported() ? <Button kind="secondary" size="sm" onClick={onFirmware}>Install or update firmware</Button> : null}
         {usb ? <Button kind={c.state === "pending" ? "secondary" : "primary"} size="sm" onClick={onUsb}>Set up over USB</Button> : null}
         {actions === "use+detach" && !(update && c.state === "elsewhere") ? (
           <Button kind="primary" size="sm" busy={use.isPending} onClick={() => use.mutate()}>{use.isPending ? "Switching to this phone…" : "Use it here"}</Button>
@@ -162,8 +163,8 @@ function Details({ phone }: { phone: PhoneSummary }) {
   );
 }
 
-export function RightPanel({ phone, onAttach, onUsb, onClose }: {
-  phone: PhoneSummary; onAttach: () => void; onUsb: () => void; onClose: () => void;
+export function RightPanel({ phone, onAttach, onUsb, onFirmware, onClose }: {
+  phone: PhoneSummary; onAttach: () => void; onUsb: () => void; onFirmware?: () => void; onClose: () => void;
 }) {
   const navigate = useNavigate();
   return (
@@ -174,7 +175,7 @@ export function RightPanel({ phone, onAttach, onUsb, onClose }: {
       </header>
       <div className="panel-body">
         <RemoteScreen phone={phone} onExpand={() => navigate(`/phones/${encodeURIComponent(phone.id)}/screen`)} />
-        <ClickerCard phone={phone} onAttach={onAttach} onUsb={onUsb} />
+        <ClickerCard phone={phone} onAttach={onAttach} onUsb={onUsb} onFirmware={onFirmware} />
         {phone.clicker.state !== "none" ? <HomeCard phone={phone} /> : null}
         <Details phone={phone} />
       </div>

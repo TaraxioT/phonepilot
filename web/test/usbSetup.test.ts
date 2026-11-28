@@ -391,6 +391,7 @@ function fakeFirmware(o: { latest?: string | null; fail?: Error; reopen?: () => 
   const seen: FlashProgress[] = [];
   const fw: UsbFirmware = {
     latest: vi.fn(async () => (o.latest === null ? null : { version: o.latest ?? "0.3.7" })),
+    pick: vi.fn(async () => undefined),
     install: vi.fn(async (onProgress: (p: FlashProgress) => void) => {
       log.push("install");
       o.onInstall?.();
@@ -497,7 +498,7 @@ describe("updating the firmware over USB", () => {
     const { s, until } = setup(link, fakeApi().api, { firmware: firmware.fw });
     void s.start();
     await until("no_answer");
-    expect(s.get().stage).toEqual({ k: "no_answer", firmware: "0.3.7" });
+    expect(s.get().stage).toEqual({ k: "no_answer", why: "silent", firmware: "0.3.7" });
     expect(link.closed).toBe(true);
     void s.installFirmware();
     await until("wifi");
@@ -512,7 +513,7 @@ describe("updating the firmware over USB", () => {
     const { s, until } = setup(link, fakeApi().api, { firmware: firmware.fw });
     void s.start();
     await until("no_answer");
-    expect(s.get().stage).toEqual({ k: "no_answer", firmware: null });
+    expect(s.get().stage).toEqual({ k: "no_answer", why: "silent", firmware: null });
   });
 
   it("an install that fails says how to put the Keyboard in its bootloader by hand; a non-ESP32-S3 says so", async () => {
@@ -542,5 +543,88 @@ describe("updating the firmware over USB", () => {
     await until("lost");
     expect(s.get().stage).toEqual({ k: "lost", restarted: true });
     expect(firmware.log).toEqual(["install", "reopen"]);
+  });
+});
+
+describe("a Keyboard whose USB drops before it answers", () => {
+  it("dropped before the first status (an erased Keyboard restarting in a loop): no answer, with the install, not unplugged", async () => {
+    const link = new FakeLink();
+    link.silent = true;
+    const firmware = fakeFirmware();
+    const { s, stages, until } = setup(link, fakeApi().api, { firmware: firmware.fw });
+    void s.start();
+    await until("connecting");
+    link.pull();
+    await until("no_answer");
+    expect(s.get().stage).toEqual({ k: "no_answer", why: "dropped", firmware: "0.3.7" });
+    expect(stages).not.toContain("lost");
+    expect(WORDS.restarting).toBe("The Phonepilot Keyboard isn't running Phonepilot firmware yet (a blank or erased one keeps restarting). Install the firmware to carry on.");
+  });
+
+  it("dropped before the first status with no firmware to install: still no answer, never unplugged", async () => {
+    const link = new FakeLink();
+    link.silent = true;
+    const { s, until } = setup(link, fakeApi().api);
+    void s.start();
+    await until("connecting");
+    link.pull();
+    await until("no_answer");
+    expect(s.get().stage).toEqual({ k: "no_answer", why: "dropped", firmware: null });
+  });
+
+  it("dropped after it answered: unplugged, as before", async () => {
+    const link = new FakeLink({ fw: "0.3.7" });
+    behave(link);
+    const { s, until } = setup(link, fakeApi().api, { firmware: fakeFirmware().fw });
+    void s.start();
+    await until("wifi");
+    link.pull();
+    await until("lost");
+    expect(s.get().stage).toEqual({ k: "lost" });
+  });
+
+  it("a port that won't open: with firmware to install, no answer (unopened); without, the old sentence", async () => {
+    const opener = async (): Promise<SetupLink> => {
+      throw new DOMException("Failed to open serial port.", "NetworkError");
+    };
+    const a = setup(opener, fakeApi().api, { firmware: fakeFirmware().fw });
+    await a.s.start();
+    expect(a.s.get().stage).toEqual({ k: "no_answer", why: "unopened", firmware: "0.3.7" });
+    const b = setup(opener, fakeApi().api, { firmware: fakeFirmware({ latest: null }).fw });
+    await b.s.start();
+    expect(b.s.get().stage).toEqual({ k: "failed", message: WORDS.cantOpen });
+  });
+
+  it("dropped, then Install: installs on the picked port, reopens and carries on", async () => {
+    const link = new FakeLink();
+    link.silent = true;
+    const after = new FakeLink({ fw: "0.3.7", name: "Phonepilot Keyboard 7E09" });
+    behave(after);
+    const firmware = fakeFirmware({ reopen: async () => after });
+    const { s, until } = setup(link, fakeApi().api, { firmware: firmware.fw });
+    void s.start();
+    await until("connecting");
+    link.pull();
+    await until("no_answer");
+    void s.installFirmware();
+    await until("wifi");
+    expect(firmware.log).toEqual(["install", "reopen"]);
+  });
+
+  it("Set up over USB right after a firmware install connects on that port with no port list; if it isn't there, back to the start", async () => {
+    const after = new FakeLink({ fw: "0.3.7" });
+    behave(after);
+    const open = vi.fn(async (): Promise<SetupLink> => new FakeLink());
+    const firmware = fakeFirmware({ reopen: async () => after });
+    const { s, until } = setup(open, fakeApi().api, { firmware: firmware.fw });
+    void s.start({ reuse: true });
+    await until("wifi");
+    expect(open).not.toHaveBeenCalled();
+    expect(firmware.fw.reopen).toHaveBeenCalledTimes(1);
+
+    const g = setup(open, fakeApi().api, { firmware: fakeFirmware().fw });
+    await g.s.start({ reuse: true });
+    expect(g.s.get().stage).toEqual({ k: "idle" });
+    expect(open).not.toHaveBeenCalled();
   });
 });

@@ -216,6 +216,103 @@ describe("Attach Clicker over USB", () => {
     expect(port.current?.status).toMatchObject({ fw: "0.3.7", rigId: "clk_f429" });
   });
 
+  it("an erased Keyboard restarting in a loop drops its USB before answering: not 'unplugged', but the install", async () => {
+    const m = linkedPhone();
+    m.usb.setPlug("blank");
+    setUsbOpener(m.usb.opener);
+    const { user } = renderApp("/phones/ph_new");
+    const sheet = await openAttach(user);
+    await user.click(await within(sheet).findByRole("button", { name: "Set up over USB" }));
+    expect(await within(sheet).findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent(WORDS.restarting);
+    expect(sheet).not.toHaveTextContent("was unplugged");
+    expect(sheet.textContent).not.toMatch(BANNED);
+    await user.click(within(sheet).getByRole("button", { name: "Install Phonepilot firmware" }));
+    expect(await within(sheet).findByRole("form", { name: "Wi-Fi for the Phonepilot Keyboard" }, { timeout: 5000 })).toBeInTheDocument();
+    expect(m.usb.installs).toEqual([{ linkClosed: true }]);
+  });
+
+  it("from the Attach sheet: New or blank Keyboard? Install the firmware first, then Set up over USB on the same port", async () => {
+    const m = linkedPhone();
+    m.usb.setPlug("blank");
+    setUsbOpener(m.usb.opener);
+    const { user } = renderApp("/phones/ph_new");
+    let sheet = await openAttach(user);
+    // Next to Set up over USB (and on its first step): the install first.
+    await within(sheet).findByRole("button", { name: "Set up over USB" });
+    await user.click(within(sheet).getByRole("button", { name: "New or blank Keyboard? Install the firmware first" }));
+    sheet = await screen.findByRole("dialog", { name: "Install or update firmware" });
+    expect(await within(sheet).findByText(/This installs Phonepilot firmware 0\.3\.7\./)).toBeInTheDocument();
+    await user.click(within(sheet).getByRole("button", { name: "Choose the Phonepilot Keyboard" }));
+    expect(await within(sheet).findByText("Firmware 0.3.7 installed.", {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(sheet.textContent).not.toMatch(BANNED);
+    await user.click(within(sheet).getByRole("button", { name: "Set up over USB" }));
+    sheet = await screen.findByRole("dialog", { name: "Attach Phonepilot Keyboard" });
+    expect(await within(sheet).findByRole("form", { name: "Wi-Fi for the Phonepilot Keyboard" }, { timeout: 3000 })).toBeInTheDocument();
+    expect(m.usb.installs).toEqual([{ linkClosed: true }]);
+  });
+
+  it("the Keyboard card with no Keyboard offers Install or update firmware; done, it carries on to Set up over USB for this phone", async () => {
+    const m = linkedPhone();
+    const port = new SimUsbPort(m.db, m.hubs, m.sim, 0.2);
+    port.setPlug("blank");
+    setUsbOpener(port.opener);
+    const { user } = renderApp("/phones/ph_new");
+    await waitFor(() => expect(clickerCard()).toHaveTextContent("No Phonepilot Keyboard"));
+    await user.click(within(clickerCard()).getByRole("button", { name: "Install or update firmware" }));
+    let sheet = await screen.findByRole("dialog", { name: "Install or update firmware" });
+    expect(sheet).toHaveTextContent("You don't need a phone for this.");
+    await user.click(await within(sheet).findByRole("button", { name: "Choose the Phonepilot Keyboard" }));
+    const bar = await within(sheet).findByRole("progressbar", { name: "Installing the firmware" });
+    await waitFor(() => expect(Number(bar.getAttribute("aria-valuenow"))).toBeGreaterThan(0));
+    expect(sheet).toHaveTextContent("Keep it plugged in and keep this page open.");
+    expect(await within(sheet).findByText("Firmware 0.3.7 installed.", {}, { timeout: 5000 })).toBeInTheDocument();
+    await user.click(within(sheet).getByRole("button", { name: "Set up over USB" }));
+    sheet = await screen.findByRole("dialog", { name: "Attach Phonepilot Keyboard" });
+    expect(await within(sheet).findByRole("form", { name: "Wi-Fi for the Phonepilot Keyboard" }, { timeout: 3000 })).toBeInTheDocument();
+    expect(port.installs).toEqual([{ linkClosed: true }]);
+  });
+
+  it("Settings: Install or update firmware with no phone at all; done is just Done", async () => {
+    const m = mock("first-run");
+    m.usb.setPlug("blank");
+    setUsbOpener(m.usb.opener);
+    const { user } = renderApp("/settings");
+    const card = (await screen.findByRole("heading", { name: "Phonepilot Keyboard" })).closest("section")!;
+    await user.click(within(card).getByRole("button", { name: "Install or update firmware" }));
+    const sheet = await screen.findByRole("dialog", { name: "Install or update firmware" });
+    await user.click(await within(sheet).findByRole("button", { name: "Choose the Phonepilot Keyboard" }));
+    expect(await within(sheet).findByText("Firmware 0.3.7 installed.", {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: "Set up over USB" })).not.toBeInTheDocument();
+    await user.click(within(sheet).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Install or update firmware" })).not.toBeInTheDocument());
+  });
+
+  it("Install or update firmware: closing the port list says so and lets you choose again; a failure gives the BOOT-button way", async () => {
+    const m = mock("first-run");
+    setUsbOpener(m.usb.opener);
+    let cancel = true;
+    const pick = m.usb.firmware.pick;
+    m.usb.firmware.pick = async () => {
+      if (cancel) {
+        cancel = false;
+        const { UsbCancelled } = await import("../src/serial");
+        throw new UsbCancelled();
+      }
+      return pick();
+    };
+    m.usb.failNextInstall = true;
+    const { user } = renderApp("/settings");
+    await user.click(within((await screen.findByRole("heading", { name: "Phonepilot Keyboard" })).closest("section")!).getByRole("button", { name: "Install or update firmware" }));
+    const sheet = await screen.findByRole("dialog", { name: "Install or update firmware" });
+    await user.click(await within(sheet).findByRole("button", { name: "Choose the Phonepilot Keyboard" }));
+    expect(await within(sheet).findByText("No Phonepilot Keyboard was chosen.")).toBeInTheDocument();
+    await user.click(within(sheet).getByRole("button", { name: "Choose the Phonepilot Keyboard" }));
+    expect(await within(sheet).findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent(
+      "The firmware couldn't be installed. Unplug the Phonepilot Keyboard, hold its BOOT button while you plug it back in, then try again.");
+    await user.click(within(sheet).getByRole("button", { name: "Try again" }));
+    expect(await within(sheet).findByText("Firmware 0.3.7 installed.", {}, { timeout: 3000 })).toBeInTheDocument();
+  });
+
   it("works at 390 px: the sheet and the Wi-Fi form", async () => {
     setWidth(390);
     const m = linkedPhone();

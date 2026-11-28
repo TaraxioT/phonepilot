@@ -15,7 +15,8 @@ import type {
 import { clickerIdFromName } from "@phonepilot/contracts";
 import { errorCode } from "./api";
 import { errorText } from "./errors";
-import { FirmwareError, type FlashPhase, type FlashProgress, olderThan, type UsbFirmware } from "./flash";
+import { type FlashPhase, olderThan, type UsbFirmware } from "./flash";
+import { FIRMWARE_WORDS, installFailure, runInstall } from "./firmwareInstall";
 import { SerialLinkError, type SetupLink, UsbCancelled } from "./serial";
 
 export type UsbApi = {
@@ -76,11 +77,17 @@ export type UsbStage =
   | { k: "update_offer"; from: string; to: string }
   /** Installing the firmware; `pct` is 0–100 over the whole install. */
   | { k: "flashing"; phase: FlashPhase; pct: number }
-  /** Nothing answered on the port. `firmware` is the version this page can install, when the hub has one. */
-  | { k: "no_answer"; firmware: string | null }
+  /**
+   * The Keyboard never answered on the port: it said nothing (`silent`), its USB dropped before it answered
+   * (`dropped`: a blank or erased one restarts in a loop), or the port wouldn't open (`unopened`). `firmware` is the
+   * version this page can install, when the hub has one.
+   */
+  | { k: "no_answer"; why: NoAnswerWhy; firmware: string | null }
   /** The link went: unplugged, or (`restarted`) it didn't come back after a firmware install. */
   | { k: "lost"; restarted?: boolean }
   | { k: "failed"; message: string };
+
+export type NoAnswerWhy = "silent" | "dropped" | "unopened";
 
 export type LocalStep = { state: SetupStepState; detail?: string; at: number };
 
@@ -111,11 +118,17 @@ export const WORDS = {
   noFirmware: "The Phonepilot Keyboard didn't answer. If it has two USB sockets, try the other one. If it still doesn't answer, it has no Phonepilot firmware yet, or a version too old to set up here. Install the firmware to carry on.",
   updateOffer: (from: string, to: string) => `Update the Phonepilot Keyboard (${from} → ${to})?`,
   updateKeeps: "It keeps its Wi-Fi, its unlock codes and the phones it knows. It takes about a minute.",
-  flashing: { connecting: "Getting the Phonepilot Keyboard ready…", writing: "Installing the firmware…", restarting: "The Phonepilot Keyboard is restarting…" } as Record<FlashPhase, string>,
-  keepPlugged: "Keep it plugged in and keep this page open.",
-  installFailed: "The firmware couldn't be installed. Unplug the Phonepilot Keyboard, hold its BOOT button while you plug it back in, then try again.",
-  notS3: "This isn't a Phonepilot Keyboard: Phonepilot firmware needs an ESP32-S3. Check what's plugged in, then try again.",
-  badDownload: "The firmware didn't download properly. Try again.",
+  /** Its USB dropped before it ever answered, and this page can install the firmware. */
+  restarting: "The Phonepilot Keyboard isn't running Phonepilot firmware yet (a blank or erased one keeps restarting). Install the firmware to carry on.",
+  /** Its USB dropped before it answered, and there is no firmware to install here. */
+  droppedNoFirmware: "The Phonepilot Keyboard keeps disconnecting before it answers, so it may not be running Phonepilot firmware. Check the cable, then try again.",
+  /** The port wouldn't open, and this page can install the firmware. */
+  unopened: "Couldn't connect to the Phonepilot Keyboard over USB. Close other tabs or apps that use it. If it still won't connect, it may not be running Phonepilot firmware yet (a blank or erased one keeps restarting): install the firmware to carry on.",
+  flashing: FIRMWARE_WORDS.phase as Record<FlashPhase, string>,
+  keepPlugged: FIRMWARE_WORDS.keepPlugged,
+  installFailed: FIRMWARE_WORDS.failed,
+  notS3: FIRMWARE_WORDS.notS3,
+  badDownload: FIRMWARE_WORDS.badDownload,
   restarted: "The Phonepilot Keyboard restarted but didn't come back. Plug it in again if it's unplugged, then connect again.",
   starting: "The Phonepilot Keyboard is starting…",
   unplugged: "The Phonepilot Keyboard was unplugged. Plug it in again, then connect again.",
@@ -207,18 +220,24 @@ export class UsbSetup {
     return () => void this.fns.delete(fn);
   }
 
-  /** Connect (asks for the port) and run. Also "Connect again" after the cable was pulled. Call from a click. */
-  async start(): Promise<void> {
+  /**
+   * Connect (asks for the port) and run. Also "Connect again" after the cable was pulled. Call from a click.
+   * `reuse`: open the port the firmware installer just used (no port list); if it isn't there, back to the start.
+   */
+  async start(opts: { reuse?: boolean } = {}): Promise<void> {
     if (this.closed) return;
+    const fw = this.deps.firmware;
+    const open = opts.reuse && fw ? () => fw.reopen() : this.deps.open;
     await this.dropLink();
     const run = ++this.runId;
     this.set({ stage: { k: "choosing" }, pairingSince: null, pairing: null });
     let link: SetupLink;
     try {
-      link = await this.deps.open();
+      link = await open();
     } catch (e) {
       if (run !== this.runId || this.closed) return;
-      this.set({ stage: e instanceof UsbCancelled ? { k: "idle" } : { k: "failed", message: WORDS.cantOpen } });
+      if (e instanceof UsbCancelled || opts.reuse) this.set({ stage: { k: "idle" } });
+      else await this.noAnswer(run, "unopened");
       return;
     }
     if (run !== this.runId || this.closed) {
@@ -235,12 +254,17 @@ export class UsbSetup {
    */
   private async begin(run: number, link: SetupLink, offerUpdate: boolean) {
     this.link = link;
+    // Until the first setup-status, a drop isn't "unplugged": a Keyboard with no Phonepilot firmware (blank, erased)
+    // restarts every couple of seconds, and on its built-in USB each restart drops the port.
+    let answered = false;
     this.offLost = link.onLost(() => {
       if (this.link !== link) return;
       this.halt(new Stopped("lost"));
-      this.set({ stage: { k: "lost" } });
+      if (answered) this.set({ stage: { k: "lost" } });
+      else void this.noAnswer(run, "dropped");
     });
     this.offStatus = link.onStatus((s) => {
+      answered = true;
       if (s.pairing !== undefined && s.pairing !== this.state.pairing) this.set({ pairing: s.pairing });
     });
     this.set({ stage: { k: "connecting" } });
@@ -248,11 +272,10 @@ export class UsbSetup {
     await this.guard(run, async () => {
       const st = await this.hello(link);
       if (!st) {
-        await this.dropLink();
-        const firmware = await this.latest();
-        if (run === this.runId && !this.closed) this.set({ stage: { k: "no_answer", firmware } });
+        await this.noAnswer(run, "silent");
         return;
       }
+      answered = true;
       if (offerUpdate && (await this.wantsUpdate(st))) {
         install = true;
         return;
@@ -269,6 +292,23 @@ export class UsbSetup {
     if (!to || !olderThan(st.fw, to)) return false;
     this.set({ name: clickerNameFrom(st.name) ?? this.state.name, stage: { k: "update_offer", from: st.fw, to } });
     return this.askUpdate();
+  }
+
+  /**
+   * Nothing answered: let the port go and offer the install when there is firmware to install. A port that wouldn't
+   * open, with nothing to install, says so as before.
+   */
+  private async noAnswer(run: number, why: NoAnswerWhy) {
+    await this.dropLink();
+    let firmware: string | null = null;
+    try {
+      firmware = await this.latest();
+    } catch {
+      return; // the sheet closed
+    }
+    if (run !== this.runId || this.closed) return;
+    if (why === "unopened" && !firmware) this.set({ stage: { k: "failed", message: WORDS.cantOpen } });
+    else this.set({ stage: { k: "no_answer", why, firmware } });
   }
 
   /** "Update now" on the update offer. */
@@ -298,13 +338,11 @@ export class UsbSetup {
     await this.dropLink();
     this.set({ stage: { k: "flashing", phase: "connecting", pct: 0 } });
     try {
-      await fw.install((p: FlashProgress) => {
-        if (live()) this.set({ stage: { k: "flashing", phase: p.phase, pct: Math.max(0, Math.min(100, Math.round(p.pct))) } });
+      await runInstall(fw, (p) => {
+        if (live()) this.set({ stage: { k: "flashing", ...p } });
       });
     } catch (e) {
-      if (!live()) return;
-      const kind = e instanceof FirmwareError ? e.kind : "failed";
-      this.set({ stage: { k: "failed", message: kind === "not_s3" ? WORDS.notS3 : kind === "bad_image" ? WORDS.badDownload : WORDS.installFailed } });
+      if (live()) this.set({ stage: { k: "failed", message: installFailure(e) } });
       return;
     }
     if (!live()) return;

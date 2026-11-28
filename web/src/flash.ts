@@ -6,7 +6,7 @@
 // The parts are the bootloader, the partition table, boot_app0 and the app. None of them touches the settings area
 // (NVS at 0x9000), and nothing is erased first, so an update keeps Wi-Fi, the hub key, Bluetooth bonds and unlock codes.
 import { z } from "zod";
-import { reopenUsb, type SerialPortLike, type SetupLink, usbFirmwareOverride, usbPort, webSerial } from "./serial";
+import { findUsbPort, pickUsbPort, reopenUsb, type SerialPortLike, type SetupLink, usbFirmwareOverride, usbPort, webSerial } from "./serial";
 
 // ── The manifest ──────────────────────────────────────────────────────────────────────────────────────────────────
 /** A path under /firmware/: plain segments only (no "..", no leading "/", no scheme). */
@@ -91,9 +91,12 @@ function parseVersion(v: string): [number, number, number] | null {
 export type FlashPhase = "connecting" | "writing" | "restarting";
 export type FlashProgress = { phase: FlashPhase; pct: number };
 
-/** Why an install failed: not an ESP32-S3, an image that didn't match its checksum, or anything else on the way. */
+/**
+ * Why an install failed: not an ESP32-S3, an image that didn't match its checksum, its ROM bootloader never answered
+ * (`connect`: nothing was written), or anything else on the way.
+ */
 export class FirmwareError extends Error {
-  constructor(readonly kind: "not_s3" | "bad_image" | "no_firmware" | "failed", readonly why?: unknown) {
+  constructor(readonly kind: "not_s3" | "bad_image" | "no_firmware" | "connect" | "failed", readonly why?: unknown) {
     super(kind);
     this.name = "FirmwareError";
   }
@@ -103,6 +106,11 @@ export class FirmwareError extends Error {
 export type UsbFirmware = {
   /** The version the hub has, or null when it has none. */
   latest(): Promise<{ version: string } | null>;
+  /**
+   * Asks the person for the Keyboard's port without opening it (the install on its own, no setup link). Call it
+   * straight from a click. Throws UsbCancelled when nothing was picked.
+   */
+  pick(): Promise<void>;
   /** Installs it over the port the setup link used (closed first). Throws FirmwareError. */
   install(onProgress: (p: FlashProgress) => void): Promise<void>;
   /** After the restart: the setup link again, on the same port. */
@@ -161,7 +169,7 @@ export async function installFirmware(port: SerialPortLike, manifest: FirmwareMa
       await loader.main();
       connected = true;
     } catch (e) {
-      throw new FirmwareError("failed", e);
+      throw new FirmwareError("connect", e);
     }
     if (loader.chip?.CHIP_NAME !== "ESP32-S3") throw new FirmwareError("not_s3");
     let size: string | undefined;
@@ -243,6 +251,9 @@ async function sha256Hex(data: Uint8Array): Promise<string> {
 
 /** How long the Keyboard may take to come back on USB after the restart. */
 export const REOPEN_MS = 20_000;
+/** Tries at reaching the ROM bootloader, and how long to look for the port again between them. */
+const CONNECT_ATTEMPTS = 3;
+const CONNECT_RETRY_MS = 5_000;
 
 /** The real thing: the hub's manifest (fetched once), esptool-js over the port the setup link used, and Web Serial. */
 export function webFirmware(fetchFn: typeof fetch = (...a) => fetch(...a)): UsbFirmware {
@@ -253,12 +264,24 @@ export function webFirmware(fetchFn: typeof fetch = (...a) => fetch(...a)): UsbF
       const m = await get();
       return m ? { version: m.version } : null;
     },
+    pick: async () => {
+      await pickUsbPort();
+    },
     install: async (onProgress) => {
       const m = await get();
-      const port = usbPort();
       if (!m) throw new FirmwareError("no_firmware");
-      if (!port) throw new FirmwareError("failed");
-      await installFirmware(port, m, onProgress, { fetchFn });
+      // A blank or erased Keyboard restarts every couple of seconds, and on its built-in USB each restart drops the
+      // port for a moment: if the bootloader didn't answer, find the port again (it may be a new object) and retry.
+      for (let attempt = 1; ; attempt++) {
+        const port = attempt === 1 ? usbPort() : await findUsbPort(CONNECT_RETRY_MS);
+        if (!port) throw new FirmwareError(attempt === 1 ? "failed" : "connect");
+        try {
+          await installFirmware(port, m, onProgress, { fetchFn });
+          return;
+        } catch (e) {
+          if (!(e instanceof FirmwareError && e.kind === "connect") || attempt >= CONNECT_ATTEMPTS) throw e;
+        }
+      }
     },
     reopen: () => reopenUsb(REOPEN_MS),
   };
