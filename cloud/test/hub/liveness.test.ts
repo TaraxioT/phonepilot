@@ -179,8 +179,9 @@ describe("bridge liveness", () => {
 
   it("pings keep a quiet bridge online", async () => {
     const { bridge, hub } = await rigWithBridge();
-    await runInDurableObject(hub, (h: DeviceHub) => { h.bridgeIdleMs = 200; });
-    for (let i = 0; i < 8; i++) { bridge.ws.send("ping"); await sleep(50); }
+    // Pings for 1.2 s, well past the 500 ms idle window; the gap between pings (50 ms) leaves room for a slow CI box.
+    await runInDurableObject(hub, (h: DeviceHub) => { h.bridgeIdleMs = 500; });
+    for (let i = 0; i < 24; i++) { bridge.ws.send("ping"); await sleep(50); }
     await runDurableObjectAlarm(hub);
     expect((await hub.status()).bridge.online).toBe(true);
     bridge.ws.close();
