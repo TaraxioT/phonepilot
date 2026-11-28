@@ -792,8 +792,11 @@ describe("action events: every action the AI takes is posted for the user's time
 });
 
 describe("the person's own actions on the phone", () => {
-  const NOW = Date.now();
-  const acts = (...a: [number, OwnerAction["cmd"], boolean?][]): OwnerAction[] => a.map(([ago, cmd, ok]) => ({ ts: NOW - ago, cmd, ok: ok ?? true }));
+  // Stamped when the test adds them (not when the file loads), so a slow machine can't stretch "12 s ago".
+  const acts = (...a: [number, OwnerAction["cmd"], boolean?][]): OwnerAction[] => {
+    const now = Date.now();
+    return a.map(([ago, cmd, ok]) => ({ ts: now - ago, cmd, ok: ok ?? true }));
+  };
 
   it("are appended to the next tool result in plain words, in the AI's view px, with how long ago", async () => {
     const { call, state } = setup([{ w: 512, h: 1024 }]);
