@@ -13,10 +13,11 @@
 //   POST /api/phones/:phoneId/command    → the PERSON's command (DeviceHub.personCommand: allowed while paused, recorded
 //        in a running task as user_action); set_secret / type_secret are refused
 //   POST /api/phones/:phoneId/{wake,unlock,lock,learn-share} → PhoneSummary · PUT /api/phones/:phoneId/passcode → 204
+//   PUT /api/phones/:phoneId/hands SetHandsRequest → PhoneSummary (iPhone: the hub switches AssistiveTouch itself, or not)
 // Phone-scoped routes resolve phone → hub (its Clicker, or "phone:<id>") on every request.
 import {
   type AppBridgeTokenResponse, AttachClickerRequest, type ClickerListResponse, CommandInput, CreatePhoneRequest, HubError,
-  LearnShareRequest, LIVE_FRAME_HEADERS, LiveFrameRequest, type PhoneListResponse, RenamePhoneRequest, SetPasscodeRequest,
+  LearnShareRequest, LIVE_FRAME_HEADERS, LiveFrameRequest, type PhoneListResponse, RenamePhoneRequest, SetHandsRequest, SetPasscodeRequest,
   type SnapshotResponse, WakePhoneRequest, WebSetupProgressRequest,
 } from "@phonepilot/contracts";
 import { hubIdOf, listPhones } from "../db.js";
@@ -24,7 +25,7 @@ import type { Env } from "../env.js";
 import { frameMeta } from "../hub/frames.js";
 import {
   attachPhone, clickerSummaries, createPhone, deletePhone, detachPhone, hubOf, newClickerFor, phoneOr404, phoneSummaries, phoneSummary,
-  NEEDS_CLICKER, recordSetup, renamePhone, rotateBridgeToken, servedPhone, useClickerFor,
+  NEEDS_CLICKER, recordSetup, renamePhone, rotateBridgeToken, servedPhone, setHandsAuto, useClickerFor,
 } from "../phones/service.js";
 import { stopHub } from "./api.js";
 import { body, json, match, noContent, optionalBody } from "./router.js";
@@ -70,6 +71,11 @@ export async function handlePhoneRoutes(req: Request, env: Env, pathname: string
     if (!phone.clickerId) throw new HubError("needs_clicker", NEEDS_CLICKER);
     await hubOf(env, phone).setPasscode(phone.id, passcode);
     return noContent();
+  }
+  if ((p = match("/api/phones/:phoneId/hands", pathname)) && m === "PUT") {
+    const { auto } = await body(req, SetHandsRequest);
+    await setHandsAuto(env, p.phoneId!, auto);
+    return json(await phoneSummary(env, p.phoneId!));
   }
   if ((p = match("/api/phones/:phoneId/ws", pathname)) && m === "GET") {
     const phone = await phoneOr404(env, p.phoneId!);

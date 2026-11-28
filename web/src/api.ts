@@ -27,6 +27,7 @@ import {
   RunRecipeRequest,
   SaveRecipeResponse,
   ScheduleRequest,
+  SetHandsRequest,
   SetPasscodeRequest,
   SnapshotResponse,
   StartRunRequest,
@@ -154,6 +155,8 @@ export const api = {
   /** Hands the unlock code to the Clicker ("" forgets it). The code goes in this one request and nowhere else. */
   setPasscode: (phoneId: string, passcode: string) => request(NoContent, "PUT", phonePath(phoneId, "/passcode"), SetPasscodeRequest.parse({ passcode })),
   learnShare: (phoneId: string, body: LearnShareRequest = {}) => request(PhoneSummary, "POST", phonePath(phoneId, "/learn-share"), LearnShareRequest.parse(body)),
+  /** iPhone: whether the hub switches AssistiveTouch on and off itself (the owner's two Shortcuts). */
+  setHands: (phoneId: string, auto: boolean) => request(PhoneSummary, "PUT", phonePath(phoneId, "/hands"), SetHandsRequest.parse({ auto })),
   // Setup over USB (contracts WEB_SETUP_ROUTES): the website's twins of the phone app's setup routes.
   /** A brand-new Clicker for this phone (reuses the phone's never-online one), attached to it, with its server settings. */
   newClicker: (phoneId: string) => request(AppNewClickerResponse, "POST", phonePath(phoneId, "/clickers")),
@@ -306,6 +309,7 @@ export const useWake = (phoneId: string) => usePhoneAction((body: Partial<WakePh
 export const useUnlock = (phoneId: string) => usePhoneAction(() => api.unlock(phoneId));
 export const useLock = (phoneId: string) => usePhoneAction(() => api.lock(phoneId));
 export const useLearnShare = (phoneId: string) => usePhoneAction((body: LearnShareRequest | void) => api.learnShare(phoneId, body ?? {}));
+export const useSetHands = (phoneId: string) => usePhoneAction((auto: boolean) => api.setHands(phoneId, auto));
 
 export function useSaveRecipe(id: string | null) {
   const qc = useQueryClient();

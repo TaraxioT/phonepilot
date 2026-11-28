@@ -1,7 +1,8 @@
 import { DeviceCommand, type DeviceCommandInput, UNLOCK_MAX_ATTEMPTS } from "@phonepilot/contracts";
 import { describe, expect, test } from "vitest";
 import {
-  ANDROID_DISMISS, BRING_UP_TIMING, canTypeBlind, commandsOf, GO_HOME, HOME_KEY, IOS_APP_NAME, LOCK, needsEnter, openAppSequence,
+  ANDROID_DISMISS, BRING_UP_TIMING, canTypeBlind, commandsOf, GO_HOME, HOME_KEY, IOS_APP_NAME, IOS_HANDS, IOS_SHORTCUT_TIMING, iosRunShortcutSequence,
+  LOCK, needsEnter, openAppSequence, shortcutLink,
   IOS27_START_SHARING, IOS_KEYPAD_WAIT_MS, runSequence, SHARE_TEXT, SHEET_OUTSIDE_TAP, SHEET_SWIPE_DOWN, SWIPE_UP, UNLOCK_PROMPT, UNLOCK_STOP_AFTER, WAKE, WAKE_KEY, type Sequence,
 } from "../src/index.js";
 
@@ -9,6 +10,7 @@ const all: Record<string, Sequence> = {
   "WAKE.android": WAKE.android, "WAKE.ios": WAKE.ios, "UNLOCK_PROMPT.android": UNLOCK_PROMPT.android, "UNLOCK_PROMPT.ios": UNLOCK_PROMPT.ios,
   ANDROID_DISMISS, "openAppSequence()": openAppSequence(), "GO_HOME.android": GO_HOME.android,
   "GO_HOME.ios": GO_HOME.ios, "LOCK.android": LOCK.android, "LOCK.ios": LOCK.ios,
+  "hands on": iosRunShortcutSequence(IOS_HANDS.on), "hands off": iosRunShortcutSequence(IOS_HANDS.off),
 };
 
 describe("bring-up sequences", () => {
@@ -84,6 +86,45 @@ describe("bring-up sequences", () => {
       sheetSettleMs: 1_200, iosUnlockSettleMs: 2_000, shareHelloMs: 12_000, androidSocketMs: 20_000, autoCooldownMs: 60_000 });
     // The wait for the app's wake answer covers its worst case (~3.5 s).
     expect(BRING_UP_TIMING.wakeReplyMs).toBeGreaterThan(3_500);
+  });
+});
+
+describe("running a Shortcut (iPhone, Safari's shortcuts:// link)", () => {
+  test("the hands shortcuts' names, as the owner creates them", () => {
+    expect(IOS_HANDS).toEqual({ on: "Phonepilot Hands On", off: "Phonepilot Hands Off" });
+  });
+
+  test("the link is percent-encoded plain ASCII", () => {
+    expect(shortcutLink(IOS_HANDS.on)).toBe("shortcuts://run-shortcut?name=Phonepilot%20Hands%20On");
+    expect(shortcutLink("Café & Co?")).toBe("shortcuts://run-shortcut?name=Caf%C3%A9%20%26%20Co%3F");
+    expect(shortcutLink("Café & Co?")).toMatch(/^[\x20-\x7E]+$/);
+  });
+
+  test("home, Spotlight opens Safari, GUI+L, the link, ENTER, ENTER on Open, then home (measured, iOS 27)", () => {
+    const esc = { op: "key", key: "ESC", mods: [] };
+    const enter = { op: "key", key: "ENTER", mods: [] };
+    const t = IOS_SHORTCUT_TIMING;
+    expect(iosRunShortcutSequence(IOS_HANDS.on)).toEqual([
+      ...openAppSequence("Safari"), { waitMs: t.safariOpenMs },
+      { cmd: { op: "key", key: "l", mods: ["GUI"] } }, { waitMs: t.addressFocusMs },
+      { cmd: { op: "type", text: "shortcuts://run-shortcut?name=Phonepilot%20Hands%20On", charDelayMs: 25 } }, { waitMs: t.beforeEnterMs },
+      { cmd: enter }, { waitMs: t.confirmMs }, { cmd: enter }, { waitMs: t.runMs },
+      { cmd: HOME_KEY.ios }, { waitMs: 500 }, { cmd: esc }, { waitMs: 300 }, { cmd: esc }, { waitMs: 400 },
+    ]);
+    expect(t).toEqual({ safariOpenMs: 2_500, addressFocusMs: 500, beforeEnterMs: 400, confirmMs: 2_000, runMs: 2_500 });
+  });
+
+  test("the shortcut's name is never typed into Spotlight (it ranks the last-run shortcut, or a contact, first)", () => {
+    const typed = commandsOf(iosRunShortcutSequence(IOS_HANDS.off)).filter((c) => c.op === "type").map((c) => c.op === "type" && c.text);
+    expect(typed).toEqual(["Safari", "shortcuts://run-shortcut?name=Phonepilot%20Hands%20Off"]);
+  });
+
+  test("a long link is typed in chunks the Keyboard takes", () => {
+    const name = "x".repeat(700);
+    const typed = commandsOf(iosRunShortcutSequence(name)).filter((c) => c.op === "type").slice(1).map((c) => (c.op === "type" ? c.text : ""));
+    expect(typed.join("")).toBe(shortcutLink(name));
+    expect(typed.length).toBe(2);
+    for (const c of commandsOf(iosRunShortcutSequence(name))) expect(DeviceCommand.safeParse(c).success).toBe(true);
   });
 });
 

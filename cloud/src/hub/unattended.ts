@@ -41,6 +41,9 @@ export const TEXT = {
     + "Start sharing when Phonepilot opens is on, or open Phonepilot on it once by hand.",
   busyWaking: (name: string) => `Phonepilot is waking ${name}. Try again in a moment.`,
   bringUpStopped: (name: string) => `Phonepilot stopped waking ${name}.`,
+  /** hands: the hub runs the AssistiveTouch Shortcut on an iPhone (DeviceHub handsOn / handsOff). */
+  busyHands: (name: string) => `Phonepilot is switching AssistiveTouch on ${name}. Try again in a moment.`,
+  handsStopped: (name: string) => `Phonepilot stopped switching AssistiveTouch on ${name}.`,
   unlockStopped: (name: string) => `Phonepilot stopped unlocking ${name}.`,
   aiStopped: "The AI was stopped on this phone. Send the task again to carry on.",
   keyboardOnOtherPhone: (name: string) => `The Phonepilot Keyboard is connected to another phone right now, so it didn't type the `

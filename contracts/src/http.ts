@@ -10,7 +10,7 @@
 //   POST /api/recipes/:id/run       RunRecipeRequest → StartRunResponse
 //   WS   /api/rigs/:rigId/ws        server → client: UiMessage (JSON text); "ping"/"pong" keepalive is plain text
 import { z } from "zod";
-import { BringUp, RunKind, RunStatus, RigStatus, StoredRunEvent } from "./api.js";
+import { BringUp, HandsState, RunKind, RunStatus, RigStatus, StoredRunEvent } from "./api.js";
 import { ClickerFeatures, ClickerHw, DeviceCommand, PointerMode } from "./device.js";
 import { FrameResponse, Platform } from "./phone.js";
 import { SetupProgress } from "./setup.js";
@@ -73,7 +73,12 @@ export const PhoneSummary = z.object({ id: z.string(), name: z.string(), platfor
    */
   autoShare: z.enum(["not_needed", "ready", "needs_learning"]).default("not_needed"),
   /** The bring-up running for this phone now, if any ("Waking iQOO…"). */
-  bringUp: BringUp.nullable().default(null) });
+  bringUp: BringUp.nullable().default(null),
+  /**
+   * iPhone only (null on Android): auto = the hub turns AssistiveTouch on before it needs the pointer and off when it is
+   * done, with the owner's two Shortcuts (docs/setup.md; default on); state = what it last left it at (HandsState).
+   */
+  hands: z.object({ auto: z.boolean(), state: HandsState }).nullable().default(null) });
 
 // Unattended: remote control, waking, unlock code (route table in contracts/src/api.ts)
 /** POST /api/phones/:phoneId/live-frame. A small, fast frame for the remote-control view: no OCR, no layout, no settle. */
@@ -103,6 +108,12 @@ export const LearnShareRequest = z.object({ x: z.number().min(0).max(1).optional
 /** PUT /api/phones/:phoneId/passcode. Printable ASCII, "" forgets it. Passed straight to the Clicker (set_secret), which
  *  must be online; the server keeps nothing. 422 unsupported_on_platform with "Update the Clicker…" on older firmware. */
 export const SetPasscodeRequest = z.object({ passcode: z.string().max(64).regex(/^[\x20-\x7E]*$/) });
+/**
+ * PUT /api/phones/:phoneId/hands (iPhone): auto false = the hub never runs the "Phonepilot Hands On" / "Hands Off"
+ * Shortcuts on this phone (for people who keep AssistiveTouch on all the time); true (the default) = it does. → PhoneSummary.
+ * 422 unsupported_on_platform on an Android phone.
+ */
+export const SetHandsRequest = z.object({ auto: z.boolean() });
 /**
  * What the person did on the phone from the website since the AI's last request, oldest first, at most
  * USER_ACTIONS_MAX (older ones are dropped). `type` text longer than 200 characters is cut. Sent to the AI as the
@@ -226,6 +237,7 @@ export type PhoneListResponse = z.infer<typeof PhoneListResponse>;
 export type LiveFrameRequest = z.infer<typeof LiveFrameRequest>;
 export type WakePhoneRequest = z.infer<typeof WakePhoneRequest>;
 export type SetPasscodeRequest = z.infer<typeof SetPasscodeRequest>;
+export type SetHandsRequest = z.infer<typeof SetHandsRequest>;
 export type LearnShareRequest = z.infer<typeof LearnShareRequest>;
 export type UserAction = z.infer<typeof UserAction>;
 export type UserActions = z.infer<typeof UserActions>;

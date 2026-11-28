@@ -60,6 +60,11 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     const input = await body(req, SetupProgressRequest);
     await touchPhone(env, phone);
     await recordSetup(env, phone, input);
+    // iPhone hands: the attach sheet waiting for AssistiveTouch gets it turned on by the hub (DeviceHub.handsForSetup).
+    if (phone.platform === "ios" && input.step === "test_tap") {
+      ctx.waitUntil(hubOf(env, phone).handsForSetup(phone.id, input)
+        .catch((e: unknown) => console.warn(`phone ${phone.id}: hands on for setup failed`, e)));
+    }
     return noContent();
   }
   ctx.waitUntil(touchPhone(env, phone));
@@ -84,7 +89,10 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     // Setup must not interfere with a task: 409 busy while a run holds the Clicker. It is the person's own tap (they hold
     // the phone), so it counts as theirs: allowed while the AI is stopped (paused), with the person's rate budget.
     if ((await hub.status()).activeRunId) throw busy();
-    return json(await hub.personCommand({ cmd: { op: "tap", x, y } }));
+    // The app taps only once it sees AssistiveTouch on; a hands on the hub started for its sheet ends first. The test
+    // tap never starts hands on itself (that would leave the app and its target).
+    await hub.handsSettled(phone.id);
+    return json(await hub.personCommand({ cmd: { op: "tap", x, y } }, { testTap: true }));
   }
   if (r === "POST /app/share-prompt") {
     const { state } = await body(req, SharePromptRequest);

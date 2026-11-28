@@ -78,7 +78,7 @@ The whole run uses one pixel space, the view: the phone screen scaled so its lon
 function working(platform: Platform): string {
   const openApp = platform === "android"
     ? "Start with open_app to get into an app, from wherever you are: the phone opens it directly in well under a second, with no home screen, app drawer or search."
-    : "Start with open_app to get into an app, from wherever you are: it goes through Spotlight, which is faster and more reliable than finding an icon. When the user names a Shortcut, or a Shortcut covers the task, run_shortcut is faster still.";
+    : "Start with open_app to get into an app, from wherever you are: it goes through Spotlight, which is faster and more reliable than finding an icon. When the user names a Shortcut, or a Shortcut covers the task, run_shortcut runs it by name (through Safari's shortcuts:// link, about 13 s, ending on the home screen).";
   const waitFor = platform === "android"
     ? "the phone itself watches for the text, so a long timeout costs nothing while it waits"
     : "it returns as soon as the text appears";

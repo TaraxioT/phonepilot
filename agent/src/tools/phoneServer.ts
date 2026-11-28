@@ -675,7 +675,8 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
     tool("system", "System navigation: home, back (Android only), app_switcher, search (iOS only, opens Spotlight), keyboard_toggle (iOS only), volume_up, volume_down. An action the platform lacks fails with unsupported_on_platform.",
       { action: SystemAction }, async ({ action }) => act({ op: "system", action })),
 
-    tool("run_shortcut", "iOS only: run a Shortcut by name through Spotlight. Fastest way to do anything a Shortcut covers.",
+    tool("run_shortcut", "iOS only: run a Shortcut by its exact name. It goes through Safari's shortcuts:// link (about 13 s; Spotlight can pick "
+      + "the wrong shortcut) and ends on the home screen. The way to do anything a Shortcut covers.",
       { name: z.string().min(1) }, async ({ name }) => act({ op: "run_shortcut", name })),
 
     tool("open_app", "Open an app by its name (or Android package name). Always the first move to get into an app: on Android the phone opens "

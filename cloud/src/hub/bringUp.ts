@@ -27,7 +27,8 @@
 //     share-prompt "shown" or the phone coming online, up to sharePromptMs) → online: no tap;
 //     "shown": starting_share: wait sheetSettleMs for the sheet (online meanwhile: no tap), check online once more, tap
 //     the point, wait for the hello
-//     up to shareHelloMs); neither: no tap → a second round from opening_app → still offline: phone_offline (no "shown"
+//     up to shareHelloMs; an iPhone whose hands the hub manages and hasn't left on gets "Phonepilot Hands On" before
+//     the tap instead, and the tap comes in the second round); neither: no tap → a second round from opening_app → still offline: phone_offline (no "shown"
 //     in the last round: sharePromptMissing, else shareDidNotStart) → checking → home key.
 //   offline, Android: waking → unlocking (blind rule) → wait for the phone's socket up to androidSocketMs → checking.
 //     Still offline → phone_offline.
@@ -88,6 +89,12 @@ export interface BringUpHost {
   /** The app said share-prompt "shown" at or after `since`. */
   sharePromptSince(since: number): boolean;
   sharePoint(): { x: number; y: number } | null;
+  /**
+   * iPhone, right before the Start Sharing tap (its app said "shown", so it is open): when the hub manages this iPhone's
+   * hands and hasn't left them on, runs "Phonepilot Hands On" (the tap needs the pointer) and answers true: the phone is
+   * on the home screen now, the sheet gone. False: nothing done. Absent: the pointer is assumed to work.
+   */
+  handsOn?(): Promise<boolean>;
   /** One live frame: proves the screen reaches the hub (and, on a phone that reports state, that it is lit); throws otherwise. */
   check(): Promise<void>;
 }
@@ -264,6 +271,12 @@ async function shareIphone(h: BringUpHost, c: Clock, timing: BringUpTiming, poin
     // online meanwhile means it is sharing already (no tap). Checked once more right before the tap.
     if (await h.waitFor(() => h.online(), c.left(timing.sheetSettleMs))) return;
     if (h.online()) return;
+    // The tap is a pointer command: with AssistiveTouch off iOS ignores it. Hands on leaves the app (the sheet closes):
+    // the next round opens it again and taps.
+    if (h.handsOn && (await h.handsOn())) {
+      shown = false;
+      continue;
+    }
     await h.send({ op: "tap", x: point.x, y: point.y });
     await h.waitFor(() => h.online(), c.left(timing.shareHelloMs));
   }

@@ -122,7 +122,7 @@ describe("buildSystemPrompt", () => {
     expect(p).toContain("steps runs up to 10 actions in one call");
     expect(p).toContain('{"op":"expect","text":"Alex Kim"}');
     expect(p).toContain("Use single tools when the next step depends on what appears");
-    expect(text(agent, status)).toContain("run_shortcut is faster still");
+    expect(text(agent, status)).toContain("run_shortcut runs it by name (through Safari's shortcuts:// link");
   });
 
   it("without a known screen the view is stated with the first look", () => {

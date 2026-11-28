@@ -10,7 +10,7 @@ import { newToken, sha256Hex } from "../auth.js";
 import {
   deletePhoneRow, getActivePhoneId, getClicker, getPhone, hubIdOf, insertClicker, insertPhone, isUnusedSetupClicker, lastRunsByPhone,
   listClickers, listPhones, markAttached, newId, newPhoneId, type PhoneRow, PHONE_HUB_PREFIX, renamePhoneRow, setActivePhoneRow,
-  setBridgeTokenHash, setPhoneClicker, setPhoneLastSeen, setPhoneSetup,
+  setBridgeTokenHash, setPhoneClicker, setPhoneHandsAuto, setPhoneLastSeen, setPhoneSetup,
 } from "../db.js";
 import type { Env } from "../env.js";
 import { hubFor } from "../hub/client.js";
@@ -206,6 +206,17 @@ export async function renamePhone(env: Env, phoneId: string, name: string): Prom
   await hubOf(env, phone).phonesChanged();
 }
 
+/**
+ * PUT /api/phones/:phoneId/hands: whether the hub may switch this iPhone's AssistiveTouch on and off itself. Turning it
+ * off also drops a pending hands off on the hub (the roster reload carries the setting there).
+ */
+export async function setHandsAuto(env: Env, phoneId: string, auto: boolean): Promise<void> {
+  const phone = await phoneOr404(env, phoneId);
+  if (phone.platform !== "ios") throw new HubError("unsupported_on_platform", "Only iPhones need AssistiveTouch for the Phonepilot Keyboard.");
+  await setPhoneHandsAuto(env.DB, phone.id, auto);
+  await hubOf(env, phone).phonesChanged();
+}
+
 // ── Clickers created and re-keyed from a phone ───────────────────────────────
 /**
  * True when the phone's current Clicker can be handed out again as its "new" Clicker: created for setup, never came
@@ -328,9 +339,11 @@ export function summarize(p: PhoneRow, st: RigStatus | null, last: { run: Run; r
  *                 saved: RigStatus.phones[me].passcode ?? false }
  *   autoShare = android → "not_needed"; ios → RigStatus.phones[me].shareLearned ? "ready" : "needs_learning"
  *   bringUp   = RigStatus.bringUp when its phoneId is this phone, else null
+ *   hands     = android → null; ios → { auto: the phone's own setting (D1 hands_auto, else RigStatus.phones[me].handsAuto),
+ *               state: RigStatus.phones[me].hands ?? "unknown" }
  */
-export function unattendedSummary(p: { id: string; platform: PhoneRow["platform"]; clickerId: string | null }, st: RigStatus | null):
-  Pick<PhoneSummary, "screen" | "unlock" | "autoShare" | "bringUp"> {
+export function unattendedSummary(p: { id: string; platform: PhoneRow["platform"]; clickerId: string | null; handsAuto?: boolean },
+  st: RigStatus | null): Pick<PhoneSummary, "screen" | "unlock" | "autoShare" | "bringUp" | "hands"> {
   const entry = st?.phones?.find((x) => x.id === p.id);
   const supported = !!p.clickerId && !!(st?.clicker?.features ?? clickerFeatures(st?.bridge.fw)).unlock;
   return {
@@ -338,6 +351,7 @@ export function unattendedSummary(p: { id: string; platform: PhoneRow["platform"
     unlock: { supported, saved: entry?.passcode ?? false },
     autoShare: p.platform === "android" ? "not_needed" : entry?.shareLearned ? "ready" : "needs_learning",
     bringUp: st?.bringUp?.phoneId === p.id ? st.bringUp : null,
+    hands: p.platform === "ios" ? { auto: p.handsAuto ?? entry?.handsAuto ?? true, state: entry?.hands ?? "unknown" } : null,
   };
 }
 

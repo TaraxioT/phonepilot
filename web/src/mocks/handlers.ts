@@ -35,6 +35,7 @@ import {
   RunRecipeRequest,
   SaveRecipeResponse,
   ScheduleRequest,
+  SetHandsRequest,
   SetPasscodeRequest,
   SnapshotResponse,
   StartRunRequest,
@@ -245,6 +246,17 @@ export function createMock(db: MockDb = createMockDb(), opts: HandlerOptions = {
       hubs.pushStatus(hubIdOf(p));
       sim.changed();
       return new HttpResponse(null, { status: 204 });
+    }),
+    http.put("/api/phones/:phoneId/hands", async ({ request, params }) => {
+      const p = phone(String(params.phoneId));
+      if (!p) return fail("not_found", "phone");
+      const b = await body(request, SetHandsRequest);
+      if (b instanceof Response) return b;
+      if (p.platform !== "ios") return fail("unsupported_on_platform", "Only iPhones need AssistiveTouch for the Phonepilot Keyboard.");
+      p.handsAuto = b.auto;
+      hubs.pushStatus(hubIdOf(p));
+      sim.changed();
+      return summary(p);
     }),
     http.post("/api/phones/:phoneId/learn-share", async ({ request, params }) => {
       const p = phone(String(params.phoneId));

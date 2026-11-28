@@ -1,6 +1,6 @@
-import { HubError, type ActionInput, type Platform, type PointerMode, Action, TYPE_CHUNK_MAX } from "@phonepilot/contracts";
+import { HubError, type ActionInput, type Platform, type PointerMode, Action, DeviceCommand, TYPE_CHUNK_MAX } from "@phonepilot/contracts";
 import { describe, expect, test } from "vitest";
-import { performAction, type ActionEnv } from "../src/index.js";
+import { commandsOf, iosRunShortcutSequence, performAction, type ActionEnv } from "../src/index.js";
 import { box, FakeHub, makeFrame, node, virtualSleep } from "../src/testing.js";
 
 function setup(opts: { platform?: Platform; pointerMode?: PointerMode; hub?: FakeHub; params?: Record<string, string>; lastFrame?: ActionEnv["lastFrame"] } = {}) {
@@ -91,15 +91,21 @@ describe("pointer actions", () => {
 });
 
 describe("shortcuts and apps", () => {
-  test("run_shortcut on ios sends GUI+SPACE, type name, ENTER", async () => {
+  test("run_shortcut on ios goes through Safari's shortcuts:// link (not Spotlight) and ends on the home screen", async () => {
     const { hub, clock, env } = setup({ platform: "ios" });
-    expect(await performAction(act({ op: "run_shortcut", name: "Morning" }), env)).toEqual({ ok: true });
-    expect(hub.commands).toEqual([
-      { op: "key", key: " ", mods: ["GUI"] },
-      { op: "type", text: "Morning", charDelayMs: 25 },
-      { op: "key", key: "ENTER", mods: [] },
-    ]);
-    expect(clock.slept).toEqual([500, 700]);
+    expect(await performAction(act({ op: "run_shortcut", name: "Good Morning" }), env)).toEqual({ ok: true });
+    expect(hub.commands).toEqual(commandsOf(iosRunShortcutSequence("Good Morning")).map((c) => DeviceCommand.parse(c)));
+    expect(hub.commands).toContainEqual({ op: "type", text: "shortcuts://run-shortcut?name=Good%20Morning", charDelayMs: 25 });
+    // Spotlight is opened only to find Safari, never typed the shortcut's name into.
+    expect(hub.commands.filter((c) => c.op === "type").map((c) => c.op === "type" && c.text)).toEqual(["Safari", "shortcuts://run-shortcut?name=Good%20Morning"]);
+    expect(clock.slept).toEqual(iosRunShortcutSequence("Good Morning").flatMap((s) => ("waitMs" in s ? [s.waitMs] : [])));
+    expect(hub.calls.every((c) => c.kind !== "cmd" || c.runId === "run1")).toBe(true);
+  });
+
+  test("run_shortcut renders params into the link", async () => {
+    const { hub, env } = setup({ platform: "ios", params: { scene: "Lights Off" } });
+    expect(await performAction(act({ op: "run_shortcut", name: "{{scene}}" }), env)).toEqual({ ok: true });
+    expect(hub.commands).toContainEqual({ op: "type", text: "shortcuts://run-shortcut?name=Lights%20Off", charDelayMs: 25 });
   });
 
   test("run_shortcut on android → unsupported_on_platform", async () => {
@@ -190,7 +196,8 @@ describe("shortcuts and apps", () => {
     expect(r).toMatchObject({ ok: false, error: "bridge_error" });
     if (r.ok) throw new Error();
     expect(r.detail).toContain("ble_disconnected");
-    expect(hub.commands.map((c) => c.op)).toEqual(["key", "type"]);
+    // Home, ESC, ESC, Spotlight, then "Safari" refused: nothing after it.
+    expect(hub.commands.map((c) => c.op)).toEqual(["key", "key", "key", "key", "type"]);
   });
 
   test("an ack failing with paused → paused", async () => {

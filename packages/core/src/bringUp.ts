@@ -8,8 +8,9 @@
 // "measured" below; the bring-up ran 3 times in 11.5-12.7 s. The same night the iPhone's lock screen was measured
 // (waking it dark, the keypad, Face ID, the code from the Keyboard, the unlock animation): UNLOCK_PROMPT.ios and
 // BRING_UP_TIMING.iosUnlockSettleMs. Still UNVERIFIED: everything on Android. Other "assumption" comments are platform
-// knowledge still to check on real phones.
-import { type DeviceCommandInput, type Platform, SYSTEM_KEYS } from "@phonepilot/contracts";
+// knowledge still to check on real phones. 2026-11-29 (iOS 27): running a Shortcut by keys through Safari's shortcuts://
+// link, and switching AssistiveTouch with two Shortcuts ("hands", iosRunShortcutSequence / IOS_HANDS).
+import { type DeviceCommandInput, type Platform, SYSTEM_KEYS, TYPE_CHUNK_MAX } from "@phonepilot/contracts";
 
 /** One step of a sequence: a device command for the Clicker, or a pause. */
 export type SeqStep = { cmd: DeviceCommandInput } | { waitMs: number };
@@ -124,6 +125,51 @@ export const GO_HOME: Record<Platform, Sequence> = {
   android: [...keys("android", "home"), wait(500)],
   ios: [...keys("ios", "home"), wait(500), ...IOS_CLOSE_SEARCH],
 };
+
+/** The iPhone Shortcuts that switch AssistiveTouch (the Keyboard's pointer) on and off; the owner makes both (docs/setup.md). */
+export const IOS_HANDS = { on: "Phonepilot Hands On", off: "Phonepilot Hands Off" } as const;
+
+/** Pauses of iosRunShortcutSequence, in ms (measured on an iPhone 16 Pro, iOS 27, 2026-11-29; see there). */
+export const IOS_SHORTCUT_TIMING = {
+  /** Safari is in front, its page loaded enough for GUI+L, ~2.5 s after ENTER on Spotlight's top hit. */
+  safariOpenMs: 2_500,
+  /** After GUI+L, before typing: the address bar has focus with its text selected. */
+  addressFocusMs: 500,
+  /** After typing the link, before ENTER. */
+  beforeEnterMs: 400,
+  /** Safari's "Open this page in 'Shortcuts'?" is up ~2 s after ENTER, its Open button the default. */
+  confirmMs: 2_000,
+  /** The shortcut runs (Shortcuts comes to the front) within ~2.5 s of the confirm. */
+  runMs: 2_500,
+} as const;
+
+/** The shortcuts:// link that runs the shortcut `name` (percent-encoded, so it is plain ASCII the Keyboard can type). */
+export const shortcutLink = (name: string): string => `shortcuts://run-shortcut?name=${encodeURIComponent(name)}`;
+
+/**
+ * iPhone: run the Shortcut `name` with keys only, through Safari's shortcuts:// link, ending on the home screen (~13 s).
+ * Measured on an iPhone 16 Pro, iOS 27 (2026-11-29), with "Phonepilot Hands On" / "Phonepilot Hands Off":
+ * - Spotlight is NOT safe for shortcuts: it ranks the shortcut run last first (typing "Phonepilot Hands On" ran Hands
+ *   Off), and a short query can make a contact the top hit (ENTER would call it). Typing the link into Spotlight only
+ *   offers a web search.
+ * - Reliable: GUI+H, Spotlight "Safari" + ENTER (openAppSequence: Safari in front ~2.5 s later), GUI+L (address bar),
+ *   type the link, ENTER; Safari asks "Open this page in 'Shortcuts'?" with Open as the default (~2 s); ENTER; Shortcuts
+ *   comes to the front and runs it (~2.5 s). Then GO_HOME.ios.
+ * - Hands: AssistiveTouch decides whether iOS follows the Keyboard's pointer (every tap, long press and swipe); keys
+ *   work without it. With it on and the Keyboard away, iOS shows its round floating button, so the hub turns it on only
+ *   while Phonepilot works (IOS_HANDS) and off afterwards (cloud/src/hub/DeviceHub.ts). This sequence is keys only, so
+ *   it works with AssistiveTouch off.
+ * Run only on an iPhone known to be unlocked: on a passcode prompt that takes letters, every ENTER would be a wrong code.
+ */
+export function iosRunShortcutSequence(name: string): Sequence {
+  const t = IOS_SHORTCUT_TIMING;
+  const link = shortcutLink(name);
+  const typed: SeqStep[] = [];
+  for (let i = 0; i < link.length; i += TYPE_CHUNK_MAX) typed.push(cmd({ op: "type", text: link.slice(i, i + TYPE_CHUNK_MAX), charDelayMs: 25 }));
+  const enter = cmd({ op: "key", key: "ENTER", mods: [] });
+  return [...openAppSequence("Safari"), wait(t.safariOpenMs), cmd({ op: "key", key: "l", mods: ["GUI"] }), wait(t.addressFocusMs),
+    ...typed, wait(t.beforeEnterMs), enter, wait(t.confirmMs), enter, wait(t.runMs), ...GO_HOME.ios];
+}
 
 /**
  * Lock the phone. Android: the power button (consumer POWER, fw ≥ UNLOCK_FW; assumption, unverified). iPhone (measured,

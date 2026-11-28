@@ -3,6 +3,7 @@ import {
   TYPE_CHUNK_MAX, type TreeSnapshot, type WaitTextResult,
   hubErrorCode,
 } from "@phonepilot/contracts";
+import { iosRunShortcutSequence, runSequence } from "./bringUp.js";
 import { findOnFrame, type TextMatch } from "./findText.js";
 import { treeView } from "./nodes.js";
 import { renderParams } from "./renderParams.js";
@@ -380,7 +381,8 @@ async function run(a: Action, env: ActionEnv): Promise<RunOut> {
     }
     case "run_shortcut":
       if (env.platform !== "ios") throw new Fail("unsupported_on_platform", "run_shortcut is iOS only");
-      await launchBySpotlight(env, a.name);
+      // Safari's shortcuts:// link, not Spotlight: Spotlight can rank another shortcut (or a contact) first (bringUp.ts).
+      await runSequence(iosRunShortcutSequence(a.name), (c) => send(env, c), env.sleep);
       return;
     case "open_app":
       return openApp(env, a.name);

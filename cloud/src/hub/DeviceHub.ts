@@ -14,8 +14,8 @@ import {
   PhoneState, UNLOCK_FW, type UserAction, type UserActions, WakeRequest, WakeResponse,
 } from "@phonepilot/contracts";
 import {
-  BRING_UP_TIMING, GO_HOME, KEEP_AWAKE, LOCK, needsEnter, openAppSequence, runSequence, type Sequence, SHARE_TEXT, SHEET_OUTSIDE_TAP,
-  SHEET_SWIPE_DOWN, UNLOCK_STOP_AFTER,
+  BRING_UP_TIMING, GO_HOME, IOS_HANDS, iosRunShortcutSequence, KEEP_AWAKE, LOCK, needsEnter, openAppSequence, runSequence, type Sequence,
+  SHARE_TEXT, SHEET_OUTSIDE_TAP, SHEET_SWIPE_DOWN, UNLOCK_STOP_AFTER,
 } from "@phonepilot/core";
 import { DurableObject } from "cloudflare:workers";
 import { ulid } from "ulid";
@@ -74,6 +74,22 @@ export const ROSTER_TTL_MS = 30_000;
 /** "Use it here" between two phones of the same kind needs select_phone (fw ≥ 0.3.0). */
 export const SAME_KIND_TEXT = "Update the Phonepilot Keyboard to 0.3.0 to switch between two iPhones (or two Android phones).";
 
+/**
+ * iPhone hands (AssistiveTouch on while Phonepilot works): after an AI run or routine ends, or the person's remote
+ * control goes quiet, the hub waits this long before running "Phonepilot Hands Off"; new work in between keeps them on.
+ */
+export const HANDS_OFF_GRACE_MS = 20_000;
+/** Remote control counts as over once the person has sent no command for this long (then HANDS_OFF_GRACE_MS more). */
+export const HANDS_PERSON_IDLE_MS = 60_000;
+/** A hands off that is due while a bring-up, unlock or hands switch runs is tried again this much later. */
+const HANDS_RETRY_MS = 5_000;
+/**
+ * The iPhone app's setup report while its attach sheet waits for AssistiveTouch before the test tap (step test_tap,
+ * state active; apps/ios/PhoneBridgeKit/Sources/PhoneBridgeKit/AttachFlow.swift testTap()). The hub answers it with
+ * hands on (handsForSetup).
+ */
+export const ASSISTIVE_WAIT_DETAIL = "Waiting for AssistiveTouch";
+
 /** WaitRequest without the envelope: what waitText accepts (plus runId), with the contract defaults. */
 export const WaitOptions = WaitRequest.omit({ t: true, id: true });
 
@@ -91,7 +107,9 @@ interface PhoneInfo { platform?: Platform; screen?: { w: number; h: number }; ap
 
 /** One of the hub's phones as D1 knows it (phones). unlockEnter / sharePoint: migrations/0005 (never the code itself). */
 interface RosterPhone { id: string; name: string; platform: Platform; attach: AttachState | null; setup: SetupProgress;
-  unlockEnter?: boolean | null; sharePoint?: { x: number; y: number } | null }
+  unlockEnter?: boolean | null; sharePoint?: { x: number; y: number } | null;
+  /** migrations/0006: the hub may switch this iPhone's AssistiveTouch itself (absent = true, the default). */
+  handsAuto?: boolean }
 
 /** What the Clicker's last hello and events said. secrets (fw ≥ UNLOCK_FW): the phones it holds an unlock code for. */
 interface BridgeState { fw?: string; mode?: PointerMode; bleConnected: boolean; lastSeen: number | null; mac?: string;
@@ -133,6 +151,18 @@ interface HubState {
    * Wake, Unlock) or a task other than `runId` (the one running when it was locked) uses it.
    */
   keepAwakeOff: Record<string, { runId: string | null }>;
+  /**
+   * Hands, per iPhone: AssistiveTouch as the hub last left it by running the owner's "Phonepilot Hands On" / "Hands Off"
+   * Shortcut (absent = unknown; a switch that failed half-way is unknown). Only the hub's own switches and the setup's
+   * landed test tap set it: iOS doesn't tell the hub.
+   */
+  hands: Record<string, "on" | "off">;
+  /** Per iPhone: when hands off is due (the DO alarm runs it). Dropped when new work starts on the phone. */
+  handsOffAt: Record<string, number>;
+  /** Per iPhone: the run whose start already did hands on (or found nothing to do), so it never runs mid-run. */
+  handsRun: Record<string, string>;
+  /** Per iPhone: the person's last command (remote control); hands off waits HANDS_PERSON_IDLE_MS after it. */
+  personAt: Record<string, number>;
 }
 
 /**
@@ -140,7 +170,8 @@ interface HubState {
  * (busy) and the AI's wait, so nothing lands between the prompt keys and the code.
  */
 interface UnattendedOp {
-  kind: "bring_up" | "unlock";
+  /** hands: the hub runs the hands Shortcut on an iPhone (handsOn / handsOff). */
+  kind: "bring_up" | "unlock" | "hands";
   phoneId: string;
   phoneName: string;
   startedAt: number;
@@ -160,11 +191,11 @@ export interface LiveFrame { jpeg: Uint8Array; w: number; h: number; ts: number 
 
 const initialState = (): HubState => ({ rigId: null, paused: false, activeRunId: null, bridge: { bleConnected: false, lastSeen: null },
   phones: {}, roster: null, rosterAt: null, activePhoneId: null, clicker: null, modeOverride: null, ui: { ...IDLE_RUN }, userActions: {},
-  unlockTries: {}, unlockFails: {}, autoBringUpAt: {}, keepAwakeOff: {} });
+  unlockTries: {}, unlockFails: {}, autoBringUpAt: {}, keepAwakeOff: {}, hands: {}, handsOffAt: {}, handsRun: {}, personAt: {} });
 
 const phoneTag = (phoneId: string): string => `phone:${phoneId}`;
 const rosterPhone = (p: PhoneRow): RosterPhone => ({ id: p.id, name: p.name, platform: p.platform, attach: p.attachState, setup: p.setup,
-  unlockEnter: p.unlockEnter, sharePoint: p.sharePoint });
+  unlockEnter: p.unlockEnter, sharePoint: p.sharePoint, handsAuto: p.handsAuto });
 const uiTag = (phoneId: string): string => `ui-phone:${phoneId}`;
 
 export class DeviceHub extends DurableObject<Env> {
@@ -187,6 +218,9 @@ export class DeviceHub extends DurableObject<Env> {
   bringUpTiming: BringUpTiming = { ...BRING_UP_TIMING };
   /** Multiplies the pauses inside key sequences (tests use a small value). */
   sequenceScale = 1;
+  /** Hands off timings; tests lower them. */
+  handsGraceMs = HANDS_OFF_GRACE_MS;
+  handsIdleMs = HANDS_PERSON_IDLE_MS;
   protected readonly pending = new Pending();
   private queue: Promise<unknown> = Promise.resolve();
   /** Every command to the Clicker goes through this chain (one at a time), the AI's after its place in `queue`. */
@@ -206,6 +240,8 @@ export class DeviceHub extends DurableObject<Env> {
   private readonly cameOnline = new Set<string>();
   /** Per phone: when wake_req keep-awake was last sent. */
   private readonly keptAwakeAt = new Map<string, number>();
+  /** Per iPhone: the hands on under way (callers in the meantime share it); true when it ran the Shortcut. */
+  private readonly handsInFlight = new Map<string, Promise<boolean>>();
   /** Wakes everyone waiting for something a phone says (hello, state, wake, share prompt) or a socket going away. */
   private readonly signals = new Set<() => void>();
   protected approvals: ApprovalBook;
@@ -238,6 +274,10 @@ export class DeviceHub extends DurableObject<Env> {
     s.unlockFails ??= {};
     s.autoBringUpAt ??= {};
     s.keepAwakeOff ??= {};
+    s.hands ??= {};
+    s.handsOffAt ??= {};
+    s.handsRun ??= {};
+    s.personAt ??= {};
     return s;
   }
 
@@ -424,7 +464,8 @@ export class DeviceHub extends DurableObject<Env> {
           // On a phone-only hub no Clicker serves the phone, so it is never "active".
           active: clickerHub && p.id === active, lastSeen: phoneLastSeen(p.id), setup: p.setup, attach: p.attach,
           clickerConnected: this.clickerConnected(s, p), ...(screen ? { screen } : {}),
-          passcode: clickerHub && (s.bridge.secrets ?? []).includes(p.id), shareLearned: !!p.sharePoint };
+          passcode: clickerHub && (s.bridge.secrets ?? []).includes(p.id), shareLearned: !!p.sharePoint,
+          ...(p.platform === "ios" ? { handsAuto: p.handsAuto !== false, hands: s.hands[p.id] ?? "unknown" } : {}) };
       }),
       clicker: clickerHub && s.clicker
         ? { id: this.rigId(), name: clickerDisplayName(s.clicker.name, s.bridge.mac), fw, features: clickerFeatures(fw),
@@ -810,6 +851,11 @@ export class DeviceHub extends DurableObject<Env> {
     this.update((st) => {
       delete st.phones[phoneId];
       if (st.activePhoneId === phoneId) st.activePhoneId = null;
+      // Its hands are another hub's business now (that hub starts at unknown).
+      delete st.hands[phoneId];
+      delete st.handsOffAt[phoneId];
+      delete st.handsRun[phoneId];
+      delete st.personAt[phoneId];
     }, false);
     await this.ensureRoster(true);
     this.broadcastStatus();
@@ -1019,13 +1065,19 @@ export class DeviceHub extends DurableObject<Env> {
    * The person's own command (remote control on the website, the phone's test tap). Not refused while paused (Stop stops
    * the AI, not the owner); its own rate budget; it does not wait behind the AI's frames or phone-side waits, only behind
    * the Clicker command in flight. While a task holds the hub it is recorded in it (RunEvent user_action) and the AI is
-   * told on its next request (USER_ACTIONS_HEADER). A runId in the input is ignored.
+   * told on its next request (USER_ACTIONS_HEADER). A runId in the input is ignored. On an iPhone it may turn hands on
+   * first (handsForPerson); `testTap` (POST /app/test-tap: the app saw AssistiveTouch on) never does.
    */
-  async personCommand(input: unknown): Promise<DeviceAck> {
+  async personCommand(input: unknown, opts: { testTap?: boolean } = {}): Promise<DeviceAck> {
     const parsed = CommandInput.safeParse(input);
     if (!parsed.success) throw new HubError("bad_request", parsed.error.issues.map((i) => i.message).join("; "));
     const { cmd } = parsed.data;
     const active = this.activeId(this.state());
+    // Remote control on an iPhone: its first pointer command turns hands on first (see handsForPerson).
+    if (active && !opts.testTap) {
+      const ack = await this.handsForPerson(active, cmd);
+      if (ack) return ack;
+    }
     // On a phone that says its lock screen is up, a tap, key or text may be the PIN itself (PIN-pad taps give the code
     // away by position): it is sent, but not recorded, not pushed to viewers and not told to the AI. An iPhone reports
     // no lock state, so there this can't be told apart.
@@ -1070,7 +1122,7 @@ export class DeviceHub extends DurableObject<Env> {
     if (source !== "hub" && isSecretCommand(cmd)) throw new HubError("bad_request", TEXT.secretAsCommand);
     if (source === "ai" && this.state().paused) throw new HubError("paused", TEXT.aiStopped);
     // The person's input never lands in the middle of a bring-up or an unlock (the AI's waits for it, below).
-    if (source === "person" && this.op) throw new HubError("busy", TEXT.busyWaking(this.op.phoneName));
+    if (source === "person" && this.op) throw new HubError("busy", DeviceHub.busyText(this.op));
     if (!this.isClickerHub()) throw new HubError("bridge_offline", "Attach a Phonepilot Keyboard so the AI can work on this phone.");
     const fwNeeded = cmd.op === "select_phone" || cmd.op === "ui" || cmd.op === "set_hw";
     if (fwNeeded && !clickerFeatures(this.fw()).selectPhone) {
@@ -1135,7 +1187,8 @@ export class DeviceHub extends DurableObject<Env> {
     // A bring-up or unlock in flight ends at its next step (paused), and its waits wake up now.
     const op = this.op;
     if (op && !op.abort) {
-      op.abort = new HubError("paused", op.kind === "unlock" ? TEXT.unlockStopped(op.phoneName) : TEXT.bringUpStopped(op.phoneName));
+      op.abort = new HubError("paused", op.kind === "unlock" ? TEXT.unlockStopped(op.phoneName) : op.kind === "hands"
+        ? TEXT.handsStopped(op.phoneName) : TEXT.bringUpStopped(op.phoneName));
       this.signal();
     }
     const ws = this.socket("bridge");
@@ -1177,13 +1230,20 @@ export class DeviceHub extends DurableObject<Env> {
       if (this.state().activeRunId !== held) return false;
       console.warn(`rig ${this.rigId()}: run ${held} ended (${run.status}) without freeing the rig; ${runId} takes over`);
     }
-    this.update((st) => { st.activeRunId = runId; });
+    // New work on the served phone: a pending hands off is dropped (its first request turns hands on if needed).
+    this.update((st) => {
+      st.activeRunId = runId;
+      if (st.activePhoneId) delete st.handsOffAt[st.activePhoneId];
+    });
     return true;
   }
 
-  /** Clears the active run only if it is still `runId`. */
+  /** Clears the active run only if it is still `runId`; the served iPhone's hands go off HANDS_OFF_GRACE_MS later. */
   async releaseRun(runId: string): Promise<void> {
-    if (this.state().activeRunId === runId) this.update((s) => { s.activeRunId = null; });
+    if (this.state().activeRunId !== runId) return;
+    this.update((s) => { s.activeRunId = null; });
+    const phoneId = this.state().activePhoneId;
+    if (phoneId) await this.scheduleHandsOff(phoneId, Date.now() + this.handsGraceMs);
   }
 
   // ── frames and clipboard ─────────────────────────────────────────────────
@@ -1473,7 +1533,182 @@ export class DeviceHub extends DurableObject<Env> {
         await this.bringUp(phone.id, { unlock: true });
       }
     }
+    await this.handsForRun(phone, runId);
     this.keepAwake(phone.id);
+  }
+
+  // ── hands: AssistiveTouch on only while Phonepilot works (iPhone) ─────────
+  // iOS follows the Keyboard's pointer (taps, long presses, swipes; keys work regardless) only while AssistiveTouch is
+  // on, and with it on and the Keyboard away iOS shows its round floating button. So the hub turns it on with the
+  // owner's "Phonepilot Hands On" Shortcut (run by keys through Safari: iosRunShortcutSequence, ~13 s, ends on the home
+  // screen) right before it needs the pointer, never in the middle of what the AI or the person is looking at:
+  //   - an AI run or routine: before its first request is served (prepareForTask → handsForRun), once per run;
+  //   - remote control: the person's first pointer command (no server event says "took control"; handsForPerson);
+  //   - setup: while the iPhone app's attach sheet waits for AssistiveTouch before its test tap (handsForSetup);
+  //   - a bring-up of an offline iPhone, right before its Start Sharing tap (unattendedHost.handsOn).
+  // It turns it off ("Phonepilot Hands Off") HANDS_OFF_GRACE_MS after a run ends, or once remote control has been quiet
+  // for HANDS_PERSON_IDLE_MS (+ the grace), when nothing else needs the pointer (the alarm: handsOffDue); new work drops
+  // the pending off. Never on Android, on an iPhone whose owner turned it off (phones.hands_auto = 0), when the Clicker
+  // isn't connected to the phone (the state is left as it is), nor on an iPhone not known to be unlocked (its screen
+  // doesn't reach the hub): on a passcode prompt every ENTER of the sequence would count as a wrong code.
+
+  /** The served iPhone `phoneId` when the hub may switch its hands now (handsAuto on, Clicker connected to it); else null. */
+  private handsPhone(phoneId: string | null | undefined, s: HubState = this.state()): RosterPhone | null {
+    const phone = phoneId ? s.roster?.find((p) => p.id === phoneId) : undefined;
+    if (!phone || phone.platform !== "ios" || phone.handsAuto === false) return null;
+    return this.clickerConnected(s, phone) ? phone : null;
+  }
+
+  /** Runs a sequence as `op`'s: the hub's own commands, stopped between steps by Stop or the deadline. */
+  private opRunner(op: UnattendedOp, phoneName: string): (seq: Sequence) => Promise<void> {
+    return async (seq) => {
+      await runSequence(seq, async (c) => { this.opGuard(op); await this.hubSend(c, phoneName); }, (ms) => this.pause(ms));
+      this.opGuard(op);
+    };
+  }
+
+  /**
+   * Runs the hands Shortcut `to` on `phone` through `run` and records where it left AssistiveTouch (a sequence that
+   * failed half-way leaves it unknown); `reopen`: then Phonepilot again (the setup sheet), not the home screen.
+   */
+  private async switchHands(phone: RosterPhone, to: "on" | "off", run: (seq: Sequence) => Promise<void>, reopen = false): Promise<void> {
+    console.log(`hub ${this.rigId()}: hands ${to} on ${phone.id}`);
+    try {
+      await run(iosRunShortcutSequence(IOS_HANDS[to]));
+    } catch (e) {
+      this.update((s) => { delete s.hands[phone.id]; });
+      throw e;
+    }
+    this.update((s) => { s.hands[phone.id] = to; delete s.handsOffAt[phone.id]; });
+    if (reopen) await run(openAppSequence());
+  }
+
+  /**
+   * Hands on for `phoneId`, as the hub's one unattended op (the person's commands answer busy meanwhile, the AI's wait).
+   * False (nothing run) when the hub may not switch this phone (handsPhone), when it left them on already (unless
+   * `force`: the phone's app says AssistiveTouch is off), or when the phone isn't known to be unlocked (`unlocked`: the
+   * caller knows it is; else its screen must reach the hub). A pending hands off is dropped either way. Callers in the
+   * meantime share the one under way.
+   */
+  private async handsOn(phoneId: string, opts: { reopen?: boolean; unlocked?: boolean; force?: boolean } = {}): Promise<boolean> {
+    if (this.state().handsOffAt[phoneId] !== undefined) this.update((s) => { delete s.handsOffAt[phoneId]; }, false);
+    const inFlight = this.handsInFlight.get(phoneId);
+    if (inFlight) return inFlight;
+    const ready = (): RosterPhone | null => {
+      const phone = this.handsPhone(phoneId);
+      if (!phone || (!opts.force && this.state().hands[phoneId] === "on")) return null;
+      return opts.unlocked || this.phoneWs(phoneId) !== null ? phone : null;
+    };
+    if (!ready()) return false;
+    let ran = false;
+    const p = this.exclusive("hands", phoneId, null, async (op) => {
+      // Again: a bring-up that ran in between may have turned them on.
+      const phone = ready();
+      if (!phone) return;
+      ran = true;
+      await this.switchHands(phone, "on", this.opRunner(op, phone.name), opts.reopen);
+    }).then(() => ran).finally(() => this.handsInFlight.delete(phoneId));
+    this.handsInFlight.set(phoneId, p);
+    return p;
+  }
+
+  /**
+   * A run's request (after any bring-up): hands on, once per run, so it never runs in the middle of the run. Only once
+   * the phone's screen reaches the hub (an offline iPhone may be locked); a request before that (a command sent blind)
+   * leaves it to the next one. A failure is logged, not the request's: the run's own pointer commands say what is wrong.
+   */
+  private async handsForRun(phone: RosterPhone, runId: string): Promise<void> {
+    if (phone.platform !== "ios" || this.state().handsRun[phone.id] === runId || !this.phoneWs(phone.id)) return;
+    this.update((s) => { s.handsRun[phone.id] = runId; }, false);
+    await this.handsOn(phone.id).catch((e: unknown) => console.warn(`hub ${this.rigId()}: hands on for run ${runId} failed`, e));
+  }
+
+  /**
+   * The person's command on `phoneId` (remote control): every command moves a pending hands off to
+   * HANDS_PERSON_IDLE_MS + HANDS_OFF_GRACE_MS from now. A pointer command on an iPhone whose hands aren't on (and no
+   * task holds it: never in the middle of the AI's work) runs hands on first and is NOT sent: iOS would have ignored it,
+   * and the phone is now on the home screen, so it would land on something else. The person gets a busy ack (the
+   * website says to try again) and a fresh picture. Null: carry on with the command.
+   */
+  private async handsForPerson(phoneId: string, cmd: DeviceCommand): Promise<DeviceAck | null> {
+    const phone = this.state().roster?.find((p) => p.id === phoneId);
+    if (phone?.platform !== "ios") return null;
+    const now = Date.now();
+    this.update((s) => { s.personAt[phoneId] = now; }, false);
+    const pointer = cmd.op === "tap" || cmd.op === "long_press" || cmd.op === "swipe";
+    if (pointer && this.state().hands[phoneId] !== "on" && this.handsPhone(phoneId) && this.phoneWs(phoneId)
+      && !(await this.runHolds().catch(() => true))) {
+      if (this.op) throw new HubError("busy", DeviceHub.busyText(this.op));
+      if (await this.handsOn(phoneId)) {
+        await this.scheduleHandsOff(phoneId, Date.now() + this.handsIdleMs + this.handsGraceMs);
+        return { t: "ack", id: ulid(), ok: false, err: "busy", durMs: 0 };
+      }
+    }
+    await this.scheduleHandsOff(phoneId, now + this.handsIdleMs + this.handsGraceMs);
+    return null;
+  }
+
+  /**
+   * POST /app/setup-progress from an iPhone: while its attach sheet waits for AssistiveTouch (ASSISTIVE_WAIT_DETAIL),
+   * hands on and back to Phonepilot, so the sheet sees it on and runs its test tap. The app is in front, so the phone is
+   * unlocked; the app says AssistiveTouch is off, so the hub's memory doesn't count (force). Its test tap landing (step
+   * test_tap done) proves it on. Not awaited by the caller: the sheet goes on by itself.
+   */
+  async handsForSetup(phoneId: string, report: { step: string; state: string; detail?: string | undefined }): Promise<void> {
+    if (report.step !== "test_tap") return;
+    await this.tryRoster();
+    if (this.state().roster?.find((p) => p.id === phoneId)?.platform !== "ios") return;
+    if (report.state === "done") {
+      if (this.state().hands[phoneId] !== "on") this.update((s) => { s.hands[phoneId] = "on"; });
+      return;
+    }
+    if (report.state !== "active" || report.detail !== ASSISTIVE_WAIT_DETAIL || this.op || (await this.runHolds().catch(() => true))) return;
+    await this.handsOn(phoneId, { reopen: true, unlocked: true, force: true });
+  }
+
+  /** POST /app/test-tap waits for a hands on under way (the setup's), so its tap doesn't land in the middle of it. */
+  async handsSettled(phoneId: string): Promise<void> {
+    await this.handsInFlight.get(phoneId)?.catch(() => undefined);
+  }
+
+  /** Hands off for `phoneId` at `at` at the earliest (a later one already set is kept), when the hub left them on. */
+  private async scheduleHandsOff(phoneId: string, at: number): Promise<void> {
+    const s = this.state();
+    const phone = s.roster?.find((p) => p.id === phoneId);
+    if (!phone || phone.platform !== "ios" || phone.handsAuto === false || s.hands[phoneId] !== "on") return;
+    if ((s.handsOffAt[phoneId] ?? 0) >= at) return;
+    this.update((st) => { st.handsOffAt[phoneId] = at; }, false);
+    await this.scheduleAlarm();
+  }
+
+  /**
+   * The alarm: every hands off that is due runs when nothing needs the pointer: no run holds the hub (a run's end
+   * schedules it again), the person has been quiet for HANDS_PERSON_IDLE_MS, nothing else runs (else a little later).
+   * Not after Stop (paused): dropped.
+   * Dropped without a try (the state stays as it is) when the hub may not switch the phone now (the Clicker isn't
+   * connected to it, the owner turned it off) or the phone's screen doesn't reach the hub (it may be locked).
+   */
+  private async handsOffDue(now: number): Promise<void> {
+    for (const [phoneId, at] of Object.entries(this.state().handsOffAt)) {
+      if (at > now) continue;
+      const later = (t: number) => this.update((s) => { s.handsOffAt[phoneId] = t; }, false);
+      const drop = () => this.update((s) => { delete s.handsOffAt[phoneId]; }, false);
+      let holds: boolean;
+      try { holds = await this.runHolds(); } catch { later(now + HANDS_RETRY_MS); continue; }
+      // A run holds the hub (its end schedules it again), or the owner pressed Stop: nothing is typed after Stop.
+      if (holds || this.state().paused) { drop(); continue; }
+      const quietAt = (this.state().personAt[phoneId] ?? 0) + this.handsIdleMs;
+      if (quietAt > now) { later(quietAt + this.handsGraceMs); continue; }
+      if (this.op || this.handsInFlight.size > 0) { later(now + HANDS_RETRY_MS); continue; }
+      await this.tryRoster();
+      const phone = this.handsPhone(phoneId);
+      drop();
+      if (!phone || this.state().hands[phoneId] !== "on" || !this.phoneWs(phoneId)) continue;
+      await this.exclusive("hands", phoneId, null, async (op) => {
+        if (this.state().hands[phoneId] !== "on" || !this.handsPhone(phoneId)) return;
+        await this.switchHands(phone, "off", this.opRunner(op, phone.name));
+      }).catch((e: unknown) => console.warn(`hub ${this.rigId()}: hands off on ${phoneId} failed`, e));
+    }
   }
 
   /** The phone (of this hub) the Clicker serves now, online and connected to it over Bluetooth; else the reason, in words. */
@@ -1605,7 +1840,7 @@ export class DeviceHub extends DurableObject<Env> {
   async lockPhone(phoneId: string): Promise<RigStatus> {
     const phone = await this.readyClicker(phoneId);
     if (!fwAtLeast(this.fw(), UNLOCK_FW)) throw new HubError("unsupported_on_platform", "Update the Phonepilot Keyboard to 0.3.5 so it can lock this phone.");
-    if (this.op) throw new HubError("busy", TEXT.busyWaking(this.op.phoneName));
+    if (this.op) throw new HubError("busy", DeviceHub.busyText(this.op));
     this.update((s) => { s.keepAwakeOff[phoneId] = { runId: s.activeRunId }; }, false);
     const ws = this.phoneWs(phoneId);
     if (ws && this.state().phones[phoneId]?.caps?.wake) {
@@ -1651,7 +1886,7 @@ export class DeviceHub extends DurableObject<Env> {
       if (!cur) break;
       if (kind === "bring_up" && cur.kind === "bring_up" && cur.phoneId === phoneId) return this.awaitOp(cur, true);
       await this.awaitOp(cur, false);
-      if (this.op === cur) throw new HubError("busy", TEXT.busyWaking(cur.phoneName));
+      if (this.op === cur) throw new HubError("busy", DeviceHub.busyText(cur));
     }
     const phoneName = this.state().roster?.find((p) => p.id === phoneId)?.name ?? "the phone";
     if (info) info.startedAt = Date.now();
@@ -1683,6 +1918,11 @@ export class DeviceHub extends DurableObject<Env> {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** The person-facing busy sentence while `op` runs. */
+  private static busyText(op: UnattendedOp): string {
+    return op.kind === "hands" ? TEXT.busyHands(op.phoneName) : TEXT.busyWaking(op.phoneName);
   }
 
   /** Waits until no bring-up or unlock runs on this hub (each at most until its deadline); their errors aren't the caller's. */
@@ -1744,6 +1984,13 @@ export class DeviceHub extends DurableObject<Env> {
         return !!p && p.state === "shown" && p.at >= since;
       },
       sharePoint: () => this.state().roster?.find((p) => p.id === id)?.sharePoint ?? null,
+      handsOn: async () => {
+        guard();
+        const managed = this.handsPhone(id);
+        if (!managed || this.state().hands[id] === "on") return false;
+        await this.switchHands(managed, "on", this.opRunner(op, phone.name));
+        return true;
+      },
       check: async () => {
         guard();
         await this.liveFrame({ phoneId: id });
@@ -1777,8 +2024,12 @@ export class DeviceHub extends DurableObject<Env> {
     else if (input.x !== undefined || input.y !== undefined) throw new HubError("bad_request", "Give both x and y.");
     else {
       await this.readyClicker(phoneId);
-      if (this.op) throw new HubError("busy", TEXT.busyWaking(this.op.phoneName));
+      if (this.op) throw new HubError("busy", DeviceHub.busyText(this.op));
       if (!this.phoneWs(phoneId)) throw new HubError("phone_offline", TEXT.notSharing);
+      // Its taps need the pointer: hands on first (it opens PhoneBridge anyway), off once the person is done.
+      await this.handsOn(phoneId).catch((e: unknown) => console.warn(`hub ${this.rigId()}: hands on for learn-share failed`, e));
+      this.update((st) => { st.personAt[phoneId] = Date.now(); }, false);
+      await this.scheduleHandsOff(phoneId, Date.now() + this.handsIdleMs + this.handsGraceMs);
       point = await this.findSharePoint(phone);
     }
     await setPhoneSharePoint(this.env.DB, phoneId, point);
@@ -1873,15 +2124,17 @@ export class DeviceHub extends DurableObject<Env> {
     for (const row of this.approvals.overdue()) await this.settle(row, "expired");
   }
 
-  /** One alarm for every job: the next approval expiry and the bridge / phone idle checks. */
+  /** One alarm for every job: the next approval expiry, the bridge / phone idle checks and the iPhones' hands off. */
   private async scheduleAlarm(): Promise<void> {
-    const times = [this.approvals.nextExpiry(), ...this.idleDeadlines().map((d) => d.deadline)].filter((t): t is number => t !== null);
+    const times = [this.approvals.nextExpiry(), ...this.idleDeadlines().map((d) => d.deadline), ...Object.values(this.state().handsOffAt)]
+      .filter((t): t is number => t !== null);
     if (times.length) await this.ctx.storage.setAlarm(Math.min(...times));
   }
 
   override async alarm(): Promise<void> {
     await this.expireOverdue();
     this.reapIdle();
+    await this.handsOffDue(Date.now()).catch((e: unknown) => console.warn(`hub ${this.rigId()}: hands off failed`, e));
     await this.scheduleAlarm();
   }
 }

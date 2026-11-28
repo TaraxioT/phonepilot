@@ -272,5 +272,20 @@ describe("Leave it at home", () => {
     renderApp("/phones/ph_iqoo");
     expect(await screen.findByText("Nothing to start by hand: Phonepilot wakes the screen itself.")).toBeInTheDocument();
     expect(screen.queryByText("Start screen sharing by itself")).not.toBeInTheDocument();
+    expect(screen.queryByText("AssistiveTouch", { exact: false })).not.toBeInTheDocument();
+  });
+
+  it("iPhone: AssistiveTouch is switched by Phonepilot unless the owner keeps it on (PUT …/hands)", async () => {
+    const db = createMockDb("two-phones");
+    db.clickers[0]!.activePhoneId = "ph_iphone";
+    const m = mock(db);
+    const { user } = renderApp("/phones/ph_iphone");
+    expect(await screen.findByText("Switched by Phonepilot")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "I keep it on" }));
+    await waitFor(() => expect(m.calls.filter((c) => c.method === "PUT")).toEqual([{ method: "PUT", path: "/api/phones/ph_iphone/hands", body: { auto: false } }]));
+    expect(await screen.findByText("Left as it is")).toBeInTheDocument();
+    expect(db.phones[1]!.handsAuto).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Switch it for me" }));
+    await waitFor(() => expect(db.phones[1]!.handsAuto).toBe(true));
   });
 });

@@ -29,6 +29,12 @@ export const MODE_FOR_PLATFORM: Record<z.infer<typeof Platform>, z.infer<typeof 
 /** A phone's screen as its app reports it (PhoneState). Absent / "unknown" = the app doesn't say (iPhone). */
 export const ScreenState = z.enum(["on", "off", "locked"]);
 /**
+ * iPhone "hands" (2026-11-29): whether AssistiveTouch is on, so iOS follows the Keyboard's pointer (taps, long presses,
+ * swipes; keys work either way), as the hub last left it by running the owner's "Phonepilot Hands On" / "Phonepilot Hands
+ * Off" Shortcut. unknown = the hub hasn't switched it (or can't tell).
+ */
+export const HandsState = z.enum(["on", "off", "unknown"]);
+/**
  * A bring-up under way on a hub: making a phone usable with nobody there. waking = turning the screen on · unlocking =
  * typing the unlock code · opening_app = bringing PhoneBridge to the front (iPhone) · starting_share = starting screen
  * sharing (iPhone) · checking = waiting for a good frame.
@@ -55,7 +61,10 @@ export const RigStatus = z.object({ rigId: z.string(), paused: z.boolean(), acti
     clickerConnected: z.boolean().optional(),
     /** unattended: the screen state from the phone's PhoneState (absent = unknown); passcode = the Clicker holds this
      *  phone's unlock code; shareLearned = the hub knows where this iPhone's Start Broadcast button is. */
-    screen: ScreenState.optional(), passcode: z.boolean().optional(), shareLearned: z.boolean().optional() })).optional(),
+    screen: ScreenState.optional(), passcode: z.boolean().optional(), shareLearned: z.boolean().optional(),
+    /** hands (iPhone only, 2026-11-29): whether the hub switches AssistiveTouch on and off itself (handsAuto), and what it
+     *  last left it at (absent = unknown). See SetHandsRequest. */
+    handsAuto: z.boolean().optional(), hands: HandsState.optional() })).optional(),
   /** phones-first: the hub's Clicker; null on a phone-only hub. Optional: older hubs omit it. */
   clicker: z.object({ id: z.string(), name: z.string(), fw: z.string().optional(), features: ClickerFeatures,
     hw: ClickerHw.optional() }).nullable().optional(),
@@ -79,6 +88,7 @@ export type RunEvent = z.infer<typeof RunEvent>;
 export type StoredRunEvent = z.infer<typeof StoredRunEvent>;
 export type RigStatus = z.infer<typeof RigStatus>;
 export type ScreenState = z.infer<typeof ScreenState>;
+export type HandsState = z.infer<typeof HandsState>;
 export type BringUpStep = z.infer<typeof BringUpStep>;
 export type BringUp = z.infer<typeof BringUp>;
 export type CommandInput = z.infer<typeof CommandInput>;
@@ -129,6 +139,7 @@ export interface WaitTextResult { hit: boolean; tree: TreeSnapshot }
 //  POST /api/phones/:phoneId/unlock → PhoneSummary — type the unlock code now (the person or the AI sees a lock screen)
 //  POST /api/phones/:phoneId/lock → PhoneSummary · PUT /api/phones/:phoneId/passcode SetPasscodeRequest → 204
 //  POST /api/phones/:phoneId/learn-share LearnShareRequest → PhoneSummary (iPhone: find the Start Broadcast button while sharing)
+//  PUT  /api/phones/:phoneId/hands SetHandsRequest → PhoneSummary (iPhone: let the hub switch AssistiveTouch on and off)
 //  POST /internal/rigs/:rigId/wake {runId?} → RigStatus (the AI's wake_phone tool; also runs by itself, see http.ts)
 //  POST /internal/rigs/:rigId/unlock {runId?} → RigStatus (the AI's unlock_phone tool)
 //  set_secret and type_secret are refused (bad_request) on every generic command route: the unlock code moves only

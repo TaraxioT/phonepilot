@@ -49,7 +49,9 @@
       "lastSeen": null,
       "setup": {},
       "attach": "pending",
-      "clickerConnected": false
+      "clickerConnected": false,
+      "handsAuto": true,
+      "hands": "on"
     }
   ],
   "clicker": {

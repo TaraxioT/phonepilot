@@ -146,9 +146,12 @@ export interface PhoneRow { id: string; name: string; platform: Platform; clicke
   /** migrations/0005: whether ENTER follows the unlock code (null = no code saved through this server). Never the code. */
   unlockEnter: boolean | null;
   /** migrations/0005: the learned Start Broadcast point (iPhone), normalised; null = not learned. */
-  sharePoint: { x: number; y: number } | null }
+  sharePoint: { x: number; y: number } | null;
+  /** migrations/0006: the hub may switch this iPhone's AssistiveTouch on and off itself (hands); default true. */
+  handsAuto: boolean }
 interface PhoneDbRow { id: string; name: string; platform: Platform; clicker_id: string | null; attach_state: AttachState | null;
-  setup_json: string; created_at: number; last_seen: number | null; unlock_enter: number | null; share_x: number | null; share_y: number | null }
+  setup_json: string; created_at: number; last_seen: number | null; unlock_enter: number | null; share_x: number | null; share_y: number | null;
+  hands_auto: number | null }
 const parseSetup = (json: string): SetupProgress => {
   try {
     const parsed = SetupProgress.safeParse(JSON.parse(json));
@@ -160,8 +163,8 @@ const parseSetup = (json: string): SetupProgress => {
 const phoneRow = (r: PhoneDbRow): PhoneRow => ({ id: r.id, name: r.name, platform: r.platform, clickerId: r.clicker_id,
   attachState: r.attach_state === "pending" || r.attach_state === "attached" ? r.attach_state : null, setup: parseSetup(r.setup_json),
   createdAt: r.created_at, lastSeen: r.last_seen, unlockEnter: r.unlock_enter === null || r.unlock_enter === undefined ? null : r.unlock_enter !== 0,
-  sharePoint: r.share_x != null && r.share_y != null ? { x: r.share_x, y: r.share_y } : null });
-const PHONE_COLS = "id, name, platform, clicker_id, attach_state, setup_json, created_at, last_seen, unlock_enter, share_x, share_y";
+  sharePoint: r.share_x != null && r.share_y != null ? { x: r.share_x, y: r.share_y } : null, handsAuto: r.hands_auto !== 0 });
+const PHONE_COLS = "id, name, platform, clicker_id, attach_state, setup_json, created_at, last_seen, unlock_enter, share_x, share_y, hands_auto";
 
 export const PHONE_HUB_PREFIX = "phone:";
 /** The hub a phone belongs to: its Clicker, or a hub of its own (decisions D-4). */
@@ -227,6 +230,11 @@ export async function setPhoneUnlockEnter(db: D1Database, phoneId: string, enter
 /** Stores (or with null, forgets) the iPhone's learned Start Broadcast point. */
 export async function setPhoneSharePoint(db: D1Database, phoneId: string, p: { x: number; y: number } | null): Promise<void> {
   await db.prepare("UPDATE phones SET share_x = ?, share_y = ? WHERE id = ?").bind(p?.x ?? null, p?.y ?? null, phoneId).run();
+}
+/** Whether the hub may switch this iPhone's AssistiveTouch on and off itself (hands). */
+export async function setPhoneHandsAuto(db: D1Database, phoneId: string, auto: boolean): Promise<boolean> {
+  const r = await db.prepare("UPDATE phones SET hands_auto = ? WHERE id = ?").bind(auto ? 1 : 0, phoneId).run();
+  return r.meta.changes > 0;
 }
 export async function setPhoneLastSeen(db: D1Database, phoneId: string, at: number): Promise<void> {
   await db.prepare("UPDATE phones SET last_seen = ? WHERE id = ?").bind(at, phoneId).run();

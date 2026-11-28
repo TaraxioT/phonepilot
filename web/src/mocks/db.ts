@@ -38,6 +38,9 @@ export type MockPhone = {
   passcode?: string;
   /** iPhone: the hub knows where Start Sharing is. */
   shareLearned?: boolean;
+  /** iPhone: the hub switches AssistiveTouch itself (default true), and where it last left it. */
+  handsAuto?: boolean;
+  hands?: "on" | "off";
   /** Text typed into the open chat's message field; what was typed on the lock screen. */
   typed?: string;
   /** The last tap or swipe on the phone, drawn on the next live frames. */
@@ -124,7 +127,7 @@ export function hubStatus(db: MockDb, hubId: string): RigStatus {
       // Android's PhoneBridge reports its screen; an iPhone doesn't (absent = unknown).
       ...(p.platform === "android" && p.online ? { screen: p.power ?? "on" } : {}),
       ...(clicker && clickerFeatures(clicker.fw).unlock ? { passcode: !!p.passcode } : {}),
-      ...(p.platform === "ios" ? { shareLearned: !!p.shareLearned } : {}) })),
+      ...(p.platform === "ios" ? { shareLearned: !!p.shareLearned, handsAuto: p.handsAuto !== false, hands: p.hands ?? "unknown" } : {}) })),
     clicker: clicker ? { id: clicker.id, name: clicker.name, fw: clicker.fw, features: clickerFeatures(clicker.fw), ...(clicker.hw ? { hw: clicker.hw } : {}) } : null,
     bringUp: h.bringUp ?? null,
   });

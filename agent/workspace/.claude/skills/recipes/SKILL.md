@@ -8,7 +8,7 @@ description: How to write a good recipe with save_recipe - step format, normaliz
 A recipe replays later with no model in the loop, so it must not depend on your judgement. Each step is one action. If a check fails, the replay stops and a repair run starts.
 
 ## Step format (JSON)
-- `{"op":"open_app","name":"Messages"}` and, on iOS, `{"op":"run_shortcut","name":"Lights Off"}`
+- `{"op":"open_app","name":"Messages"}` and, on iOS, `{"op":"run_shortcut","name":"Lights Off"}` (runs the Shortcut through Safari's shortcuts:// link, about 13 s, and ends on the home screen)
 - `{"op":"tap_text","text":"New Message"}` (add `"occurrence":2` for the second match from the top)
 - `{"op":"type","text":"{{body}}"}`, `{"op":"key","key":"ENTER"}`, `{"op":"system","action":"home"}`
 - `{"op":"expect","text":"Delivered","timeoutMs":8000}` waits for text; `"absent":true` waits for it to disappear

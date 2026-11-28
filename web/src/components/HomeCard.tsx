@@ -1,9 +1,10 @@
 // "Leave it at home": what a phone needs so it can be used from here with nobody there. Its unlock code (kept on the
-// Clicker, never on Phonepilot), an iPhone's screen sharing starting by itself (Teach), and a short checklist.
+// Clicker, never on Phonepilot), an iPhone's screen sharing starting by itself (Teach), whether Phonepilot switches an
+// iPhone's AssistiveTouch itself, and a short checklist.
 import type { PhoneSummary } from "@phonepilot/contracts";
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { api, errorCode, patchPhone, useLearnShare } from "../api";
+import { api, errorCode, patchPhone, useLearnShare, useSetHands } from "../api";
 import { sentenceText } from "../errors";
 import { cancelPick, startPick, usePicking } from "../liveFrames";
 import { Button, Card } from "./ui";
@@ -119,6 +120,32 @@ function AutoShare({ phone }: { phone: PhoneSummary }) {
   );
 }
 
+/**
+ * iPhone only: iOS follows the Keyboard's taps only while AssistiveTouch is on, so Phonepilot turns it on before it taps
+ * and off when it is done, with two Shortcuts on the iPhone (docs/setup.md). Off for people who keep it on all the time.
+ */
+function Hands({ phone }: { phone: PhoneSummary }) {
+  const set = useSetHands(phone.id);
+  if (!phone.hands) return null;
+  const auto = phone.hands.auto;
+  return (
+    <div className="home-section">
+      <h3 className="home-title">AssistiveTouch <span className="home-state">{auto ? "Switched by Phonepilot" : "Left as it is"}</span></h3>
+      <p className="home-line">
+        {auto
+          ? `Phonepilot turns it on with the Phonepilot Hands On shortcut before it taps on ${phone.name}, and off with Phonepilot Hands Off when it is done.`
+          : `Phonepilot leaves it as it is. Keep it on, or Phonepilot can't tap on ${phone.name}.`}
+      </p>
+      <div className="card-actions">
+        <Button kind="secondary" size="sm" busy={set.isPending} onClick={() => set.mutate(!auto)}>
+          {auto ? "I keep it on" : "Switch it for me"}
+        </Button>
+      </div>
+      {set.error ? <p className="inline-error" role="alert">{sentenceText(set.error)}</p> : null}
+    </div>
+  );
+}
+
 /** Four lines at most: what keeps a phone usable when nobody is with it. */
 function Checklist({ phone }: { phone: PhoneSummary }) {
   const lines = phone.platform === "ios"
@@ -137,6 +164,7 @@ export function HomeCard({ phone }: { phone: PhoneSummary }) {
     <Card label="Leave it at home" className="home-card">
       <UnlockCode phone={phone} />
       <AutoShare phone={phone} />
+      <Hands phone={phone} />
       <Checklist phone={phone} />
     </Card>
   );

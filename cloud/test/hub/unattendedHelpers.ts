@@ -70,9 +70,10 @@ export interface Rig {
 
 /**
  * A Clicker hub serving one phone of `platform`, its Clicker online and connected (fw, secrets as given), fast timings.
- * No phone socket yet (openPhoneBot adds one).
+ * No phone socket yet (openPhoneBot adds one). An iPhone's hands (AssistiveTouch) start "on" as the hub knows them, so
+ * tests about other things see no hands Shortcut; hands tests pass "unknown" or "off" (hands.test.ts).
  */
-export async function unattendedRig(platform: Platform, opts: { fw?: string; secrets?: boolean } = {}): Promise<Rig> {
+export async function unattendedRig(platform: Platform, opts: { fw?: string; secrets?: boolean; hands?: "on" | "off" | "unknown" } = {}): Promise<Rig> {
   const rig = await createRig(platform, `${platform === "ios" ? "iPhone" : "Pixel"} ${Math.floor(Math.random() * 1e6)}`);
   const phoneId = `ph_${rig.rigId}`;
   const hub = hubFor(env, rig.rigId);
@@ -83,6 +84,7 @@ export async function unattendedRig(platform: Platform, opts: { fw?: string; sec
     h.bringUpTiming = { ...BRING_UP_TIMING, wakeReplyMs: 300, screenOnMs: 200, unlockedMs: 300, sharePromptMs: 300, sheetSettleMs: 50, iosUnlockSettleMs: 50,
       shareHelloMs: 600, androidSocketMs: 400, sheetOpenMs: 0, appOpenMs: 0 };
   });
+  if (platform === "ios") await setHands(hubFor(env, rig.rigId), phoneId, opts.hands ?? "on");
   const ackErr: Rig["ackErr"] = { fn: null };
   const ackDelay: Rig["ackDelay"] = { fn: null };
   const bridge = await openBridge(rig.rigId, rig.bridgeToken, { fw: opts.fw ?? "0.3.5", mode: platform === "ios" ? "abs_mouse" : "touch",
@@ -109,6 +111,16 @@ export async function openPhoneBot(r: Rig, platform: Platform, opts: { wake?: bo
   const bot = phoneBot(socket);
   await waitFor(async () => (await r.hub.status()).phone.online && (await r.hub.status()).phone.platform === platform);
   return bot;
+}
+
+/** Sets what the hub knows of an iPhone's hands (AssistiveTouch), as if it had left them so. */
+export async function setHands(hub: DurableObjectStub<DeviceHub>, phoneId: string, hands: "on" | "off" | "unknown"): Promise<void> {
+  await runInDurableObject(hub, (h: DeviceHub) => {
+    (h as unknown as { update(fn: (s: { hands: Record<string, string> }) => void, notify?: boolean): void }).update((s) => {
+      if (hands === "unknown") delete s.hands[phoneId];
+      else s.hands[phoneId] = hands;
+    }, false);
+  });
 }
 
 export async function phoneStatus(r: Rig): Promise<NonNullable<RigStatus["phones"]>[number]> {
