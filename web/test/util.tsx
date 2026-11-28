@@ -58,5 +58,5 @@ export function renderApp(at: string) {
   return { ...utils, user, qc };
 }
 
-/** UI words only (docs/prompts/2026-11-14-clarity-overhaul.md): none of these may be visible. */
+/** UI words only (docs/decisions/copy-glossary.md): none of these may be visible. */
 export const BANNED = /\b(rigs?|boards?|bridges?|hubs?|runners?|tokens?|devices?|touch mode|abs_mouse|pointer mode)\b/i;

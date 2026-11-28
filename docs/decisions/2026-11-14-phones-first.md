@@ -1,6 +1,6 @@
 # Decisions: phones first, Clicker as an accessory (2026-11-14)
 
-Brief: `docs/prompts/2026-11-14-clarity-overhaul.md`. The owner was away; every choice below is the least-friction
+The owner was away; every choice below is the least-friction
 option, recorded so it can be reviewed. Later sections (D-xx) are appended by the lead as the run goes.
 
 ## 1. The model

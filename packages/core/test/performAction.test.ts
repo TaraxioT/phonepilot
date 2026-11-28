@@ -391,7 +391,7 @@ describe("hub errors", () => {
 });
 
 // Android screen-share protection blanks WhatsApp's pixels but not its accessibility tree
-// (docs/incidents/2026-11-14-whatsapp-black-screen.md): text actions fall back to a11y nodes.
+// (an app that hides its window from capture): text actions fall back to a11y nodes.
 describe("hidden frames (accessibility nodes only)", () => {
   const chat = { hidden: true, fg: "com.whatsapp", ocr: [], a11y: [
     node("Alice", 0.2, 0.4, 0.3, 0.03),

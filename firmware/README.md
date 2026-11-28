@@ -67,8 +67,8 @@ fw 0.3.7 (F-59): **the product is Phonepilot.**
   status"; setup hotspot `Phonepilot-Setup`, portal titled "Phonepilot Keyboard"; Bluetooth manufacturer name
   `Phonepilot` (was `esp-auto`).
 
-The Raspberry Pi is only a flashing and logging host: `scripts/flash.sh` copies the image, `pi_serial_daemon.py` and
-`pi_reset.sh` to it. It can't act as a Bluetooth HID host (F-9).
+Flash from any computer with the board on USB: `pio run -e s3_4mb -t upload --upload-port <port>` (or
+`npx phonepilot keyboard`, which finds the port for you). Serial logs: `pio device monitor -b 115200`.
 
 ### The B button (GPIO0, the BOOT button)
 

@@ -1,7 +1,7 @@
 # Copy glossary (2026-11-14, renamed 2026-11-25 and 2026-11-29)
 
 One vocabulary for the computer (`web/`), the phone apps (`apps/android`, `apps/ios`) and the errors the server sends.
-Source: `docs/prompts/2026-11-14-clarity-overhaul.md` ("UI words"), D-1 to D-16 in `2026-11-14-phones-first.md`, and the
+Source: D-1 to D-16 in `2026-11-14-phones-first.md`, and the
 "Words on screen" table in `design/system.md`.
 
 ## The names (owner's decision, 2026-11-29)

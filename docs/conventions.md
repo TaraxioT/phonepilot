@@ -1,9 +1,8 @@
 # Conventions
 
-The rules that hold across the repo. They started as the Lead rulings of the Wave 1 lane process
-(`docs/2026-11-11-lanes-wave1.md`, history) and were checked against the code on 2026-11-23. Architecture:
-`docs/superpowers/specs/2026-11-11-phone-hid-agent-design.md` as amended by
-`docs/decisions/2026-11-14-phones-first.md` and `docs/local-runner.md`. UI words: `docs/decisions/copy-glossary.md`.
+The rules that hold across the repo, checked against the code on 2026-11-23. Architecture: the README's "How it
+works", `docs/design/original-design.md` (the first design) as amended by `docs/decisions/2026-11-14-phones-first.md`
+and `docs/local-runner.md`. UI words: `docs/decisions/copy-glossary.md`.
 
 ## Errors (`contracts/src/errors.ts`)
 

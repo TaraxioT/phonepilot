@@ -35,7 +35,7 @@ describe("findText", () => {
 });
 
 // WhatsApp under Android's screen-share protection: the image is black and OCR is empty, but the accessibility tree
-// still lists the nodes (docs/incidents/2026-11-14-whatsapp-black-screen.md).
+// still lists the nodes (an app that hides its window from capture).
 describe("findOnFrame", () => {
   const whatsapp = (extra: Parameters<typeof makeFrame>[0] = {}) => makeFrame({
     hidden: true, fg: "com.whatsapp", ocr: [],
