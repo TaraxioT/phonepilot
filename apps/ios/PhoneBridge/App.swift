@@ -21,7 +21,7 @@ struct PhoneBridgeApp: App {
     }
 }
 
-/// The phone's link to esp-auto and everything the screens read: the stored link, `/app/status` and `/app/activity`
+/// The phone's link to Phonepilot and everything the screens read: the stored link, `/app/status` and `/app/activity`
 /// polled while the app is on screen, what iOS lets the app see (AssistiveTouch, the broadcast), and setup reports.
 @Observable @MainActor
 final class AppModel {
@@ -102,7 +102,7 @@ final class AppModel {
             }
         } catch let e as PairingPayload.ParseError {
             pairError = switch e {
-            case .wrongScheme, .notPairLink: "That isn't a Tappet code. Scan the code on the computer's Add phone screen."
+            case .wrongScheme, .notPairLink: "That isn't a Phonepilot code. Scan the code on the computer's Add phone screen."
             case .missingField: "That link is incomplete. Make a new code on the computer: Add phone."
             case .invalidOrigin: "That link is broken. Make a new code on the computer: Add phone."
             case .insecureOrigin: "That link isn't secure (it must start with https). Make a new code on the computer."
@@ -393,12 +393,12 @@ struct RootView: View {
         .animation(Motion.standard, value: model.linked)
         .animation(Motion.standard, value: model.setupSeen)
         .neoScreen()
-        .alert("Link this iPhone to a different Tappet?", isPresented: Binding(get: { model.pending != nil }, set: { if !$0 { model.pending = nil } }),
+        .alert("Link this iPhone to a different Phonepilot?", isPresented: Binding(get: { model.pending != nil }, set: { if !$0 { model.pending = nil } }),
                presenting: model.pending) { _ in
             Button("Link") { model.confirmPending() }
             Button("Cancel", role: .cancel) { model.pending = nil }
         } message: { p in
-            Text("\(p.origin.host() ?? p.origin.absoluteString) will see this iPhone's screen when its AI works here. Only continue if it's your own Tappet."
+            Text("\(p.origin.host() ?? p.origin.absoluteString) will see this iPhone's screen when its AI works here. Only continue if it's your own Phonepilot."
                  + (model.pairing == nil ? "" : " This replaces the current link."))
         }
     }

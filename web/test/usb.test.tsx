@@ -13,12 +13,12 @@ function linkedPhone(scenario: "first-run" = "first-run") {
   return m;
 }
 
-const clickerCard = () => screen.getByRole("heading", { name: "Tappet Keyboard" }).closest("section")!;
+const clickerCard = () => screen.getByRole("heading", { name: "Phonepilot Keyboard" }).closest("section")!;
 const step = (sheet: HTMLElement, name: RegExp) => within(within(sheet).getByRole("list", { name: "Setup steps" })).getByRole("listitem", { name });
 
 async function openAttach(user: ReturnType<typeof renderApp>["user"]) {
-  await user.click(within(await screen.findByRole("region", { name: "Composer" })).getByRole("button", { name: "Attach Tappet Keyboard" }));
-  return screen.findByRole("dialog", { name: "Attach Tappet Keyboard" });
+  await user.click(within(await screen.findByRole("region", { name: "Composer" })).getByRole("button", { name: "Attach Phonepilot Keyboard" }));
+  return screen.findByRole("dialog", { name: "Attach Phonepilot Keyboard" });
 }
 
 describe("Attach Clicker over USB", () => {
@@ -26,9 +26,9 @@ describe("Attach Clicker over USB", () => {
     linkedPhone();
     const { user } = renderApp("/phones/ph_new");
     const sheet = await openAttach(user);
-    await within(sheet).findByRole("button", { name: /Tappet Keyboard F429/ });
+    await within(sheet).findByRole("button", { name: /Phonepilot Keyboard F429/ });
     expect(within(sheet).queryByRole("button", { name: "Set up over USB" })).not.toBeInTheDocument();
-    expect(sheet).toHaveTextContent("This browser can't reach a Tappet Keyboard over USB. Use Chrome or Edge on a computer, or finish on the phone: open Tappet on iQOO and tap Attach Tappet Keyboard.");
+    expect(sheet).toHaveTextContent("This browser can't reach a Phonepilot Keyboard over USB. Use Chrome or Edge on a computer, or finish on the phone: open Phonepilot on iQOO and tap Attach Phonepilot Keyboard.");
   });
 
   it("a brand-new Clicker, start to finish: Wi-Fi and online here, the last tap on the phone", async () => {
@@ -37,16 +37,16 @@ describe("Attach Clicker over USB", () => {
     setUsbOpener(m.usb.open);
     const { user } = renderApp("/phones/ph_new");
     const sheet = await openAttach(user);
-    expect(await within(sheet).findByText("No Tappet Keyboard in your account yet.")).toBeInTheDocument();
-    expect(sheet).toHaveTextContent("Or open Tappet on iQOO and tap Attach Tappet Keyboard.");
+    expect(await within(sheet).findByText("No Phonepilot Keyboard in your account yet.")).toBeInTheDocument();
+    expect(sheet).toHaveTextContent("Or open Phonepilot on iQOO and tap Attach Phonepilot Keyboard.");
     await user.click(within(sheet).getByRole("button", { name: "Set up over USB" }));
 
-    expect(await within(sheet).findByText("Tappet Keyboard 7E09")).toBeInTheDocument();
-    const wifi = await within(sheet).findByRole("form", { name: "Wi-Fi for the Tappet Keyboard" });
+    expect(await within(sheet).findByText("Phonepilot Keyboard 7E09")).toBeInTheDocument();
+    const wifi = await within(sheet).findByRole("form", { name: "Wi-Fi for the Phonepilot Keyboard" });
     expect(within(wifi).getByRole("radio", { name: "Home" })).toBeChecked();
     expect(within(wifi).getAllByRole("radio").map((r) => r.getAttribute("value"))).toEqual(["Home", "Cafe", "Neighbour", "other"]);
-    expect(step(sheet, /^Tappet Keyboard on Wi-Fi: waiting/)).toHaveTextContent("Choose the Wi-Fi network for the Tappet Keyboard");
-    expect(step(sheet, /^Tappet Keyboard connected/)).toHaveTextContent("Finishes on iQOO");
+    expect(step(sheet, /^Phonepilot Keyboard on Wi-Fi: waiting/)).toHaveTextContent("Choose the Wi-Fi network for the Phonepilot Keyboard");
+    expect(step(sheet, /^Phonepilot Keyboard connected/)).toHaveTextContent("Finishes on iQOO");
     // Nothing is made in the account before Wi-Fi works.
     expect(m.posts("/api/phones/ph_new/clickers")).toHaveLength(0);
 
@@ -60,10 +60,10 @@ describe("Attach Clicker over USB", () => {
     await user.click(within(wifi).getByRole("button", { name: "Join" }));
 
     expect(await within(sheet).findByText("Finish on the phone: tap Pair.", {}, { timeout: 3000 })).toBeInTheDocument();
-    expect(sheet).toHaveTextContent("The Tappet Keyboard is in pairing mode for 2 minutes.");
-    expect(step(sheet, /^Tappet Keyboard on Wi-Fi: done/)).toHaveTextContent("Home");
-    expect(step(sheet, /^Tappet Keyboard online: done/)).toBeInTheDocument();
-    expect(step(sheet, /^Tappet Keyboard connected: waiting/)).toBeInTheDocument();
+    expect(sheet).toHaveTextContent("The Phonepilot Keyboard is in pairing mode for 2 minutes.");
+    expect(step(sheet, /^Phonepilot Keyboard on Wi-Fi: done/)).toHaveTextContent("Home");
+    expect(step(sheet, /^Phonepilot Keyboard online: done/)).toBeInTheDocument();
+    expect(step(sheet, /^Phonepilot Keyboard connected: waiting/)).toBeInTheDocument();
     expect(m.posts("/api/phones/ph_new/clickers")).toHaveLength(1);
     expect(m.posts("/api/phones/ph_new/setup-progress").map((c) => c.body)).toContainEqual({ step: "clicker_online", state: "done" });
     expect(m.db.phones[0]!.setup.clicker_wifi).toMatchObject({ state: "done", detail: "Home" });
@@ -79,7 +79,7 @@ describe("Attach Clicker over USB", () => {
     expect(m.usb.current).not.toBeNull();
   });
 
-  it("the simulated Keyboard names itself like its firmware: Tappet Keyboard XXXX on 0.3.6, Clicker-XXXX on a known 0.3.4 one", async () => {
+  it("the simulated Keyboard names itself like its firmware: Phonepilot Keyboard XXXX on 0.3.7, Clicker-XXXX on a known 0.3.4 one", async () => {
     const m = mock();
     const statusOf = async () => {
       const link = await m.usb.open();
@@ -88,7 +88,7 @@ describe("Attach Clicker over USB", () => {
       await link.close();
       return link.status!;
     };
-    expect(await statusOf()).toMatchObject({ fw: "0.3.6", name: "Tappet Keyboard 7E09" });
+    expect(await statusOf()).toMatchObject({ fw: "0.3.7", name: "Phonepilot Keyboard 7E09" });
     m.usb.setPlug("known");
     expect(await statusOf()).toMatchObject({ fw: "0.3.4", name: "Clicker-F429" });
   });
@@ -99,11 +99,11 @@ describe("Attach Clicker over USB", () => {
     const { user } = renderApp("/phones/ph_new");
     const sheet = await openAttach(user);
     await user.click(await within(sheet).findByRole("button", { name: "Set up over USB" }));
-    await within(sheet).findByRole("form", { name: "Wi-Fi for the Tappet Keyboard" });
+    await within(sheet).findByRole("form", { name: "Wi-Fi for the Phonepilot Keyboard" });
     act(() => m.usb.unplug());
-    expect(await within(sheet).findByRole("alert")).toHaveTextContent("The Tappet Keyboard was unplugged. Plug it in again, then connect again.");
+    expect(await within(sheet).findByRole("alert")).toHaveTextContent("The Phonepilot Keyboard was unplugged. Plug it in again, then connect again.");
     await user.click(within(sheet).getByRole("button", { name: "Connect again" }));
-    expect(await within(sheet).findByRole("form", { name: "Wi-Fi for the Tappet Keyboard" })).toBeInTheDocument();
+    expect(await within(sheet).findByRole("form", { name: "Wi-Fi for the Phonepilot Keyboard" })).toBeInTheDocument();
   });
 
   it("the checklist shows what the phone already did, and the card offers USB as the other way forward", async () => {
@@ -114,22 +114,22 @@ describe("Attach Clicker over USB", () => {
     p.attachState = "pending";
     m.db.clickers[0]!.activePhoneId = p.id;
     m.db.clickers[0]!.online = false;
-    p.setup = { ...p.setup, clicker_found: { state: "done", at: t, detail: "Tappet Keyboard F429" }, clicker_wifi: { state: "done", at: t, detail: "Home" } };
+    p.setup = { ...p.setup, clicker_found: { state: "done", at: t, detail: "Phonepilot Keyboard F429" }, clicker_wifi: { state: "done", at: t, detail: "Home" } };
     setUsbOpener(m.usb.open);
     const { user } = renderApp("/phones/ph_new");
     await waitFor(() => expect(clickerCard()).toHaveTextContent("Finish on the phone: tap Pair."));
     await user.click(within(clickerCard()).getByRole("button", { name: "Set up over USB" }));
-    const sheet = await screen.findByRole("dialog", { name: "Attach Tappet Keyboard" });
-    expect(within(sheet).getByRole("button", { name: "Choose the Tappet Keyboard" })).toBeInTheDocument();
-    expect(step(sheet, /^Tappet Keyboard on Wi-Fi: done/)).toHaveTextContent("Home");
-    expect(step(sheet, /^Tappet Keyboard online: waiting/)).toBeInTheDocument();
+    const sheet = await screen.findByRole("dialog", { name: "Attach Phonepilot Keyboard" });
+    expect(within(sheet).getByRole("button", { name: "Choose the Phonepilot Keyboard" })).toBeInTheDocument();
+    expect(step(sheet, /^Phonepilot Keyboard on Wi-Fi: done/)).toHaveTextContent("Home");
+    expect(step(sheet, /^Phonepilot Keyboard online: waiting/)).toBeInTheDocument();
 
     // Progress the phone makes meanwhile shows up live.
     act(() => {
-      p.setup = { ...p.setup, clicker_online: { state: "failed", at: Date.now() + 1, detail: "The Tappet Keyboard can't reach Tappet. Check the Wi-Fi." } };
+      p.setup = { ...p.setup, clicker_online: { state: "failed", at: Date.now() + 1, detail: "The Phonepilot Keyboard can't reach Phonepilot. Check the Wi-Fi." } };
       m.hubs.pushStatus("clk_f429");
     });
-    await waitFor(() => expect(step(sheet, /^Tappet Keyboard online: failed/)).toHaveTextContent("The Tappet Keyboard can't reach Tappet. Check the Wi-Fi."));
+    await waitFor(() => expect(step(sheet, /^Phonepilot Keyboard online: failed/)).toHaveTextContent("The Phonepilot Keyboard can't reach Phonepilot. Check the Wi-Fi."));
   });
 
   it("an attached Clicker that is offline: the card offers Set up over USB", async () => {
@@ -137,7 +137,7 @@ describe("Attach Clicker over USB", () => {
     m.db.clickers[0]!.online = false;
     setUsbOpener(m.usb.open);
     renderApp("/phones/ph_iqoo");
-    await waitFor(() => expect(clickerCard()).toHaveTextContent("The Tappet Keyboard is offline."));
+    await waitFor(() => expect(clickerCard()).toHaveTextContent("The Phonepilot Keyboard is offline."));
     expect(within(clickerCard()).getByRole("button", { name: "Set up over USB" })).toBeInTheDocument();
   });
 
@@ -159,7 +159,7 @@ describe("Attach Clicker over USB", () => {
     const { user } = renderApp("/phones/ph_new");
     const sheet = await openAttach(user);
     await user.click(await within(sheet).findByRole("button", { name: "Set up over USB" }));
-    const wifi = await within(sheet).findByRole("form", { name: "Wi-Fi for the Tappet Keyboard" });
+    const wifi = await within(sheet).findByRole("form", { name: "Wi-Fi for the Phonepilot Keyboard" });
     expect(sheet.contains(document.activeElement)).toBe(true);
     await user.click(within(wifi).getByRole("radio", { name: "Cafe, open network" }));
     expect(within(wifi).queryByLabelText("Wi-Fi password")).not.toBeInTheDocument();

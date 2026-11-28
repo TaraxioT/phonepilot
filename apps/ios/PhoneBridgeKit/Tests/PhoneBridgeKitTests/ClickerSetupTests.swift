@@ -58,9 +58,9 @@ final class ClickerSetupTests: XCTestCase {
         XCTAssertEqual(ClickerSetupText.wifiFailure("wifi_7"), "Wrong Wi-Fi password, or the network is out of reach.")
         XCTAssertEqual(ClickerSetupText.serverFailure(SetupStatus(fw: "0.3.0", mode: "touch", wifi: "connected", server: "unreachable",
                                                                   err: "dns", bleConnected: true)),
-                       "The Tappet Keyboard can't find Tappet on this Wi-Fi. Check the network's internet connection.")
+                       "The Phonepilot Keyboard can't find Phonepilot on this Wi-Fi. Check the network's internet connection.")
         XCTAssertEqual(ClickerSetupText.serverFailure(SetupStatus(fw: "0.3.0", mode: "touch", wifi: "connected", server: "auth_failed",
                                                                   bleConnected: true)),
-                       "Tappet didn't accept the Tappet Keyboard. Try attaching it again.")
+                       "Phonepilot didn't accept the Phonepilot Keyboard. Try attaching it again.")
     }
 }

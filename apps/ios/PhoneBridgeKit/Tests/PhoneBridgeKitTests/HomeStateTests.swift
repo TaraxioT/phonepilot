@@ -44,17 +44,17 @@ final class ClickerCardTests: XCTestCase {
     }
 
     func testLinesAndActions() {
-        XCTAssertEqual(ClickerCard.none.line, "No Tappet Keyboard")
+        XCTAssertEqual(ClickerCard.none.line, "No Phonepilot Keyboard")
         XCTAssertEqual(ClickerCard.none.action, .attach)
         XCTAssertEqual(ClickerCard.connected(name: "C").line, "Attached · connected")
         XCTAssertNil(ClickerCard.connected(name: "C").action)
-        XCTAssertEqual(ClickerCard.finishing(name: "C", pending: true).line, "Finish attaching the Tappet Keyboard")
+        XCTAssertEqual(ClickerCard.finishing(name: "C", pending: true).line, "Finish attaching the Phonepilot Keyboard")
         // docs/decisions/copy-glossary.md canonical strings
         XCTAssertEqual(ClickerCard.finishing(name: "C", pending: false).line, "Attached · not connected. Keep it close to this phone.")
         XCTAssertEqual(ClickerCard.switching(name: "C").line, "Switching to this phone…")
-        XCTAssertEqual(ClickerCard.offline(name: "C").line, "Tappet Keyboard offline")
+        XCTAssertEqual(ClickerCard.offline(name: "C").line, "Phonepilot Keyboard offline")
         XCTAssertEqual(ClickerCard.finishing(name: "C", pending: true).action, .finish)
-        XCTAssertEqual(ClickerCard.elsewhere(name: "C", phone: "iQOO", busy: false).line, "Tappet Keyboard on iQOO")
+        XCTAssertEqual(ClickerCard.elsewhere(name: "C", phone: "iQOO", busy: false).line, "Phonepilot Keyboard on iQOO")
         XCTAssertEqual(ClickerCard.elsewhere(name: "C", phone: "iQOO", busy: false).action, .useHere)
         XCTAssertNil(ClickerCard.elsewhere(name: "C", phone: "iQOO", busy: true).action, "no switching during a task")
         XCTAssertEqual(ClickerCard.idle(name: "C").action, .useHere)
@@ -67,9 +67,9 @@ final class ClickerCardTests: XCTestCase {
         XCTAssertNil(ClickerCard.updateNote(Status.hub(connected: true)))
         XCTAssertNil(ClickerCard.updateNote(Status.hub(clicker: Status.oldClicker, connected: true)))
         XCTAssertEqual(ClickerCard.updateNote(Status.hub(clicker: Status.oldClicker, attach: "pending")),
-                       "Update the Tappet Keyboard to 0.3.0 to attach it from this app.")
+                       "Update the Phonepilot Keyboard to 0.3.0 to attach it from this app.")
         XCTAssertEqual(ClickerCard.updateNote(Status.hub(clicker: Status.oldClicker, connected: true, otherPlatform: "ios")),
-                       "Update the Tappet Keyboard to 0.3.0 to switch between two iPhones (or two Android phones).")
+                       "Update the Phonepilot Keyboard to 0.3.0 to switch between two iPhones (or two Android phones).")
         XCTAssertNil(ClickerCard.updateNote(Status.hub(attach: "pending")), "0.3.0 needs no update")
         XCTAssertNil(ClickerCard.updateNote(Status.alone()))
     }
@@ -91,35 +91,47 @@ final class ClickerCardTests: XCTestCase {
         XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Clicker 00AB", fw: nil), "PhoneBridge-00AB-A")
         XCTAssertNil(ClickerFirmware.bluetoothName(displayName: "Clicker", fw: "0.3.0"))
         XCTAssertNil(ClickerFirmware.bluetoothName(displayName: "Kitchen Clicker", fw: "0.3.0"))
-        // The server's name since the rename; before fw 0.3.6 the Bluetooth name kept its old form.
-        XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Tappet Keyboard F429", fw: "0.3.2"), "Clicker-F429-A")
-        XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Tappet Keyboard F429", fw: "0.3.5"), "Clicker-F429-A")
-        // fw ≥ 0.3.6: the Bluetooth name is the Keyboard's own name too.
-        XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Tappet Keyboard 3b9d", fw: "0.3.6"), "Tappet Keyboard 3B9D-A")
+        // The server's name since the renames; before fw 0.3.6 the Bluetooth name kept its old form.
+        XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Phonepilot Keyboard F429", fw: "0.3.2"), "Clicker-F429-A")
+        XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Phonepilot Keyboard F429", fw: "0.3.5"), "Clicker-F429-A")
+        // fw 0.3.6: the Bluetooth name was "Tappet Keyboard XXXX-<M>".
+        XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Phonepilot Keyboard 3b9d", fw: "0.3.6"), "Tappet Keyboard 3B9D-A")
+        XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Tappet Keyboard F429", fw: "0.3.6"), "Tappet Keyboard F429-A")
         XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Clicker F429", fw: "0.3.6"), "Tappet Keyboard F429-A")
-        XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Tappet Keyboard F429", fw: "0.4.0"), "Tappet Keyboard F429-A")
+        // fw ≥ 0.3.7: the Bluetooth name is "Phonepilot Keyboard XXXX-<M>".
+        XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Phonepilot Keyboard 3b9d", fw: "0.3.7"), "Phonepilot Keyboard 3B9D-A")
+        XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Tappet Keyboard F429", fw: "0.3.7"), "Phonepilot Keyboard F429-A")
+        XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Clicker F429", fw: "0.3.7"), "Phonepilot Keyboard F429-A")
+        XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Phonepilot Keyboard F429", fw: "0.4.0"), "Phonepilot Keyboard F429-A")
         // Hello / Bluetooth names of any generation also carry the id.
+        XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Phonepilot Keyboard F429-T", fw: "0.3.7"), "Phonepilot Keyboard F429-A")
+        XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Tappet Keyboard F429-T", fw: "0.3.6"), "Tappet Keyboard F429-A")
         XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Clicker-F429", fw: "0.3.6"), "Tappet Keyboard F429-A")
         XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Clicker-F429-T", fw: "0.3.3"), "Clicker-F429-A")
         XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "PhoneBridge-F429", fw: "0.2.0"), "PhoneBridge-F429-A")
-        XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Tappet Keyboard f429", fw: "0.2.0"), "PhoneBridge-F429-A")
-        XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Tappet Keyboard 00AB", fw: nil), "PhoneBridge-00AB-A")
+        XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Phonepilot Keyboard f429", fw: "0.2.0"), "PhoneBridge-F429-A")
+        XCTAssertEqual(ClickerFirmware.bluetoothName(displayName: "Phonepilot Keyboard 00AB", fw: nil), "PhoneBridge-00AB-A")
         // No id to go on: nil, whatever the other words.
-        for name in ["Tappet Keyboard", "Tappet Keyboard F42", "Tappet Keyboard F4290", "Tappet Keyboard G429", "Keyboard F429",
-                     "My Tappet Keyboard F429", "Tappet F429", "Office Cafe", "Kitchen BEEF", "F429", "", "Clicker F429 2"] {
+        for name in ["Phonepilot Keyboard", "Phonepilot Keyboard F42", "Phonepilot Keyboard F4290", "Phonepilot Keyboard G429", "Keyboard F429",
+                     "My Phonepilot Keyboard F429", "Phonepilot F429", "Phonepilot", "Tappet Keyboard", "Office Cafe", "Kitchen BEEF",
+                     "F429", "", "Clicker F429 2"] {
             XCTAssertNil(ClickerFirmware.bluetoothName(displayName: name, fw: "0.3.0"), name)
             XCTAssertNil(ClickerFirmware.bluetoothName(displayName: name, fw: "0.3.6"), name)
+            XCTAssertNil(ClickerFirmware.bluetoothName(displayName: name, fw: "0.3.7"), name)
         }
     }
 
     func testSettingsHintFallbackAndFormerName() {
         XCTAssertEqual(ClickerFirmware.bluetoothNameFallback,
-                       "the entry ending in -A (Tappet Keyboard …-A, or Clicker-…-A on an older Keyboard)")
+                       "the entry ending in -A (Phonepilot Keyboard …-A, or Tappet Keyboard …-A or Clicker-…-A on an older Keyboard)")
         // The report detail it ends up in fits.
         XCTAssertLessThanOrEqual("Settings → Bluetooth → \(ClickerFirmware.bluetoothNameFallback)".count, SetupReport.maxDetail)
+        XCTAssertEqual(ClickerFirmware.formerBluetoothName("Phonepilot Keyboard 3B9D-A"), "Tappet Keyboard 3B9D-A or Clicker-3B9D-A")
         XCTAssertEqual(ClickerFirmware.formerBluetoothName("Tappet Keyboard 3B9D-A"), "Clicker-3B9D-A")
         XCTAssertNil(ClickerFirmware.formerBluetoothName("Clicker-3B9D-A"))
         XCTAssertNil(ClickerFirmware.formerBluetoothName("PhoneBridge-3B9D-A"))
+        XCTAssertNil(ClickerFirmware.formerBluetoothName("Phonepilot Keyboard"))
+        XCTAssertNil(ClickerFirmware.formerBluetoothName("Phonepilot"))
         XCTAssertNil(ClickerFirmware.formerBluetoothName("Tappet Keyboard"))
         XCTAssertNil(ClickerFirmware.formerBluetoothName(ClickerFirmware.bluetoothNameFallback))
     }

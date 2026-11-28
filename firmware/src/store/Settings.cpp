@@ -44,7 +44,7 @@ std::string bleSelfName(const std::string& name) {
 std::string bleHostName(const std::string& name) {
   const std::string prefix = std::string(kBleNamePrefix) + " ";
   std::string h = bleHelloName(name);
-  if (h.compare(0, prefix.size(), prefix) == 0) h = "tappet-" + h.substr(prefix.size());
+  if (h.compare(0, prefix.size(), prefix) == 0) h = "phonepilot-" + h.substr(prefix.size());
   for (char& c : h) c = c == ' ' ? '-' : (char)tolower((unsigned char)c);
   return h;
 }

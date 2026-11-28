@@ -81,7 +81,7 @@ fun HomeScreen(c: PhoneController, host: Host, modifier: Modifier) {
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             LargeTopAppBar(
-                title = { Text("Tappet", maxLines = 1) },
+                title = { Text("Phonepilot", maxLines = 1) },
                 scrollBehavior = bar,
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.canvas, scrolledContainerColor = colors.canvas,
                     titleContentColor = colors.ink),
@@ -163,14 +163,14 @@ private fun ClickerCardView(c: PhoneController) {
         if (wasConnected == false && now) Haptics.confirm(view)
         wasConnected = now
     }
-    Card(label = "Tappet Keyboard") {
+    Card(label = "Phonepilot Keyboard") {
         val (glyph, name, line, dot) = when (card) {
-            ClickerCard.Loading -> Quad(GlyphState.BASE, "Tappet Keyboard", if (err != null) "Can't check the Tappet Keyboard right now" else "Checking…", null)
-            ClickerCard.None -> Quad(GlyphState.NONE, "No Tappet Keyboard", "Attach a Tappet Keyboard so the AI can tap and type on this phone.", null)
-            is ClickerCard.Finish -> Quad(GlyphState.BASE, card.name, "Finish attaching the Tappet Keyboard", DotState.ATTACHING)
-            is ClickerCard.Elsewhere -> Quad(GlyphState.ELSEWHERE, card.name, "Tappet Keyboard on ${card.phoneName}", null)
+            ClickerCard.Loading -> Quad(GlyphState.BASE, "Phonepilot Keyboard", if (err != null) "Can't check the Phonepilot Keyboard right now" else "Checking…", null)
+            ClickerCard.None -> Quad(GlyphState.NONE, "No Phonepilot Keyboard", "Attach a Phonepilot Keyboard so the AI can tap and type on this phone.", null)
+            is ClickerCard.Finish -> Quad(GlyphState.BASE, card.name, "Finish attaching the Phonepilot Keyboard", DotState.ATTACHING)
+            is ClickerCard.Elsewhere -> Quad(GlyphState.ELSEWHERE, card.name, "Phonepilot Keyboard on ${card.phoneName}", null)
             is ClickerCard.Connected -> Quad(GlyphState.ATTACHED, card.name, "Attached · connected", DotState.READY)
-            is ClickerCard.Offline -> Quad(GlyphState.ATTACHED, card.name, "The Tappet Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again.", DotState.ERROR)
+            is ClickerCard.Offline -> Quad(GlyphState.ATTACHED, card.name, "The Phonepilot Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again.", DotState.ERROR)
             is ClickerCard.NotConnected -> Quad(GlyphState.ATTACHED, card.name, "Attached · not connected. Keep it close to this phone.", DotState.CONNECTING)
         }
         val switching = use.running
@@ -191,7 +191,7 @@ private fun ClickerCardView(c: PhoneController) {
         (card as? ClickerCard.Elsewhere)?.update?.let { VSpace(Neo.Space.s8); Muted(it, style = NeoType.caption) }
         use.text?.let { VSpace(Neo.Space.s12); Banner(it, error = use.failed) }
         val action: Pair<String, () -> Unit>? = when (card) {
-            ClickerCard.None -> "Attach Tappet Keyboard" to { c.startAttach() }
+            ClickerCard.None -> "Attach Phonepilot Keyboard" to { c.startAttach() }
             is ClickerCard.Finish -> "Finish" to { c.startAttach(bluetoothOnly = true) }
             is ClickerCard.Elsewhere -> "Use it here" to { c.useHere() }
             is ClickerCard.NotConnected -> "Reconnect" to { c.startAttach(bluetoothOnly = true) }
@@ -324,26 +324,26 @@ private fun Details(c: PhoneController, host: Host) {
                 val r = status
                 val clicker = r?.clicker
                 if (clicker != null) {
-                    Item("Tappet Keyboard", clicker.name)
-                    Item("Tappet Keyboard version", clicker.fw ?: r.bridge.fw ?: "Not known yet")
+                    Item("Phonepilot Keyboard", clicker.name)
+                    Item("Phonepilot Keyboard version", clicker.fw ?: r.bridge.fw ?: "Not known yet")
                     ClickerCard.updateNote(r)?.let { Item("Update", it) }
                     Column(Modifier.padding(Neo.Space.s16)) {
-                        NeoButton("Detach Tappet Keyboard", onClick = { confirm = Confirm.DETACH }, kind = ButtonKind.SECONDARY, large = true, busy = busy)
+                        NeoButton("Detach Phonepilot Keyboard", onClick = { confirm = Confirm.DETACH }, kind = ButtonKind.SECONDARY, large = true, busy = busy)
                     }
                     Rule()
                 }
-                Item("Tappet website", (link?.origin ?: c.website()).removePrefix("https://"))
-                Item("Tappet app version", BuildConfig.VERSION_NAME)
+                Item("Phonepilot website", (link?.origin ?: c.website()).removePrefix("https://"))
+                Item("Phonepilot app version", BuildConfig.VERSION_NAME)
                 Column(Modifier.padding(Neo.Space.s16), verticalArrangement = Arrangement.spacedBy(Neo.Space.s12)) {
-                    NeoButton("Open the Tappet website", onClick = { host.openUrl(c.website()) }, kind = ButtonKind.SECONDARY, large = true)
+                    NeoButton("Open the Phonepilot website", onClick = { host.openUrl(c.website()) }, kind = ButtonKind.SECONDARY, large = true)
                     NeoButton("Unlink this phone", onClick = { confirm = Confirm.UNLINK }, kind = ButtonKind.DANGER, large = true)
                 }
             }
         }
     }
     when (confirm) {
-        Confirm.DETACH -> ConfirmDialog("Detach the Tappet Keyboard?",
-            "The AI can't tap on this phone until you attach a Tappet Keyboard again. The Keyboard stays paired, so that's quick.",
+        Confirm.DETACH -> ConfirmDialog("Detach the Phonepilot Keyboard?",
+            "The AI can't tap on this phone until you attach a Phonepilot Keyboard again. The Keyboard stays paired, so that's quick.",
             "Detach", onDismiss = { confirm = null }) { confirm = null; c.detach() }
         Confirm.UNLINK -> ConfirmDialog("Unlink this phone?",
             "The AI can't see or use this phone until you scan a new code from the computer.",

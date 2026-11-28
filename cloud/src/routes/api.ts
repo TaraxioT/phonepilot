@@ -90,7 +90,7 @@ async function setActivePhone(req: Request, env: Env, rigId: string): Promise<Re
   try {
     res = await hubFor(env, rigId).useClicker(phoneId);
   } catch (e) {
-    if (hubErrorCode(e) === "busy") return Response.json({ error: "busy", detail: "A task is using this Tappet Keyboard. Stop it or wait for it to finish." }, { status: 409 });
+    if (hubErrorCode(e) === "busy") return Response.json({ error: "busy", detail: "A task is using this Phonepilot Keyboard. Stop it or wait for it to finish." }, { status: 409 });
     throw e;
   }
   return res.ok ? json(res.status) : conflict(res.conflict);
@@ -105,7 +105,7 @@ async function deleteRig(env: Env, rigId: string): Promise<Response> {
   if (usage.runs > 0) return conflict("This phone has tasks in its history, so it can't be removed.");
   if (usage.schedules > 0) return conflict("A routine is scheduled on this phone. Remove the schedule first.");
   if (!(await hubFor(env, rigId).forget())) {
-    return conflict("A Tappet Keyboard has connected to this phone, so it can't be removed here. Detach the Keyboard first.");
+    return conflict("A Phonepilot Keyboard has connected to this phone, so it can't be removed here. Detach the Keyboard first.");
   }
   await deleteRigRows(env.DB, rigId);
   return noContent();
@@ -126,7 +126,7 @@ async function getRigs(env: Env): Promise<Response> {
 
 async function rigOr404(env: Env, rigId: string) {
   const rig = await getRig(env.DB, rigId);
-  if (!rig) throw new HubError("not_found", "That Tappet Keyboard isn't in your account any more.");
+  if (!rig) throw new HubError("not_found", "That Phonepilot Keyboard isn't in your account any more.");
   return rig;
 }
 
@@ -138,7 +138,7 @@ export async function startRunFor(env: Env, target: { phoneId?: string | undefin
   const { phone, clickerId: rigId } = await servedPhone(env, target);
   const hub = hubFor(env, rigId);
   const runId = newRunId();
-  if (!(await hub.claimRun(runId))) return conflict("A task is already using this Tappet Keyboard. Stop it or wait for it to finish.");
+  if (!(await hub.claimRun(runId))) return conflict("A task is already using this Phonepilot Keyboard. Stop it or wait for it to finish.");
   const run: Run = { id: runId, rigId, kind: "agent", status: "queued", prompt, recipeId: null, recipeVersion: null, summary: null,
     startedAt: Date.now(), endedAt: null, phoneId: phone.id, phoneName: phone.name };
   try {
@@ -257,7 +257,7 @@ async function route(req: Request, env: Env): Promise<Response> {
     return getFrame(env, key);
   }
   if ((p = match("/api/rigs/:rigId/ws", pathname)) && m === "GET") {
-    if (!(await getRig(env.DB, p.rigId!))) throw new HubError("not_found", "That Tappet Keyboard isn't in your account any more.");
+    if (!(await getRig(env.DB, p.rigId!))) throw new HubError("not_found", "That Phonepilot Keyboard isn't in your account any more.");
     return forwardSocket(req, env, p.rigId!, "ui");
   }
   if (pathname === "/api/approvals" && m === "GET") {

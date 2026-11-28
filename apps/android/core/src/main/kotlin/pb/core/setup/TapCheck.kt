@@ -15,7 +15,8 @@ object TapCheck {
 
     /**
      * Whether a touch came from a Clicker (its input device name, which Android takes from the full Bluetooth name:
-     * "Tappet Keyboard F429-T" from fw 0.3.6, "Clicker-F429-T" or "PhoneBridge-F429-T" before), not a finger.
+     * "Phonepilot Keyboard F429-T" from fw 0.3.7, "Tappet Keyboard F429-T" on 0.3.6, "Clicker-F429-T" or
+     * "PhoneBridge-F429-T" before), not a finger.
      */
     fun fromClicker(deviceName: String?): Boolean = BleName.isClickerBleName(deviceName) ||
         deviceName?.trim()?.let { n -> BleName.PREFIXES.any { n.startsWith(it, ignoreCase = true) } } == true

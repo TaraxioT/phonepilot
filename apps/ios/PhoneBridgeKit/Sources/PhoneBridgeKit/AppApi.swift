@@ -202,19 +202,19 @@ public struct AppApiError: Error, Equatable, Sendable {
     public var message: String {
         if isRemoved { return Self.removedMessage }
         switch code {
-        case "network": return "Can't reach Tappet. Check this iPhone's internet connection."
-        case "busy": return "A task is using this Tappet Keyboard. Stop it or wait for it to finish."
-        case "bridge_offline": return "The Tappet Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again."
+        case "network": return "Can't reach Phonepilot. Check this iPhone's internet connection."
+        case "busy": return "A task is using this Phonepilot Keyboard. Stop it or wait for it to finish."
+        case "bridge_offline": return "The Phonepilot Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again."
         case "paused": return "Tasks are paused on the computer. Resume them there, then try again."
-        case "timeout": return "The Tappet Keyboard didn't answer in time. Try again."
-        case "bad_response": return "Tappet sent something this app can't read. Update the Tappet app."
+        case "timeout": return "The Phonepilot Keyboard didn't answer in time. Try again."
+        case "bad_response": return "Phonepilot sent something this app can't read. Update the Phonepilot app."
         // Both carry a sentence written for people ("Attach a Clicker…", "Update the Clicker to 0.3.0…").
         case "needs_clicker", "conflict":
-            return Self.plain(detail) ?? "Attach a Tappet Keyboard so the AI can work on this phone."
+            return Self.plain(detail) ?? "Attach a Phonepilot Keyboard so the AI can work on this phone."
         case "not_found":
             // An unknown route answers not_found with "METHOD /path": an older server.
-            if let d = detail, d.hasPrefix("GET /") || d.hasPrefix("POST /") { return "Tappet needs an update to do this." }
-            return "That Tappet Keyboard isn't in your account."
+            if let d = detail, d.hasPrefix("GET /") || d.hasPrefix("POST /") { return "Phonepilot needs an update to do this." }
+            return "That Phonepilot Keyboard isn't in your account."
         default:
             return Self.plain(detail) ?? "Something went wrong. Try again."
         }
@@ -310,7 +310,7 @@ public struct AppApiClient: Sendable {
     /// A fresh key for this phone's attached Clicker (the old one stops working). needs_clicker without one.
     public func bridgeToken() async throws(AppApiError) -> AppBridgeTokenResponse { try await call(.bridgeToken) }
 
-    /// The origin a Clicker is given in `set_server` for this esp-auto: the link's origin, without a trailing slash.
+    /// The origin a Clicker is given in `set_server` for this Phonepilot server: the link's origin, without a trailing slash.
     public var setupOrigin: String {
         let s = origin.absoluteString
         return s.hasSuffix("/") ? String(s.dropLast()) : s

@@ -1,6 +1,6 @@
 // Lane C. The `ui` command (fw ≥ 0.3.0): what only the hub knows, for the Clicker's screen and LEDs (contracts/src/device.ts).
 // Pure helpers, so the throttle, the run → screen mapping and the transliteration are unit-tested without a Clicker.
-import { clickerIdFromName, type DeviceCommand, type RunEvent } from "@phonepilot/contracts";
+import { BLE_NAME_PREFIX, clickerIdFromName, type DeviceCommand, type RunEvent } from "@phonepilot/contracts";
 
 /** At most 2 `ui` commands per second per Clicker; the latest state wins. */
 export const UI_MIN_INTERVAL_MS = 500;
@@ -143,23 +143,29 @@ export class UiThrottle {
 }
 
 /**
- * The Clicker's display name: its stored name through nameFromHello (so a name stored before the rename, "Clicker F429",
- * reads "Tappet Keyboard F429"; a name the owner chose stays as it is), else "Tappet Keyboard " + the last 4 hex digits of
- * its MAC, else "Tappet Keyboard".
+ * The Clicker's display name: its stored name through nameFromHello (so a name stored before a rename, "Clicker F429" or
+ * "Tappet Keyboard F429", reads "Phonepilot Keyboard F429"; a name the owner chose stays as it is), else "Phonepilot
+ * Keyboard " + the last 4 hex digits of its MAC, else "Phonepilot Keyboard".
  */
 export function clickerDisplayName(stored: string | null | undefined, mac: string | null | undefined): string {
   if (stored) return nameFromHello(stored) ?? stored;
   const hex = (mac ?? "").replace(/[^0-9a-fA-F]/g, "").toUpperCase();
-  return hex.length >= 4 ? `Tappet Keyboard ${hex.slice(-4)}` : "Tappet Keyboard";
+  return hex.length >= 4 ? `${BLE_NAME_PREFIX} ${hex.slice(-4)}` : BLE_NAME_PREFIX;
 }
 
+/** Default names stored without an id before a rename (cloud db.ts createClicker), read as today's default. */
+const FORMER_DEFAULT_NAMES = new Set(["Tappet Keyboard"]);
+
 /**
- * The name to store from a hello's `name` (fw ≥ 0.3.0): the firmware's default name of any generation ("Tappet Keyboard
- * F429" from fw 0.3.6, "Clicker-F429" before, with or without the mode letter; contracts clickerIdFromName) → "Tappet
- * Keyboard F429"; any other name trimmed and kept as it is; null when there is none.
+ * The name to store from a hello's `name` (fw ≥ 0.3.0): the firmware's default name of any generation ("Phonepilot
+ * Keyboard F429" from fw 0.3.7, "Tappet Keyboard F429" on 0.3.6, "Clicker-F429" before, with or without the mode letter;
+ * contracts clickerIdFromName) → "Phonepilot Keyboard F429"; a former default without an id ("Tappet Keyboard") →
+ * "Phonepilot Keyboard"; any other name trimmed and kept as it is; null when there is none.
  */
 export function nameFromHello(name: string | undefined): string | null {
   if (!name) return null;
   const id = clickerIdFromName(name);
-  return id ? `Tappet Keyboard ${id}` : name.trim() || null;
+  if (id) return `${BLE_NAME_PREFIX} ${id}`;
+  const n = name.trim();
+  return FORMER_DEFAULT_NAMES.has(n) ? BLE_NAME_PREFIX : n || null;
 }

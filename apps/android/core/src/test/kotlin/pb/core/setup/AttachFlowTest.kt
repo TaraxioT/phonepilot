@@ -154,12 +154,12 @@ class AttachFlowTest {
         rig.flow.start(AttachFlow.Mode.FROM_PHONE)
         settle()
         assertTrue(rig.state.finished); assertNull(rig.state.failure)
-        assertEquals("Tappet Keyboard F429", rig.state.clickerName) // the strongest was picked
+        assertEquals("Phonepilot Keyboard F429", rig.state.clickerName) // the strongest was picked
         assertEquals(listOf<SetupCommand>(SetupCommand.Claim("ph_a")), rig.radio.sent)
         assertEquals(listOf("attach rig_01", "tap"), rig.server.calls)
         assertEquals(0, rig.radio.wifiScans)
         assertEquals(listOf(
-            r(SetupStep.CLICKER_FOUND, StepState.ACTIVE), r(SetupStep.CLICKER_FOUND, StepState.DONE, "Tappet Keyboard F429"),
+            r(SetupStep.CLICKER_FOUND, StepState.ACTIVE), r(SetupStep.CLICKER_FOUND, StepState.DONE, "Phonepilot Keyboard F429"),
             r(SetupStep.CLICKER_CONNECTED, StepState.ACTIVE), r(SetupStep.CLICKER_CONNECTED, StepState.DONE),
             r(SetupStep.CLICKER_WIFI, StepState.SKIPPED, "Not needed"), r(SetupStep.CLICKER_ONLINE, StepState.DONE),
             r(SetupStep.TEST_TAP, StepState.ACTIVE), r(SetupStep.TEST_TAP, StepState.DONE, "Tapped"), r(SetupStep.READY, StepState.DONE),
@@ -183,7 +183,7 @@ class AttachFlowTest {
             SetupCommand.SetServer("https://phonepilot.test", "rig_new", "bt_new")), rig.radio.sent)
         assertEquals(listOf("new", "tap"), rig.server.calls) // never attach: POST /app/clickers attaches it
         assertEquals(listOf(
-            r(SetupStep.CLICKER_FOUND, StepState.ACTIVE), r(SetupStep.CLICKER_FOUND, StepState.DONE, "Tappet Keyboard F429"),
+            r(SetupStep.CLICKER_FOUND, StepState.ACTIVE), r(SetupStep.CLICKER_FOUND, StepState.DONE, "Phonepilot Keyboard F429"),
             r(SetupStep.CLICKER_CONNECTED, StepState.ACTIVE), r(SetupStep.CLICKER_CONNECTED, StepState.DONE),
             r(SetupStep.CLICKER_WIFI, StepState.ACTIVE), r(SetupStep.CLICKER_WIFI, StepState.DONE, "Home"),
             r(SetupStep.CLICKER_ONLINE, StepState.ACTIVE), r(SetupStep.CLICKER_ONLINE, StepState.DONE),
@@ -240,7 +240,7 @@ class AttachFlowTest {
         again.radio.serverOutcomes = ArrayDeque(listOf(ServerState.AUTH_FAILED, ServerState.AUTH_FAILED))
         again.flow.start(AttachFlow.Mode.FROM_PHONE)
         settle()
-        assertEquals(AttachFlow.Failure(SetupStep.CLICKER_ONLINE, "Tappet didn't accept the Tappet Keyboard. Try again."), again.state.failure)
+        assertEquals(AttachFlow.Failure(SetupStep.CLICKER_ONLINE, "Phonepilot didn't accept the Phonepilot Keyboard. Try again."), again.state.failure)
     }
 
     @Test fun `attach started on the computer does the Bluetooth part only, then the test tap`() = runTest {
@@ -268,7 +268,7 @@ class AttachFlowTest {
         settle()
         assertTrue(rig.state.finished)
         assertEquals(setOf(clickerA.address), rig.radio.scans.last())
-        assertEquals("Tappet Keyboard 77C0", rig.state.clickerName)
+        assertEquals("Phonepilot Keyboard 77C0", rig.state.clickerName)
     }
 
     // ---- finish on the phone: whatever the computer left ----
@@ -289,7 +289,7 @@ class AttachFlowTest {
         assertEquals(listOf(SetupCommand.Claim("ph_a"), SetupCommand.SetWifi("Home", "password1"),
             SetupCommand.SetServer("https://phonepilot.test", "rig_01", "bt_rotated")), rig.radio.sent)
         assertEquals(listOf(
-            r(SetupStep.CLICKER_FOUND, StepState.ACTIVE), r(SetupStep.CLICKER_FOUND, StepState.DONE, "Tappet Keyboard F429"),
+            r(SetupStep.CLICKER_FOUND, StepState.ACTIVE), r(SetupStep.CLICKER_FOUND, StepState.DONE, "Phonepilot Keyboard F429"),
             r(SetupStep.CLICKER_CONNECTED, StepState.ACTIVE), r(SetupStep.CLICKER_CONNECTED, StepState.DONE),
             r(SetupStep.CLICKER_WIFI, StepState.ACTIVE), r(SetupStep.CLICKER_WIFI, StepState.DONE, "Home"),
             r(SetupStep.CLICKER_ONLINE, StepState.ACTIVE), r(SetupStep.CLICKER_ONLINE, StepState.DONE),
@@ -364,7 +364,7 @@ class AttachFlowTest {
         assertTrue(rig.radio.sent.none { it is SetupCommand.SetServer })
         rig.flow.retry(); settle()
         assertTrue(rig.state.finished)
-        assertEquals("Tappet Keyboard 77C0", rig.state.clickerName)
+        assertEquals("Phonepilot Keyboard 77C0", rig.state.clickerName)
         assertEquals(listOf("tap"), rig.server.calls)
     }
 
@@ -578,31 +578,40 @@ class AttachFlowTest {
     }
 
     @Test fun `Clicker names read as the product word`() {
-        assertEquals("Tappet Keyboard F429", FoundClicker("a", "Clicker-F429-T", null, false).displayName)
-        assertEquals("Tappet Keyboard F429", FoundClicker("a", "PhoneBridge-f429-A", null, false).displayName)
-        assertEquals("Tappet Keyboard F429", FoundClicker("a", "Tappet Keyboard F429-T", null, false).displayName) // fw ≥ 0.3.6
+        assertEquals("Phonepilot Keyboard F429", FoundClicker("a", "Clicker-F429-T", null, false).displayName)
+        assertEquals("Phonepilot Keyboard F429", FoundClicker("a", "PhoneBridge-f429-A", null, false).displayName)
+        assertEquals("Phonepilot Keyboard F429", FoundClicker("a", "Phonepilot Keyboard F429-T", null, false).displayName) // fw ≥ 0.3.7
+        assertEquals("Phonepilot Keyboard F429", FoundClicker("a", "Tappet Keyboard F429-T", null, false).displayName) // fw 0.3.6
+        assertEquals("F429", FoundClicker("a", "Phonepilot Keyboard f429-A", null, false).stem)
         assertEquals("F429", FoundClicker("a", "Tappet Keyboard f429-A", null, false).stem)
-        // fw ≥ 0.3.6 before a phone connects: the advertisement's shortened name, a Keyboard with no id yet.
-        assertEquals("Tappet Keyboard", FoundClicker("a", "Tappet Keyboard", -50, false).displayName)
-        assertNull(FoundClicker("a", "Tappet Keyboard", -50, false).stem)
-        for (n in listOf("Tappet Keyboard", "Tappet Keyboard F429-T", "Clicker-F429-T", "PhoneBridge-F429-A")) assertTrue(n, FoundClicker.isClickerName(n))
+        // Before a phone connects: the advertisement's shortened name, a Keyboard with no id yet ("Phonepilot" from
+        // fw 0.3.7, "Tappet Keyboard" on 0.3.6).
+        for (adv in listOf("Phonepilot", "Tappet Keyboard")) {
+            assertEquals("Phonepilot Keyboard", FoundClicker("a", adv, -50, false).displayName)
+            assertNull(FoundClicker("a", adv, -50, false).stem)
+        }
+        for (n in listOf("Phonepilot", "Phonepilot Keyboard F429-T", "Tappet Keyboard", "Tappet Keyboard F429-T", "Clicker-F429-T",
+            "PhoneBridge-F429-A")) assertTrue(n, FoundClicker.isClickerName(n))
         for (n in listOf("Galaxy Buds", "Magic Keyboard", null)) assertFalse(n.toString(), FoundClicker.isClickerName(n))
-        assertEquals("Tappet Keyboard", FoundClicker("a", null, null, false).displayName)
-        assertEquals("Tappet Keyboard", FoundClicker("a", "Galaxy Buds", null, false).displayName)
+        assertEquals("Phonepilot Keyboard", FoundClicker("a", null, null, false).displayName)
+        assertEquals("Phonepilot Keyboard", FoundClicker("a", "Galaxy Buds", null, false).displayName)
         assertEquals(listOf("b", "a", "c"), FoundClicker.strongestFirst(listOf(FoundClicker("a", null, -70, false), FoundClicker("b", null, -40, false),
             FoundClicker("c", null, null, true))).map { it.address })
     }
 
     @Test fun `the identity to bond after a mode change is the same id, else the one Keyboard advertising no id`() {
-        val bondedOld = FoundClicker("A1", "Tappet Keyboard F429-T", -50, true)
+        val bondedOld = FoundClicker("A1", "Phonepilot Keyboard F429-T", -50, true)
         val sameNew = FoundClicker("A2", "Clicker-F429-A", -52, false)
-        val anon = FoundClicker("A3", "Tappet Keyboard", -55, false)
+        val anon = FoundClicker("A3", "Phonepilot", -55, false)
         val other = FoundClicker("B1", "Clicker-77C0-T", -60, false)
         assertEquals(listOf(bondedOld, sameNew), FoundClicker.sameKeyboard("F429", listOf(bondedOld, sameNew, anon, other)))
         assertEquals(listOf(bondedOld, anon), FoundClicker.sameKeyboard("F429", listOf(bondedOld, anon, other)))
         assertEquals(listOf(anon), FoundClicker.sameKeyboard(null, listOf(anon, other)))
+        val anonTappet = FoundClicker("A5", "Tappet Keyboard", -55, false) // a 0.3.6 Keyboard
+        assertEquals(listOf(bondedOld, anonTappet), FoundClicker.sameKeyboard("F429", listOf(bondedOld, anonTappet, other)))
         // Two Keyboards with no id in range: no guess.
-        assertEquals(listOf(bondedOld), FoundClicker.sameKeyboard("F429", listOf(bondedOld, anon, FoundClicker("A4", "Tappet Keyboard", -70, false))))
+        assertEquals(listOf(bondedOld), FoundClicker.sameKeyboard("F429", listOf(bondedOld, anon, FoundClicker("A4", "Phonepilot", -70, false))))
+        assertEquals(listOf(bondedOld), FoundClicker.sameKeyboard("F429", listOf(bondedOld, anon, anonTappet)))
         assertEquals(emptyList<FoundClicker>(), FoundClicker.sameKeyboard(null, listOf(other)))
     }
 
@@ -617,7 +626,7 @@ class AttachFlowTest {
     }
 
     @Test fun `refusals use the copy glossary's words`() {
-        assertEquals("A task is using this Tappet Keyboard. Stop it or wait for it to finish.", AttachFlow.explainAck("busy"))
+        assertEquals("A task is using this Phonepilot Keyboard. Stop it or wait for it to finish.", AttachFlow.explainAck("busy"))
         assertEquals("Tasks are paused on the computer. Resume them there, then try again.", AttachFlow.explainAck("paused"))
     }
 
@@ -628,7 +637,7 @@ class AttachFlowTest {
         assertEquals(5, later.calls)
         val never = UseHere.run(FakeUse(connectAfter = 1_000), timeoutMs = 10_000)
         assertEquals(UseHere.NOT_YET, (never as UseHere.Result.Waiting).text)
-        assertEquals(UseHere.Result.Refused("A task is using this Tappet Keyboard. Stop it or wait for it to finish."),
+        assertEquals(UseHere.Result.Refused("A task is using this Phonepilot Keyboard. Stop it or wait for it to finish."),
             UseHere.run(FakeUse(refuse = AppApiException("busy", "x"))))
         assertEquals(UseHere.Result.Refused("Update the Clicker to 0.3.0 to switch between two Android phones"),
             UseHere.run(FakeUse(refuse = AppApiException("conflict", "Update the Clicker to 0.3.0 to switch between two Android phones"))))

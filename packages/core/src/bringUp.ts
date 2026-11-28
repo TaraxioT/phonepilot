@@ -16,7 +16,7 @@ export type SeqStep = { cmd: DeviceCommandInput } | { waitMs: number };
 export type Sequence = readonly SeqStep[];
 
 /** The iPhone app's name as Spotlight finds it. */
-export const IOS_APP_NAME = "Tappet";
+export const IOS_APP_NAME = "Phonepilot";
 
 /**
  * A key that wakes the screen and does nothing inside an app.

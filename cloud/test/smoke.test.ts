@@ -24,6 +24,6 @@ describe("worker skeleton", () => {
   it("GET / serves web/dist/index.html (the built website, or scripts/ensure-web-dist.mjs's placeholder)", async () => {
     const res = await exports.default.fetch("https://phonepilot.test/");
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain("<title>Tappet</title>");
+    expect(await res.text()).toContain("<title>Phonepilot</title>");
   });
 });

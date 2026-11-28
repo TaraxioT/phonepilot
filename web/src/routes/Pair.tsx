@@ -48,32 +48,32 @@ export function Pair() {
   return (
     <div className="pair">
       <main className="pair-body">
-        <p className="wordmark pair-mark">Tappet</p>
+        <p className="wordmark pair-mark">Phonepilot</p>
         {!pairing ? (
           <Card className="pair-card">
             <h1 className="title">This link is incomplete</h1>
-            <p>Make a new one: on the computer, open Tappet and press Add phone.</p>
+            <p>Make a new one: on the computer, open Phonepilot and press Add phone.</p>
           </Card>
         ) : device === "iphone" ? (
           <Card className="pair-card">
             <span className="pair-glyph"><PhoneGlyph platform="ios" size={48} /></span>
-            <h1 className="title">Link this iPhone to Tappet</h1>
-            <p>Tappet links the iPhone, then shows you how to let the AI see the screen.</p>
-            <Button kind="primary" size="lg" href={appPairingUri(origin, pairing)}>Open in Tappet</Button>
-            <p className="muted">Nothing happens? The Tappet app isn't on this iPhone yet. Ask whoever set up Tappet to install it, then scan the code again.</p>
+            <h1 className="title">Link this iPhone to Phonepilot</h1>
+            <p>Phonepilot links the iPhone, then shows you how to let the AI see the screen.</p>
+            <Button kind="primary" size="lg" href={appPairingUri(origin, pairing)}>Open in Phonepilot</Button>
+            <p className="muted">Nothing happens? The Phonepilot app isn't on this iPhone yet. Ask whoever set up Phonepilot to install it, then scan the code again.</p>
           </Card>
         ) : device === "android" ? (
           <Card className="pair-card">
             <span className="pair-glyph"><PhoneGlyph platform="android" size={48} /></span>
-            <h1 className="title">Get the Tappet app first</h1>
-            <p>With Tappet installed, this link opens it and links the phone by itself. Install it, then scan the code on the computer again.</p>
-            <p className="muted">Ask whoever set up Tappet for the Tappet app.</p>
-            <Button kind="secondary" href={appPairingUri(origin, pairing)}>Open in Tappet</Button>
+            <h1 className="title">Get the Phonepilot app first</h1>
+            <p>With Phonepilot installed, this link opens it and links the phone by itself. Install it, then scan the code on the computer again.</p>
+            <p className="muted">Ask whoever set up Phonepilot for the Phonepilot app.</p>
+            <Button kind="secondary" href={appPairingUri(origin, pairing)}>Open in Phonepilot</Button>
           </Card>
         ) : (
           <Card className="pair-card">
             <h1 className="title">Open this link on the phone</h1>
-            <p>Scan this with the phone's camera. Tappet opens and links the phone.</p>
+            <p>Scan this with the phone's camera. Phonepilot opens and links the phone.</p>
             <div className="pair-qr">
               <Suspense fallback={<div className="qr qr-loading" aria-hidden />}>
                 <QrCode value={`${origin}/pair${hash}`} label="Code for the phone's camera" />

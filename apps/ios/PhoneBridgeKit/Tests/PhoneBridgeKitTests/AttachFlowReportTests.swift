@@ -39,33 +39,33 @@ import XCTest
     private func failureCases() -> [Case] {
         [
             Case(name: "status fails before anything", step: .clickerFound,
-                 detail: "Can't reach Tappet. Check this iPhone's internet connection.") {
+                 detail: "Can't reach Phonepilot. Check this iPhone's internet connection.") {
                 let s = FakeServer([Status.alone()])
                 s.statusError = AppApiError(code: "network", detail: "offline")
                 return (s, FakePicker([]), FakePrompts())
             },
             Case(name: "no way on this iPhone", step: .clickerFound, detail: AttachRoute.oldIOSText,
                  make: { (FakeServer([Status.alone()]), FakePicker([]), FakePrompts()) }, ask: false),
-            Case(name: "use it here refused", step: .clickerFound, detail: "A task is using this Tappet Keyboard. Stop it or wait for it to finish.") {
+            Case(name: "use it here refused", step: .clickerFound, detail: "A task is using this Phonepilot Keyboard. Stop it or wait for it to finish.") {
                 let s = FakeServer([Status.hub(active: "ph_a", run: "run_1")])
-                s.useResult = .failure(AppApiError(code: "busy", status: 409, detail: "A task is using this Tappet Keyboard. Stop it or wait for it to finish."))
+                s.useResult = .failure(AppApiError(code: "busy", status: 409, detail: "A task is using this Phonepilot Keyboard. Stop it or wait for it to finish."))
                 return (s, FakePicker([]), FakePrompts())
             },
             Case(name: "picker closed, nothing known", step: .clickerFound,
-                 detail: "Picker closed without a Tappet Keyboard. \(AttachRoute.noClickerText)",
+                 detail: "Picker closed without a Phonepilot Keyboard. \(AttachRoute.noClickerText)",
                  make: { (FakeServer([Status.alone()]), FakePicker([.cancelled]), FakePrompts()) }),
             Case(name: "picker found nothing, nothing known", step: .clickerFound,
-                 detail: "No Tappet Keyboard found nearby. \(AttachRoute.noClickerText)",
+                 detail: "No Phonepilot Keyboard found nearby. \(AttachRoute.noClickerText)",
                  make: { (FakeServer([Status.alone()]), FakePicker([.notFound]), FakePrompts()) }),
             Case(name: "picker failed, nothing known", step: .clickerFound,
-                 detail: "Adding the Tappet Keyboard failed. \(AttachRoute.noClickerText)",
+                 detail: "Adding the Phonepilot Keyboard failed. \(AttachRoute.noClickerText)",
                  make: { (FakeServer([Status.alone()]), FakePicker([.failed("Attaching over Bluetooth didn't finish.")]), FakePrompts()) }),
-            Case(name: "picker blocked", step: .clickerFound, detail: "Bluetooth for Tappet is off. Turn it on in Settings → Tappet.",
-                 make: { (FakeServer([Status.alone()]), FakePicker([.blocked("Bluetooth for Tappet is off. Turn it on in Settings → Tappet.")]), FakePrompts()) }),
+            Case(name: "picker blocked", step: .clickerFound, detail: "Bluetooth for Phonepilot is off. Turn it on in Settings → Phonepilot.",
+                 make: { (FakeServer([Status.alone()]), FakePicker([.blocked("Bluetooth for Phonepilot is off. Turn it on in Settings → Phonepilot.")]), FakePrompts()) }),
             Case(name: "picker closed, Clicker known", step: .clickerFound, detail: "Cancelled on the phone.",
                  make: { (FakeServer([Status.hub()]), FakePicker([.cancelled]), FakePrompts()) }),
             Case(name: "Bluetooth connect timed out", step: .clickerConnected,
-                 detail: "Bluetooth connection timed out. Keep the Tappet Keyboard close to this iPhone and try again.") {
+                 detail: "Bluetooth connection timed out. Keep the Phonepilot Keyboard close to this iPhone and try again.") {
                 let p = FakePicker([.picked(name: "Clicker")])
                 p.connectError = .timeout
                 return (FakeServer([Status.alone()]), p, FakePrompts())
@@ -75,12 +75,12 @@ import XCTest
                 p.connectError = .failed("Bluetooth is off. Turn it on in Control Center, then try again.")
                 return (FakeServer([Status.alone()]), p, FakePrompts())
             },
-            Case(name: "claim timed out", step: .clickerConnected, detail: "The Tappet Keyboard didn't answer. Keep it close to this iPhone and try again.") {
+            Case(name: "claim timed out", step: .clickerConnected, detail: "The Phonepilot Keyboard didn't answer. Keep it close to this iPhone and try again.") {
                 let link = FakeLink(self.setup())
                 link.claimError = .timeout
                 return (FakeServer([Status.alone()]), FakePicker([.picked(name: "Clicker")], links: [link]), FakePrompts())
             },
-            Case(name: "status read failed", step: .clickerConnected, detail: "The Tappet Keyboard disconnected. Keep it close to this iPhone and try again.") {
+            Case(name: "status read failed", step: .clickerConnected, detail: "The Phonepilot Keyboard disconnected. Keep it close to this iPhone and try again.") {
                 let link = FakeLink(self.setup())
                 link.readError = .disconnected
                 return (FakeServer([Status.alone()]), FakePicker([.picked(name: "Clicker")], links: [link]), FakePrompts())
@@ -92,17 +92,17 @@ import XCTest
                                                       detail: "Update the Clicker to 0.3.0 to switch between two iPhones (or two Android phones)."))
                 return (s, FakePicker([.picked(name: "Clicker")], links: [FakeLink(self.setup(rig: "rig_09"))]), FakePrompts())
             },
-            Case(name: "new Clicker refused", step: .clickerConnected, detail: "Can't reach Tappet. Check this iPhone's internet connection.") {
+            Case(name: "new Clicker refused", step: .clickerConnected, detail: "Can't reach Phonepilot. Check this iPhone's internet connection.") {
                 let s = FakeServer([Status.alone()])
                 s.newClickerResult = .failure(AppApiError(code: "network"))
                 return (s, FakePicker([.picked(name: "Clicker")], links: [FakeLink(self.setup(rig: nil, wifi: "unset", server: "unset"))]), FakePrompts())
             },
             Case(name: "Wi-Fi cancelled", step: .clickerWifi, detail: "Cancelled on the phone.",
                  make: { (FakeServer([Status.hub()]), FakePicker([.picked(name: "Clicker")], links: [FakeLink(self.setup(wifi: "unset", server: "unset"))]), FakePrompts()) }),
-            Case(name: "never online", step: .clickerOnline, detail: "The Tappet Keyboard can't reach Tappet. Check the Wi-Fi.",
+            Case(name: "never online", step: .clickerOnline, detail: "The Phonepilot Keyboard can't reach Phonepilot. Check the Wi-Fi.",
                  make: { (FakeServer([Status.alone()]), FakePicker([.picked(name: "Clicker")], links: [FakeLink(self.setup(rig: nil, server: "unset"))]), FakePrompts()) }),
             Case(name: "didn't restart as a mouse", step: .clickerConnected,
-                 detail: "The Tappet Keyboard didn't restart for this iPhone. Check that it is plugged in, then try again.") {
+                 detail: "The Phonepilot Keyboard didn't restart for this iPhone. Check that it is plugged in, then try again.") {
                 let s = FakeServer([Status.hub(), Status.hub(), Status.hub(mode: "touch")])
                 return (s, FakePicker([.picked(name: "Clicker")], links: [FakeLink(self.setup(mode: "touch"))]), FakePrompts())
             },
@@ -201,7 +201,7 @@ import XCTest
                            flush: { await queue.flush() })
         await f.run(.attach, phoneId: "ph_i", accessorySetupAvailable: true)
         XCTAssertEqual(f.phase, .notFound)
-        XCTAssertEqual(fake.sent.last, SetupReport(.clickerFound, .failed, detail: "No Tappet Keyboard found nearby. \(AttachRoute.noClickerText)"))
+        XCTAssertEqual(fake.sent.last, SetupReport(.clickerFound, .failed, detail: "No Phonepilot Keyboard found nearby. \(AttachRoute.noClickerText)"))
         XCTAssertEqual(fake.sent.first?.step, .clickerFound)
         XCTAssertEqual(fake.sent.first?.state, .active, "clicker_found active went out before the picker result")
     }

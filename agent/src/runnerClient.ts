@@ -325,7 +325,7 @@ export class RunnerClient {
     if (sameHub) {
       const [otherId, other] = sameHub;
       const detail = samePhone ? `run ${otherId} is already working on ${label}`
-        : `run ${otherId} is using the Tappet Keyboard on ${other.label}; a Keyboard works on one phone at a time`;
+        : `run ${otherId} is using the Phonepilot Keyboard on ${other.label}; a Keyboard works on one phone at a time`;
       this.log(`run ${input.runId} rejected: ${detail}`);
       this.send({ t: "rejected", runId: input.runId, error: "busy", detail });
       return;

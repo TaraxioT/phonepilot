@@ -1,7 +1,7 @@
 import Foundation
 
 /// The test tap's target, as the attach flow waits on it. The target is armed when it appears, BEFORE the tap is asked
-/// for: the Tappet Keyboard taps and only then acks, so the tap reaches the screen before `POST /app/test-tap` returns.
+/// for: the Phonepilot Keyboard taps and only then acks, so the tap reaches the screen before `POST /app/test-tap` returns.
 /// A hit in between is kept and counts when the flow starts waiting (found on the first real iPhone: the waiter was set
 /// up after the ack, so a tap that landed was reported as "didn't reach the screen").
 @MainActor

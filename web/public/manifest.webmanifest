@@ -1,7 +1,7 @@
 {
-  "name": "Tappet",
-  "short_name": "Tappet",
-  "description": "Tell the AI what to do on your phones, and watch it tap and type through the Tappet Keyboard.",
+  "name": "Phonepilot",
+  "short_name": "Phonepilot",
+  "description": "Tell the AI what to do on your phones, and watch it tap and type through the Phonepilot Keyboard.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -58,10 +58,10 @@ describe("DELETE /api/rigs/:rigId", () => {
     const rig = await createRig("ios");
     const bridge = await openBridge(rig.rigId, rig.bridgeToken);
     await waitFor(async () => (await hubFor(env, rig.rigId).status()).bridge.online);
-    await expectConflict(await api(`/api/rigs/${rig.rigId}`, { method: "DELETE" }), /Tappet Keyboard has connected/);
+    await expectConflict(await api(`/api/rigs/${rig.rigId}`, { method: "DELETE" }), /Phonepilot Keyboard has connected/);
     bridge.ws.close(1000, "bye");
     await waitFor(async () => !(await hubFor(env, rig.rigId).status()).bridge.online);
-    await expectConflict(await api(`/api/rigs/${rig.rigId}`, { method: "DELETE" }), /Tappet Keyboard has connected/);
+    await expectConflict(await api(`/api/rigs/${rig.rigId}`, { method: "DELETE" }), /Phonepilot Keyboard has connected/);
     expect(await count("SELECT COUNT(*) AS c FROM rigs WHERE id = ?", rig.rigId)).toBe(1);
     expect((await hubFor(env, rig.rigId).status()).bridge.lastSeen).not.toBeNull();
   });
@@ -112,10 +112,10 @@ describe("DELETE /api/rigs/:rigId/phones/:phoneId", () => {
   it("409 for the active phone and for the board's last phone; 404 for a phone of another rig", async () => {
     const rig = await createRig("ios", "board");
     const firstId = `ph_${rig.rigId}`;
-    await expectConflict(await api(`/api/rigs/${rig.rigId}/phones/${firstId}`, { method: "DELETE" }), /has the Tappet Keyboard/);
+    await expectConflict(await api(`/api/rigs/${rig.rigId}/phones/${firstId}`, { method: "DELETE" }), /has the Phonepilot Keyboard/);
 
     const second = await addPhone(rig.rigId);
-    await expectConflict(await api(`/api/rigs/${rig.rigId}/phones/${firstId}`, { method: "DELETE" }), /has the Tappet Keyboard/);
+    await expectConflict(await api(`/api/rigs/${rig.rigId}/phones/${firstId}`, { method: "DELETE" }), /has the Phonepilot Keyboard/);
     expect((await api(`/api/rigs/${rig.rigId}/phones/${second.phoneId}`, { method: "DELETE" })).status).toBe(204);
     expect(await count("SELECT COUNT(*) AS c FROM phones WHERE clicker_id = ?", rig.rigId)).toBe(1);
 

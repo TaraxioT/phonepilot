@@ -31,7 +31,7 @@ targets:
     info:
       path: PhoneBridge/Info.plist
       properties:
-        CFBundleDisplayName: Tappet
+        CFBundleDisplayName: Phonepilot
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
@@ -41,11 +41,12 @@ targets:
         # Attach Clicker (firmware LEDGER F-46): AccessorySetupKit finds the Clicker by its setup service; CoreBluetooth
         # then talks only to the accessory the person picked (no separate Bluetooth permission prompt).
         NSAccessorySetupKitSupports: [Bluetooth]
-        # Uppercase, as CBUUID.uuidString prints it. The names are what a Keyboard advertises: "Tappet Keyboard" (fw ≥ 0.3.6)
-        # and "Clicker-XXXX-M" (0.3.0–0.3.5); must equal ClickerBleName.pickerSubstrings (one picker item each).
+        # Uppercase, as CBUUID.uuidString prints it. The names are what a Keyboard advertises: "Phonepilot" (fw ≥ 0.3.7),
+        # "Tappet Keyboard" (0.3.6) and "Clicker-XXXX-M" (0.3.0–0.3.5); must equal ClickerBleName.pickerSubstrings (one
+        # picker item each).
         NSAccessorySetupBluetoothServices: [7B1E0001-5A3C-4C8E-9F2A-3D6B8E1C4F00]
-        NSAccessorySetupBluetoothNames: [Tappet Keyboard, Clicker-]
-        NSBluetoothAlwaysUsageDescription: Tappet talks to your Tappet Keyboard over Bluetooth to attach it and set up its Wi-Fi.
+        NSAccessorySetupBluetoothNames: [Phonepilot, Tappet Keyboard, Clicker-]
+        NSBluetoothAlwaysUsageDescription: Phonepilot talks to your Phonepilot Keyboard over Bluetooth to attach it and set up its Wi-Fi.
         CFBundleURLTypes:
           - CFBundleURLName: com.scalexy.espauto.phonebridge.pair
             CFBundleURLSchemes: [phonebridge]
@@ -71,7 +72,7 @@ targets:
     info:
       path: PhoneBridgeBroadcast/Info.plist
       properties:
-        CFBundleDisplayName: Tappet
+        CFBundleDisplayName: Phonepilot
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:

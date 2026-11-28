@@ -17,12 +17,12 @@ object AwayReady {
     const val TITLE = "Leave it at home"
     const val READY = "Ready to use from anywhere"
     const val NOT_READY = "Not ready to leave yet"
-    const val CHARGER = "Keep it on its charger, with the Tappet Keyboard close by."
+    const val CHARGER = "Keep it on its charger, with the Phonepilot Keyboard close by."
     const val WAKE = "Wakes the screen when you use it from the computer"
     const val RESTART = "Comes back by itself after a restart"
     const val YES = "Yes"
     const val NEEDS_SCREEN = "Needs “Let the AI see the screen”"
-    const val NEEDS_BATTERY = "Battery use is limited. In App info, set Tappet's battery use to Unrestricted."
+    const val NEEDS_BATTERY = "Battery use is limited. In App info, set Phonepilot's battery use to Unrestricted."
 
     fun rows(f: Facts): List<Row> = listOf(
         Row(WAKE, f.screen, if (f.screen) YES else NEEDS_SCREEN),

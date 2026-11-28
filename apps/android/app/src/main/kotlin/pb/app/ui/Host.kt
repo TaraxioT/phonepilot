@@ -41,7 +41,7 @@ object TouchProbe {
 
 /**
  * The test tap's screen side ([TestTapper]): the attach screen registers its target (centre and radius in screen
- * pixels, and the real screen size), the Clicker taps its centre through esp-auto, and the Activity's touches tell
+ * pixels, and the real screen size), the Clicker taps its centre through Phonepilot, and the Activity's touches tell
  * whether it landed. The Clicker's touches carry its Bluetooth name as the input device.
  */
 object TapTarget : TestTapper {
@@ -53,7 +53,7 @@ object TapTarget : TestTapper {
 
     override suspend fun run(tap: suspend (x: Double, y: Double) -> Unit): TapOutcome {
         val s = withTimeoutOrNull(5_000) { spot.filterNotNull().first() }
-            ?: return TapOutcome.Missed("Keep Tappet open on this phone during the test tap, then try again.")
+            ?: return TapOutcome.Missed("Keep Phonepilot open on this phone during the test tap, then try again.")
         val w = s.screenW.toDouble()
         val h = s.screenH.toDouble()
         return coroutineScope {
@@ -62,7 +62,7 @@ object TapTarget : TestTapper {
                 withTimeoutOrNull(8_000) { TouchProbe.touches.first { TapCheck.fromClicker(it.device) } }
             }
             try { tap(s.cx / w, s.cy / h) } catch (e: Exception) { touch.cancel(); throw e }
-            val t = touch.await() ?: return@coroutineScope TapOutcome.Missed("The tap didn't reach this phone. Keep the Tappet Keyboard close and try again.")
+            val t = touch.await() ?: return@coroutineScope TapOutcome.Missed("The tap didn't reach this phone. Keep the Phonepilot Keyboard close and try again.")
             if (TapCheck.hit(TapCheck.Target(s.cx / w, s.cy / h, s.radius / w), t.rawX / w, t.rawY / h, w / h)) TapOutcome.Landed
             else TapOutcome.Missed(StepWords.TAP_MISSED)
         }

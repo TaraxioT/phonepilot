@@ -17,7 +17,7 @@ async function expectError(res: Response, httpStatus: number, code: string, deta
   expect(body.error).toBe(code);
   if (detail !== undefined) expect(body.detail).toBe(detail);
 }
-const NEEDS = "Attach a Tappet Keyboard so the AI can work on this phone.";
+const NEEDS = "Attach a Phonepilot Keyboard so the AI can work on this phone.";
 
 async function created(res: Response): Promise<AppNewClickerResponse> {
   expect(res.status, await res.clone().text()).toBe(201);

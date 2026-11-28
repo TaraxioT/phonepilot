@@ -163,7 +163,7 @@ export function createMockDb(scenario: Scenario = "two-phones", now: () => numbe
     bringUpStepMs: 700, commandGapMs: 0, lastCommandAt: 0,
     runner: { online: true, host: "Mac", version: "phonepilot-runner/0.2.0", connectedAt: t - 600_000, lastSeenAt: t - 5_000, activeRunIds: [] },
   };
-  db.clickers.push({ id: "clk_f429", name: "Tappet Keyboard F429", fw: "0.3.5", online: true, activePhoneId: null, lastSeen: t - 3_000,
+  db.clickers.push({ id: "clk_f429", name: "Phonepilot Keyboard F429", fw: "0.3.5", online: true, activePhoneId: null, lastSeen: t - 3_000,
     hw: { screen: { sda: 41, scl: 40, addr: 60, w: 72, h: 40 }, led: "ws2812", ledPin: 39 } });
   if (scenario === "first-run") {
     seedRecipes(db, t, null);

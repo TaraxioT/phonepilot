@@ -102,7 +102,7 @@ export class RunStop extends Error {
 function stopSummary(stop: RunStop, idleMs: number, limitMs: number): string {
   if (stop.kind === "shutdown") return "The AI was stopped (your Mac shut down or the AI restarted), so this task didn't finish. Send it again.";
   if (stop.kind === "api_key") return stop.detail ?? apiKeySummary("unknown");
-  if (stop.kind === "clicker") return stop.detail ?? "The Tappet Keyboard can't reach this phone any more, so the task was stopped. Check the Keyboard, then try again.";
+  if (stop.kind === "clicker") return stop.detail ?? "The Phonepilot Keyboard can't reach this phone any more, so the task was stopped. Check the Keyboard, then try again.";
   if (stop.kind === "stalled") return `The AI made no progress for ${Math.round(idleMs / 60_000)} min, so the task was stopped. Try again.`;
   const mins = Math.round(limitMs / 60_000);
   const limit = mins >= 120 && mins % 60 === 0 ? `${mins / 60} hour` : `${mins} min`;

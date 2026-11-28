@@ -26,7 +26,7 @@ export function InstallButton() {
       await offer.userChoice;
       setOffer(null);
     }}>
-      Install Tappet as an app
+      Install Phonepilot as an app
     </Button>
   );
 }

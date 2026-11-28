@@ -147,15 +147,15 @@ final class AppApiTests: XCTestCase {
     func testErrorsSayWhatHappenedAndWhatToDo() {
         func message(_ status: Int, _ body: String) -> String { AppApiClient.error(Data(body.utf8), status: status).message }
         XCTAssertEqual(message(401, #"{"error":"unauthorized","detail":"phone token required"}"#), AppApiError.removedMessage)
-        XCTAssertEqual(message(409, #"{"error":"busy","detail":"A task is using this Tappet Keyboard. Stop it or wait for it to finish."}"#),
-                       "A task is using this Tappet Keyboard. Stop it or wait for it to finish.")
+        XCTAssertEqual(message(409, #"{"error":"busy","detail":"A task is using this Phonepilot Keyboard. Stop it or wait for it to finish."}"#),
+                       "A task is using this Phonepilot Keyboard. Stop it or wait for it to finish.")
         XCTAssertEqual(message(409, #"{"error":"conflict","detail":"Update the Clicker to 0.3.0 to switch between two iPhones (or two Android phones)."}"#),
                        "Update the Clicker to 0.3.0 to switch between two iPhones (or two Android phones).")
-        XCTAssertEqual(message(409, #"{"error":"needs_clicker"}"#), "Attach a Tappet Keyboard so the AI can work on this phone.")
-        XCTAssertEqual(message(404, #"{"error":"not_found","detail":"Clicker"}"#), "That Tappet Keyboard isn't in your account.")
-        XCTAssertEqual(message(404, #"{"error":"not_found","detail":"POST /app/test-tap"}"#), "Tappet needs an update to do this.")
+        XCTAssertEqual(message(409, #"{"error":"needs_clicker"}"#), "Attach a Phonepilot Keyboard so the AI can work on this phone.")
+        XCTAssertEqual(message(404, #"{"error":"not_found","detail":"Clicker"}"#), "That Phonepilot Keyboard isn't in your account.")
+        XCTAssertEqual(message(404, #"{"error":"not_found","detail":"POST /app/test-tap"}"#), "Phonepilot needs an update to do this.")
         XCTAssertEqual(message(503, #"{"error":"bridge_offline","detail":"bridge offline"}"#),
-                       "The Tappet Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again.")
+                       "The Phonepilot Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again.")
         XCTAssertEqual(message(502, "<html>"), "Something went wrong. Try again.")
         XCTAssertTrue(AppApiClient.error(Data(), status: 401).isRemoved)
         for word in ["rig", "board", "bridge", "hub", "token", "device"] {

@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-/** Process-wide state of this phone's link to esp-auto, for the UI. Written by CaptureService, TreeService and HubClient. */
+/** Process-wide state of this phone's link to Phonepilot, for the UI. Written by CaptureService, TreeService and HubClient. */
 object PhoneState {
     enum class Hub {
         OFF,

@@ -26,16 +26,16 @@ export type ComposerBlock =
 export function composerBlock(phone: PhoneSummary, firstClicker: boolean): ComposerBlock | null {
   const c = phone.clicker;
   if (c.state === "none") {
-    return { kind: "attach", text: firstClicker ? "Attach a Tappet Keyboard so the AI can tap" : "Attach a Tappet Keyboard so the AI can work on this phone" };
+    return { kind: "attach", text: firstClicker ? "Attach a Phonepilot Keyboard so the AI can tap" : "Attach a Phonepilot Keyboard so the AI can work on this phone" };
   }
   if (c.state === "elsewhere") {
     const on = c.onPhone?.name ?? "another phone";
     const kind = phone.platform === "ios" ? "iPhones" : "Android phones";
     return c.updateTo
-      ? { kind: "use", text: `Tappet Keyboard on ${on}`, update: `Update the Tappet Keyboard to ${c.updateTo} to switch between two ${kind}.` }
-      : { kind: "use", text: `Tappet Keyboard on ${on}` };
+      ? { kind: "use", text: `Phonepilot Keyboard on ${on}`, update: `Update the Phonepilot Keyboard to ${c.updateTo} to switch between two ${kind}.` }
+      : { kind: "use", text: `Phonepilot Keyboard on ${on}` };
   }
-  if (!phone.online) return { kind: "offline", text: `${phone.name} is offline. Open Tappet on it.` };
+  if (!phone.online) return { kind: "offline", text: `${phone.name} is offline. Open Phonepilot on it.` };
   return null;
 }
 
@@ -84,7 +84,7 @@ export function Composer({ phone, draft, onDraft, onSend, onStop, working, stopp
             <p className="banner-title">{block.text}</p>
             {block.kind === "use" && block.update ? <p className="banner-note">{block.update}</p> : null}
           </div>
-          {block.kind === "attach" ? <Button kind="primary" onClick={onAttach}>Attach Tappet Keyboard</Button> : null}
+          {block.kind === "attach" ? <Button kind="primary" onClick={onAttach}>Attach Phonepilot Keyboard</Button> : null}
           {block.kind === "use" && !block.update ? <Button kind="primary" busy={useBusy} onClick={onUseHere}>{useBusy ? "Switching to this phone…" : "Use it here"}</Button> : null}
         </div>
       </div>

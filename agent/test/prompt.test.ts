@@ -38,7 +38,7 @@ describe("buildSystemPrompt", () => {
   it("this run's block names the platform, screen, view and pointer mode", () => {
     const p = buildSystemPrompt(agent, status)[2]!;
     expect(p).toContain("the user's iOS phone");
-    expect(p).toContain("Native screen 1206×2622 px (portrait), view 471×1024 px, Tappet Keyboard pointer mode abs_mouse.");
+    expect(p).toContain("Native screen 1206×2622 px (portrait), view 471×1024 px, Phonepilot Keyboard pointer mode abs_mouse.");
     const a = buildSystemPrompt({ ...agent, platform: "android" }, androidStatus)[2]!;
     expect(a).toContain("Android");
     expect(a).toContain("Native screen 1440×3200 px (portrait), view 461×1024 px");
@@ -258,10 +258,10 @@ Before anything that sends, pays, buys, deletes, posts, submits, confirms or acc
     for (const a of [agent, repair, { ...agent, platform: "android" as const, phoneName: "iQOO" }]) {
       for (const approvals of [false, true]) {
         const p = text(a, status, approvals);
-        expect(p).toContain("The Tappet Keyboard");
-        expect(p).toContain("Tappet Keyboard pointer mode abs_mouse");
-        expect(p).toContain("the Tappet app on the phone is your eyes");
-        expect(p).not.toMatch(/Clicker|PhoneBridge|esp-auto/);
+        expect(p).toContain("The Phonepilot Keyboard");
+        expect(p).toContain("Phonepilot Keyboard pointer mode abs_mouse");
+        expect(p).toContain("the Phonepilot app on the phone is your eyes");
+        expect(p).not.toMatch(/Clicker|PhoneBridge|esp-auto|Tappet/);
         expect(p.replaceAll("bridge_offline", "")).not.toMatch(/\brigs?\b|\bboards?\b|\bbridge\b/i);
       }
     }
@@ -269,7 +269,7 @@ Before anything that sends, pays, buys, deletes, posts, submits, confirms or acc
 
   it("needs_clicker and a Clicker that stays offline end the run: never retried or worked around", () => {
     const p = text(agent, status);
-    expect(p).toContain("needs_clicker (the Tappet Keyboard is no longer attached to this phone)");
+    expect(p).toContain("needs_clicker (the Phonepilot Keyboard is no longer attached to this phone)");
     expect(p).toContain("bridge_offline after the retries (the Keyboard is offline): the run ends there");
     expect(p).toContain("Never retry, and never work around a missing Keyboard.");
     expect(p).toContain("the user paused the AI on this phone");

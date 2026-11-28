@@ -46,12 +46,12 @@ export function describeError(e: ActionError | undefined): string {
   switch (e) {
     case "text_not_found": return "Couldn't find it on the screen";
     case "expect_timeout": return "It didn't show up in time";
-    case "bridge_offline": return "The Tappet Keyboard is offline";
-    case "bridge_error": return "The Tappet Keyboard didn't manage it";
+    case "bridge_offline": return "The Phonepilot Keyboard is offline";
+    case "bridge_error": return "The Phonepilot Keyboard didn't manage it";
     case "phone_offline": return "The phone stopped sharing its screen";
     case "landscape_unsupported": return "Turn the phone upright";
     case "unsupported_on_platform": return "This phone can't do that";
-    case "non_ascii_text": return "The Tappet Keyboard can only type plain letters";
+    case "non_ascii_text": return "The Phonepilot Keyboard can only type plain letters";
     case "paused": return "Stopped";
     case "approval_required": return "Needed your OK";
     case "approval_denied": return "You said no";
@@ -120,7 +120,7 @@ export function taskView(events: StoredRunEvent[]): TaskView {
         const m = userMarkerOf(e.cmd);
         if (m) pending.push(m);
         steps.push({ seq: stored.seq, ts: stored.ts, text: describeUserAction(e.cmd), state: e.ok ? "done" : "failed", by: "you",
-          ...(e.ok ? {} : { error: "The Tappet Keyboard didn't manage it" }) });
+          ...(e.ok ? {} : { error: "The Phonepilot Keyboard didn't manage it" }) });
         break;
       }
       case "recipe_step":

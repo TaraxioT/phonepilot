@@ -37,7 +37,7 @@ final class AttachController: AttachPrompts {
         guard let api = model.api else {
             // Nothing to report to: there is no link.
             log.error("start(\(String(describing: entry), privacy: .public)) refused: this iPhone isn't linked (no pairing)")
-            phase = .failed(AttachFailure(message: "This iPhone isn't linked to Tappet. Scan the code on the computer's Add phone screen first."))
+            phase = .failed(AttachFailure(message: "This iPhone isn't linked to Phonepilot. Scan the code on the computer's Add phone screen first."))
             return
         }
         log.notice("""
@@ -47,7 +47,7 @@ final class AttachController: AttachPrompts {
             iOS \(ProcessInfo.processInfo.operatingSystemVersionString, privacy: .public)
             """)
         if !model.linked {
-            log.error("start: this phone was removed from esp-auto; reports won't reach the server")
+            log.error("start: this phone was removed from Phonepilot; reports won't reach the server")
         }
         steps = [:]
         let flow = AttachFlow(server: api, picker: picker, prompts: self, report: { [weak self, weak model] step, state, detail in
@@ -176,7 +176,7 @@ struct AttachSheet: View {
                 .padding(Space.gutter)
             }
             .background(Neo.surface)
-            .navigationTitle(request.entry == .finish ? "Finish attaching" : "Attach Tappet Keyboard")
+            .navigationTitle(request.entry == .finish ? "Finish attaching" : "Attach Phonepilot Keyboard")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -212,8 +212,8 @@ struct AttachSheet: View {
         HStack(alignment: .center, spacing: Space.s4) {
             ClickerGlyph(state: controller.phase == .done ? .attached : .base, size: Size.glyphHero).foregroundStyle(Neo.ink)
             Text(request.entry == .finish
-                 ? "The computer attached a Tappet Keyboard to this iPhone. Finish attaching it here."
-                 : "Keep the Tappet Keyboard plugged in and close to this iPhone.")
+                 ? "The computer attached a Phonepilot Keyboard to this iPhone. Finish attaching it here."
+                 : "Keep the Phonepilot Keyboard plugged in and close to this iPhone.")
                 .neo(.body).foregroundStyle(Neo.inkMuted).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -225,7 +225,7 @@ struct AttachSheet: View {
             Card { waitingLine }
         case .pickMouse:
             Card(label: "One more pick") {
-                Text("The Tappet Keyboard restarted for this iPhone. Pick it once more so iOS connects it.")
+                Text("The Phonepilot Keyboard restarted for this iPhone. Pick it once more so iOS connects it.")
                     .neo(.body).foregroundStyle(Neo.ink).fixedSize(horizontal: false, vertical: true)
             }
         case .settings(let bt):
@@ -240,14 +240,14 @@ struct AttachSheet: View {
                     }
                     .neo(.body).foregroundStyle(Neo.ink).fixedSize(horizontal: false, vertical: true)
                     if let bt, let former = ClickerFirmware.formerBluetoothName(bt) {
-                        Text("iOS may still list it under its old name, \(former).")
+                        Text("iOS may still list it under an old name, \(former).")
                             .neo(.small).foregroundStyle(Neo.inkMuted).fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("Then come back. This step ticks by itself once the Tappet Keyboard is connected.")
+                    Text("Then come back. This step ticks by itself once the Phonepilot Keyboard is connected.")
                         .neo(.small).foregroundStyle(Neo.inkMuted).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: Space.s3) {
                         StatusDot(state: .attaching)
-                        Text("Waiting for the Tappet Keyboard").neo(.small).foregroundStyle(Neo.inkMuted)
+                        Text("Waiting for the Phonepilot Keyboard").neo(.small).foregroundStyle(Neo.inkMuted)
                     }
                 }
             }
@@ -255,11 +255,11 @@ struct AttachSheet: View {
             Card(label: "On the computer") {
                 VStack(alignment: .leading, spacing: Space.s3) {
                     Text(text).neo(.body).foregroundStyle(Neo.ink).fixedSize(horizontal: false, vertical: true)
-                    Text("This step ticks by itself once the Tappet Keyboard is online.")
+                    Text("This step ticks by itself once the Phonepilot Keyboard is online.")
                         .neo(.small).foregroundStyle(Neo.inkMuted).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: Space.s3) {
                         StatusDot(state: .attaching)
-                        Text("Waiting for the Tappet Keyboard").neo(.small).foregroundStyle(Neo.inkMuted)
+                        Text("Waiting for the Phonepilot Keyboard").neo(.small).foregroundStyle(Neo.inkMuted)
                     }
                 }
             }
@@ -293,13 +293,13 @@ struct AttachSheet: View {
     private var waitingText: String {
         switch controller.phase {
         case .preparing(let line): line
-        case .picking: "Pick your Tappet Keyboard in the list iOS shows."
+        case .picking: "Pick your Phonepilot Keyboard in the list iOS shows."
         case .connecting(let name): "Connecting to \(name)…"
-        case .wifi: "Choose the Wi-Fi network for the Tappet Keyboard"
-        case .joiningWifi(let ssid): "The Tappet Keyboard is joining \(ssid)…"
-        case .goingOnline: "The Tappet Keyboard is connecting to Tappet…"
-        case .waitingConnected: "Waiting for iOS to connect the Tappet Keyboard…"
-        case .testTap: "Don't touch the screen. The Tappet Keyboard taps the target."
+        case .wifi: "Choose the Wi-Fi network for the Phonepilot Keyboard"
+        case .joiningWifi(let ssid): "The Phonepilot Keyboard is joining \(ssid)…"
+        case .goingOnline: "The Phonepilot Keyboard is connecting to Phonepilot…"
+        case .waitingConnected: "Waiting for iOS to connect the Phonepilot Keyboard…"
+        case .testTap: "Don't touch the screen. The Phonepilot Keyboard taps the target."
         default: "Starting…"
         }
     }
@@ -351,8 +351,8 @@ struct AttachSheet: View {
     }
 
     private var rows: [StepRow] {
-        let words: [(SetupStep, String)] = [(.clickerFound, "Tappet Keyboard found"), (.clickerConnected, "Tappet Keyboard connected"),
-                                            (.clickerWifi, "Tappet Keyboard on Wi-Fi"), (.clickerOnline, "Tappet Keyboard online"), (.testTap, "Test tap")]
+        let words: [(SetupStep, String)] = [(.clickerFound, "Phonepilot Keyboard found"), (.clickerConnected, "Phonepilot Keyboard connected"),
+                                            (.clickerWifi, "Phonepilot Keyboard on Wi-Fi"), (.clickerOnline, "Phonepilot Keyboard online"), (.testTap, "Test tap")]
         return words.map { step, title in
             let r = controller.steps[step]
             let state: StampState = switch r?.state {
@@ -441,7 +441,7 @@ struct WifiForm: View {
 
     @ViewBuilder private var networkList: some View {
         if prompt.networks.isEmpty {
-            Text("The Tappet Keyboard found no networks. Type the network's name.").neo(.small).foregroundStyle(Neo.inkMuted)
+            Text("The Phonepilot Keyboard found no networks. Type the network's name.").neo(.small).foregroundStyle(Neo.inkMuted)
             TextField("Network name", text: $ssid).textInputAutocapitalization(.never).autocorrectionDisabled().neoField()
         } else {
             VStack(spacing: 0) {
@@ -489,7 +489,7 @@ struct TestTapTarget: View {
             Neo.screenBackdrop.ignoresSafeArea()
             VStack {
                 Text("Test tap").neo(.label).foregroundStyle(Color.white.opacity(0.8))
-                Text("Don't touch the screen. The Tappet Keyboard taps the target.").neo(.body).foregroundStyle(.white)
+                Text("Don't touch the screen. The Phonepilot Keyboard taps the target.").neo(.body).foregroundStyle(.white)
                 Spacer()
             }
             .padding(.top, 80)

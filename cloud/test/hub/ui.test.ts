@@ -103,20 +103,26 @@ describe("UiThrottle", () => {
 });
 
 describe("Clicker names", () => {
-  it("hello name of any generation becomes Tappet Keyboard XXXX; else the MAC's last 4 hex digits; else Tappet Keyboard", () => {
-    expect(nameFromHello("Tappet Keyboard F429")).toBe("Tappet Keyboard F429"); // fw ≥ 0.3.6
-    expect(nameFromHello("Tappet Keyboard f429-A")).toBe("Tappet Keyboard F429");
-    expect(nameFromHello("Clicker-f429")).toBe("Tappet Keyboard F429"); // fw 0.3.0–0.3.5
-    expect(nameFromHello("Clicker-F429-T")).toBe("Tappet Keyboard F429");
-    expect(nameFromHello("PhoneBridge-F429")).toBe("Tappet Keyboard F429");
-    expect(nameFromHello("Tappet Keyboard")).toBe("Tappet Keyboard"); // no id: kept as it is
+  it("hello name of any generation becomes Phonepilot Keyboard XXXX; else the MAC's last 4 hex digits; else Phonepilot Keyboard", () => {
+    expect(nameFromHello("Phonepilot Keyboard F429")).toBe("Phonepilot Keyboard F429"); // fw ≥ 0.3.7
+    expect(nameFromHello("Phonepilot Keyboard f429-A")).toBe("Phonepilot Keyboard F429");
+    expect(nameFromHello("Tappet Keyboard F429")).toBe("Phonepilot Keyboard F429"); // fw 0.3.6
+    expect(nameFromHello("Tappet Keyboard f429-A")).toBe("Phonepilot Keyboard F429");
+    expect(nameFromHello("Clicker-f429")).toBe("Phonepilot Keyboard F429"); // fw 0.3.0–0.3.5
+    expect(nameFromHello("Clicker-F429-T")).toBe("Phonepilot Keyboard F429");
+    expect(nameFromHello("PhoneBridge-F429")).toBe("Phonepilot Keyboard F429");
+    expect(nameFromHello("Phonepilot Keyboard")).toBe("Phonepilot Keyboard"); // no id: kept as it is
+    expect(nameFromHello("Tappet Keyboard")).toBe("Phonepilot Keyboard"); // the former default name without an id
+    expect(nameFromHello("My Tappet Keyboard")).toBe("My Tappet Keyboard");
     expect(nameFromHello("Desk clicker")).toBe("Desk clicker");
     expect(nameFromHello(undefined)).toBeNull();
-    expect(clickerDisplayName("Tappet Keyboard F429", "AA:BB:CC:DD:EE:FF")).toBe("Tappet Keyboard F429");
-    expect(clickerDisplayName("Clicker F429", "AA:BB:CC:DD:EE:FF")).toBe("Tappet Keyboard F429"); // stored before the rename
-    expect(clickerDisplayName("Clicker-F429", null)).toBe("Tappet Keyboard F429");
+    expect(clickerDisplayName("Phonepilot Keyboard F429", "AA:BB:CC:DD:EE:FF")).toBe("Phonepilot Keyboard F429");
+    expect(clickerDisplayName("Clicker F429", "AA:BB:CC:DD:EE:FF")).toBe("Phonepilot Keyboard F429"); // stored before the renames
+    expect(clickerDisplayName("Tappet Keyboard F429", null)).toBe("Phonepilot Keyboard F429");
+    expect(clickerDisplayName("Tappet Keyboard", null)).toBe("Phonepilot Keyboard");
+    expect(clickerDisplayName("Clicker-F429", null)).toBe("Phonepilot Keyboard F429");
     expect(clickerDisplayName("Desk clicker", null)).toBe("Desk clicker");
-    expect(clickerDisplayName(null, "aa:bb:cc:dd:f4:29")).toBe("Tappet Keyboard F429");
-    expect(clickerDisplayName(null, null)).toBe("Tappet Keyboard");
+    expect(clickerDisplayName(null, "aa:bb:cc:dd:f4:29")).toBe("Phonepilot Keyboard F429");
+    expect(clickerDisplayName(null, null)).toBe("Phonepilot Keyboard");
   });
 });

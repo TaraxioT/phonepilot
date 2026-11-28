@@ -45,7 +45,7 @@ export type UsbTiming = {
   /** How often `status` is sent while waiting for the first answer, and for how long in all. */
   helloEveryMs: number; helloMs: number;
   scanMs: number; wifiJoinMs: number; onlineMs: number; serverSeesMs: number; pollMs: number;
-  /** How long a Clicker that has just started may take to join its saved Wi-Fi and reach esp-auto before we ask anything. */
+  /** How long a Clicker that has just started may take to join its saved Wi-Fi and reach Phonepilot before we ask anything. */
   settleMs: number;
   /** set_server is the longest line; the Clicker reads it between other work, so it gets longer than the default. */
   sendServerMs: number;
@@ -75,7 +75,7 @@ export type LocalStep = { state: SetupStepState; detail?: string; at: number };
 
 export type UsbState = {
   stage: UsbStage;
-  /** "Tappet Keyboard F429" once the Clicker has answered. */
+  /** "Phonepilot Keyboard F429" once the Clicker has answered. */
   name: string | null;
   /** The Clicker this phone is set up with (known or new), once decided. */
   clickerId: string | null;
@@ -89,43 +89,44 @@ export type UsbState = {
 
 // ── Words (the phone's own, apps/android/core … SetupMessages.kt WifiList.explain and PhoneSetup.kt StepWords) ─────
 export const WORDS = {
-  cantReach: "The Tappet Keyboard can't reach Tappet. Check the Wi-Fi.",
-  notAccepted: "Tappet didn't accept the Tappet Keyboard. Try again.",
-  notSeen: "The Tappet Keyboard is online, but Tappet doesn't see it yet. Try again.",
-  busy: "A task is using this Tappet Keyboard. Stop it or wait for it to finish.",
-  connecting: "The Tappet Keyboard is connecting to Tappet…",
+  cantReach: "The Phonepilot Keyboard can't reach Phonepilot. Check the Wi-Fi.",
+  notAccepted: "Phonepilot didn't accept the Phonepilot Keyboard. Try again.",
+  notSeen: "The Phonepilot Keyboard is online, but Phonepilot doesn't see it yet. Try again.",
+  busy: "A task is using this Phonepilot Keyboard. Stop it or wait for it to finish.",
+  connecting: "The Phonepilot Keyboard is connecting to Phonepilot…",
   needsUpdate: (phone: string) =>
-    `The Tappet Keyboard didn't answer. If it has two USB sockets, try the other one. If it still doesn't answer, it needs an update before a computer can set it up: finish on the phone instead. Open Tappet on ${phone} and tap Attach Tappet Keyboard.`,
-  starting: "The Tappet Keyboard is starting…",
-  unplugged: "The Tappet Keyboard was unplugged. Plug it in again, then connect again.",
-  cantOpen: "Couldn't connect to the Tappet Keyboard over USB. Close other tabs or apps that use it, then try again.",
-  noAnswer: "The Tappet Keyboard stopped answering. Check the cable, then try again.",
-  scanFailed: "The Tappet Keyboard didn't find any networks. Move it closer to the Wi-Fi and scan again.",
-  joinTimeout: (s: number) => `The Tappet Keyboard didn't join in ${s} seconds. Check the password, and that the network is 2.4 GHz.`,
+    `The Phonepilot Keyboard didn't answer. If it has two USB sockets, try the other one. If it still doesn't answer, it needs an update before a computer can set it up: finish on the phone instead. Open Phonepilot on ${phone} and tap Attach Phonepilot Keyboard.`,
+  starting: "The Phonepilot Keyboard is starting…",
+  unplugged: "The Phonepilot Keyboard was unplugged. Plug it in again, then connect again.",
+  cantOpen: "Couldn't connect to the Phonepilot Keyboard over USB. Close other tabs or apps that use it, then try again.",
+  noAnswer: "The Phonepilot Keyboard stopped answering. Check the cable, then try again.",
+  scanFailed: "The Phonepilot Keyboard didn't find any networks. Move it closer to the Wi-Fi and scan again.",
+  joinTimeout: (s: number) => `The Phonepilot Keyboard didn't join in ${s} seconds. Check the password, and that the network is 2.4 GHz.`,
 };
 
 /** Plain words for the firmware's `err` codes (WifiList.explain, word for word). */
 export function explainWifi(err: string | undefined | null): string {
   switch (err ?? null) {
-    case null: return "The Tappet Keyboard couldn't join. Check the password and try again.";
+    case null: return "The Phonepilot Keyboard couldn't join. Check the password and try again.";
     case "wrong_password": return "Wrong Wi-Fi password. Check it and try again.";
-    case "no_ap": return "The Tappet Keyboard can't find that network. Keep it in range, and use a 2.4 GHz network.";
-    case "timeout": return "The Tappet Keyboard couldn't join in 30 seconds. Check the password, and that the network is 2.4 GHz.";
-    case "assoc_failed": return "The network refused the Tappet Keyboard. Check the password, and that the network is 2.4 GHz with WPA2.";
-    case "auth_failed": case "auth": return "Tappet didn't accept the Tappet Keyboard. Try again.";
-    case "dns": return "The Tappet Keyboard can't find Tappet on this network. Check that the Wi-Fi has internet.";
-    case "tls": return "The Tappet Keyboard couldn't make a secure connection to Tappet. Check that the Wi-Fi has internet.";
+    case "no_ap": return "The Phonepilot Keyboard can't find that network. Keep it in range, and use a 2.4 GHz network.";
+    case "timeout": return "The Phonepilot Keyboard couldn't join in 30 seconds. Check the password, and that the network is 2.4 GHz.";
+    case "assoc_failed": return "The network refused the Phonepilot Keyboard. Check the password, and that the network is 2.4 GHz with WPA2.";
+    case "auth_failed": case "auth": return "Phonepilot didn't accept the Phonepilot Keyboard. Try again.";
+    case "dns": return "The Phonepilot Keyboard can't find Phonepilot on this network. Check that the Wi-Fi has internet.";
+    case "tls": return "The Phonepilot Keyboard couldn't make a secure connection to Phonepilot. Check that the Wi-Fi has internet.";
   }
   const e = err!;
-  return e.startsWith("wifi_") ? `The Tappet Keyboard couldn't join (Wi-Fi error ${e.slice(5)}). Check the password and try again.`
-    : `The Tappet Keyboard couldn't join: ${e.replaceAll("_", " ")}. Try again.`;
+  return e.startsWith("wifi_") ? `The Phonepilot Keyboard couldn't join (Wi-Fi error ${e.slice(5)}). Check the password and try again.`
+    : `The Phonepilot Keyboard couldn't join: ${e.replaceAll("_", " ")}. Try again.`;
 }
 
-/** "Tappet Keyboard F429" (fw ≥ 0.3.6) or "Clicker-F429" (before) → "Tappet Keyboard F429" (cloud nameFromHello); other names as they are. */
+/** "Phonepilot Keyboard F429" (fw ≥ 0.3.7), "Tappet Keyboard F429" (0.3.6) or "Clicker-F429" (before) → "Phonepilot Keyboard
+ * F429" (cloud nameFromHello); other names as they are. */
 export function clickerNameFrom(name: string | undefined | null): string | null {
   if (!name) return null;
   const id = clickerIdFromName(name);
-  return id ? `Tappet Keyboard ${id}` : name.trim() || null;
+  return id ? `Phonepilot Keyboard ${id}` : name.trim() || null;
 }
 
 /** Strongest first, one per name, hidden names dropped (WifiList.tidy). */
@@ -302,7 +303,7 @@ export class UsbSetup {
 
   /**
    * Plugging the Clicker in starts it, so the first status often says "connecting": it is joining the Wi-Fi it already
-   * has, or reaching esp-auto with the key it already has. Wait for that to settle before deciding what it needs, or a
+   * has, or reaching Phonepilot with the key it already has. Wait for that to settle before deciding what it needs, or a
    * Clicker that is fine would be asked for Wi-Fi and given a new key for nothing.
    */
   private async settled(link: SetupLink, st: SerialSetupStatus): Promise<SerialSetupStatus> {
@@ -314,9 +315,9 @@ export class UsbSetup {
 
   private async walk(link: SetupLink, first: SerialSetupStatus) {
     const { api, phoneId } = this.deps;
-    this.set({ name: clickerNameFrom(first.name) ?? this.state.name ?? "Tappet Keyboard", ...(first.pairing !== undefined ? { pairing: first.pairing } : {}) });
+    this.set({ name: clickerNameFrom(first.name) ?? this.state.name ?? "Phonepilot Keyboard", ...(first.pairing !== undefined ? { pairing: first.pairing } : {}) });
     const st = await this.settled(link, first);
-    this.set({ stage: { k: "working", line: "Checking your Tappet Keyboards…" } });
+    this.set({ stage: { k: "working", line: "Checking your Phonepilot Keyboards…" } });
     const { clickers } = await api.clickers();
     const known = st.rigId ? clickers.find((c) => c.id === st.rigId) : undefined;
 
@@ -335,8 +336,8 @@ export class UsbSetup {
       } else {
         await this.wifiIfNeeded(link);
         this.set({ stage: { k: "working", line: WORDS.connecting } });
-        // A new key only when the Clicker has none or esp-auto refused it. One that is still connecting (it has just
-        // joined Wi-Fi) or can't reach esp-auto keeps its key: wait, and give it a new one only if that doesn't work.
+        // A new key only when the Clicker has none or Phonepilot refused it. One that is still connecting (it has just
+        // joined Wi-Fi) or can't reach Phonepilot keeps its key: wait, and give it a new one only if that doesn't work.
         const now = link.status ?? st;
         if (now.server === "unset" || now.server === "auth_failed") {
           const { bridgeToken } = await api.bridgeToken(phoneId);
@@ -432,7 +433,7 @@ export class UsbSetup {
     }
   }
 
-  /** Waits for the Clicker to be online, then for esp-auto to see it. Rotates the key once if it was refused. */
+  /** Waits for the Clicker to be online, then for Phonepilot to see it. Rotates the key once if it was refused. */
   /**
    * `sendFirst` null = the Clicker already has a key and is trying it: watch from its current status, and give it a new
    * key (once) only if it is refused or never gets there.

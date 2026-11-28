@@ -44,7 +44,7 @@ class AppApi(private val pairing: () -> PairingPayload?, private val onRemoved: 
             .method(method, body?.toRequestBody(jsonType) ?: if (method == "POST") "{}".toRequestBody(jsonType) else null)
             .build()
         val res = try { http.newCall(req).execute() } catch (e: IOException) {
-            throw AppApiException("network", "Can't reach Tappet. Check this phone's internet connection.")
+            throw AppApiException("network", "Can't reach Phonepilot. Check this phone's internet connection.")
         }
         res.use {
             val text = it.body.string()
@@ -60,14 +60,14 @@ class AppApi(private val pairing: () -> PairingPayload?, private val onRemoved: 
     }
 
     private fun explain(code: String, http: Int, detail: String?): String = when {
-        code == "bridge_offline" -> "The Tappet Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again."
+        code == "bridge_offline" -> "The Phonepilot Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again."
         code == "busy" -> StepWords.BUSY
         code == "paused" -> "Tasks are paused on the computer. Resume them there, then try again."
-        code == "needs_clicker" -> detail ?: "Attach a Tappet Keyboard so the AI can work on this phone."
-        code == "not_found" -> "Tappet doesn't know that Tappet Keyboard."
-        http == 404 -> "Tappet needs an update for this. Try again later."
-        http >= 500 -> "Tappet had a problem. Try again in a moment."
-        else -> detail?.takeIf { it.isNotBlank() && !looksInternal(it) } ?: "Tappet said no to that. Try again."
+        code == "needs_clicker" -> detail ?: "Attach a Phonepilot Keyboard so the AI can work on this phone."
+        code == "not_found" -> "Phonepilot doesn't know that Phonepilot Keyboard."
+        http == 404 -> "Phonepilot needs an update for this. Try again later."
+        http >= 500 -> "Phonepilot had a problem. Try again in a moment."
+        else -> detail?.takeIf { it.isNotBlank() && !looksInternal(it) } ?: "Phonepilot said no to that. Try again."
     }
 
     /** Server details meant for developers ("rig …", "phone ph_…") never reach the screen. */

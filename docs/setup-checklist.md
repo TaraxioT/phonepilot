@@ -5,7 +5,7 @@ The spec and plan are unchanged; this file only records answers and access check
 
 ## Changed since 2026-11-11
 
-- **The Tappet Keyboard** (called the Clicker until 2026-11-25) is the 01Space ESP32-S3-0.42OLED (4 MB flash,
+- **The Phonepilot Keyboard** (called the Clicker until 2026-11-25, then the Tappet Keyboard until 2026-11-29) is the 01Space ESP32-S3-0.42OLED (4 MB flash,
   `pio run -e s3_4mb`), plugged into this Mac and flashed from it (`firmware/README.md`, `docs/ROLLBACK.md` §4). The ESP32-S3 N16R8 on the Pi below is the bench
   board (`pio run -e s3`); the Pi is still only a flashing and serial-log host.
 - **The agent runs on this Mac** under your own `claude` login (`docs/local-runner.md`), not in a Cloudflare
@@ -50,7 +50,7 @@ time the system still works without ADB, as the spec says.
   | Use | ID |
   |---|---|
   | Bundle prefix (plan's `<bundle-prefix>`) | `com.scalexy.espauto` |
-  | App (shown as Tappet; Xcode target `PhoneBridge`) | `com.scalexy.espauto.phonebridge` |
+  | App (shown as Phonepilot; Xcode target `PhoneBridge`) | `com.scalexy.espauto.phonebridge` |
   | Broadcast Upload Extension | `com.scalexy.espauto.phonebridge.broadcast` |
   | App Group | `group.com.scalexy.espauto.phonebridge` |
 

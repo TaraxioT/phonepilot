@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Tappet</string>
+	<string>Phonepilot</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -33,6 +33,7 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSAccessorySetupBluetoothNames</key>
 	<array>
+		<string>Phonepilot</string>
 		<string>Tappet Keyboard</string>
 		<string>Clicker-</string>
 	</array>
@@ -45,7 +46,7 @@
 		<string>Bluetooth</string>
 	</array>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Tappet talks to your Tappet Keyboard over Bluetooth to attach it and set up its Wi-Fi.</string>
+	<string>Phonepilot talks to your Phonepilot Keyboard over Bluetooth to attach it and set up its Wi-Fi.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the code on the computer's Add phone screen to link this iPhone.</string>
 	<key>UILaunchScreen</key>

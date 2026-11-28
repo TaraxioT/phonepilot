@@ -229,7 +229,7 @@ export class Simulator {
   addClicker() {
     const n = this.db.clickers.length + 1;
     const hex = ["1B2C", "7E09", "C3A1", "55D0"][n % 4]!;
-    this.db.clickers.push({ id: `clk_${hex.toLowerCase()}`, name: `Tappet Keyboard ${hex}`, fw: "0.3.0", online: true, activePhoneId: null, lastSeen: this.db.now() });
+    this.db.clickers.push({ id: `clk_${hex.toLowerCase()}`, name: `Phonepilot Keyboard ${hex}`, fw: "0.3.0", online: true, activePhoneId: null, lastSeen: this.db.now() });
     this.changed();
   }
   /** Closes every UI socket with 4005, as when a phone changes hub. The computer reconnects at once. */
@@ -415,7 +415,7 @@ export class Simulator {
     try {
       await this.bringStep(p, "waking");
       if (!p.online) {
-        if (p.unreachable) return { error: "phone_offline", detail: `${p.name} didn't answer. Check that it is on and near Wi-Fi, then open Tappet on it.` };
+        if (p.unreachable) return { error: "phone_offline", detail: `${p.name} didn't answer. Check that it is on and near Wi-Fi, then open Phonepilot on it.` };
         p.online = true;
         p.lastSeen = this.db.now();
       }

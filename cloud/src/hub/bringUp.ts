@@ -238,7 +238,7 @@ export async function runBringUp(h: BringUpHost, opts: BringUpOptions, timing: B
 }
 
 /**
- * iPhone offline: open the Tappet app and tap Start Broadcast only once its sheet is up, in at most two rounds. The first
+ * iPhone offline: open the Phonepilot app and tap Start Broadcast only once its sheet is up, in at most two rounds. The first
  * app-opening counts as a try of the stop after failures unless this bring-up typed the code (or saw the phone open)
  * before it (`typed`). A "shown" since `since` (the wake) counts in the first round: the app came to the front by itself
  * after the unlock with its sheet up, so it is not opened again (Spotlight over the sheet would not bring a new "shown").

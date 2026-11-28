@@ -87,7 +87,7 @@ describe("live frames (POST /api/phones/:phoneId/live-frame)", () => {
     const r = await unattendedRig("ios");
     let res = await apiPost(`/api/phones/${r.phoneId}/live-frame`);
     expect(res.status).toBe(503);
-    expect(ApiError.parse(await res.json())).toEqual({ error: "phone_offline", detail: "The phone isn't connected. Open Tappet on it." });
+    expect(ApiError.parse(await res.json())).toEqual({ error: "phone_offline", detail: "The phone isn't connected. Open Phonepilot on it." });
     const bot = await openPhoneBot(r, "ios");
     bot.silent = true;
     bot.socket.ws.addEventListener("message", (e) => {
@@ -96,7 +96,7 @@ describe("live frames (POST /api/phones/:phoneId/live-frame)", () => {
     });
     res = await apiPost(`/api/phones/${r.phoneId}/live-frame`);
     expect(res.status).toBe(503);
-    expect(ApiError.parse(await res.json()).detail).toBe("The phone isn't sharing its screen. Open Tappet and tap Show screen to the AI.");
+    expect(ApiError.parse(await res.json()).detail).toBe("The phone isn't sharing its screen. Open Phonepilot and tap Show screen to the AI.");
   });
 
   it("bad options → 400", async () => {

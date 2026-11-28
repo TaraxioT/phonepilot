@@ -36,8 +36,8 @@ describe("/pair", () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue(IPHONE_UA);
     const { calls } = mock();
     renderApp("/pair#p=ph_0101&t=secret");
-    expect(screen.getByRole("heading", { name: "Link this iPhone to Tappet" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open in Tappet" })).toHaveAttribute("href",
+    expect(screen.getByRole("heading", { name: "Link this iPhone to Phonepilot" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open in Phonepilot" })).toHaveAttribute("href",
       `phonebridge://pair?u=${encodeURIComponent(location.origin)}&p=ph_0101&t=secret`);
     expect(screen.queryByRole("navigation", { name: "Your phones" })).not.toBeInTheDocument();
     await new Promise((r) => setTimeout(r, 50));
@@ -48,7 +48,7 @@ describe("/pair", () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue(IPHONE_UA);
     mock();
     renderApp("/pair#r=rig_0003&t=secret");
-    expect(screen.getByRole("link", { name: "Open in Tappet" })).toHaveAttribute("href",
+    expect(screen.getByRole("link", { name: "Open in Phonepilot" })).toHaveAttribute("href",
       `phonebridge://pair?u=${encodeURIComponent(location.origin)}&r=rig_0003&t=secret`);
   });
 
@@ -56,8 +56,8 @@ describe("/pair", () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue(ANDROID_UA);
     mock();
     renderApp("/pair#p=ph_0101&t=secret");
-    expect(screen.getByRole("heading", { name: "Get the Tappet app first" })).toBeInTheDocument();
-    expect(screen.getByText("Ask whoever set up Tappet for the Tappet app.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Get the Phonepilot app first" })).toBeInTheDocument();
+    expect(screen.getByText("Ask whoever set up Phonepilot for the Phonepilot app.")).toBeInTheDocument();
   });
 
   it("a computer: a code of the same link for the phone's camera", async () => {
@@ -65,7 +65,7 @@ describe("/pair", () => {
     const { calls } = mock();
     renderApp("/pair#p=ph_0101&t=secret");
     expect(screen.getByRole("heading", { name: "Open this link on the phone" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Open in Tappet" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open in Phonepilot" })).not.toBeInTheDocument();
     const qr = await screen.findByRole("img", { name: "Code for the phone's camera" });
     await vi.waitFor(() => expect(qr).toHaveAttribute("data-value", `${location.origin}/pair#p=ph_0101&t=secret`));
     expect(calls).toHaveLength(0);

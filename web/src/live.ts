@@ -103,9 +103,9 @@ const pageVisible = () => typeof document === "undefined" || document.visibility
 export function clickerNote(before: PhoneSummary, after: PhoneSummary, at = Date.now()): SystemNote | null {
   const a = before.clicker;
   const b = after.clicker;
-  const name = b.name ?? a.name ?? "Tappet Keyboard";
+  const name = b.name ?? a.name ?? "Phonepilot Keyboard";
   if (a.state === b.state) return null;
-  if (b.state === "none") return { at, text: `${a.name ?? "Tappet Keyboard"} detached`, glyph: "none" };
+  if (b.state === "none") return { at, text: `${a.name ?? "Phonepilot Keyboard"} detached`, glyph: "none" };
   if (b.state === "pending") return { at, text: `Attaching ${name}. Finish on the phone.`, glyph: "base" };
   if (b.state === "here") return { at, text: a.state === "elsewhere" ? `${name} moved to ${after.name}` : `${name} attached`, glyph: "attached" };
   return { at, text: `${name} moved to ${b.onPhone?.name ?? "another phone"}`, glyph: "elsewhere" };

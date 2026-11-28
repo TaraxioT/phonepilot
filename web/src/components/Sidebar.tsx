@@ -84,7 +84,7 @@ export function Sidebar({ phones, onAddPhone }: { phones: PhoneSummary[]; onAddP
   return (
     <aside className="sidebar" aria-label="Phones">
       <header className="sidebar-top">
-        <span className="wordmark">Tappet</span>
+        <span className="wordmark">Phonepilot</span>
         <Button kind="primary" size="sm" icon={<Plus size={18} />} onClick={onAddPhone}>Add phone</Button>
       </header>
       <nav className="phone-list" aria-label="Your phones">

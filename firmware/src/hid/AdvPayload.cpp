@@ -50,9 +50,10 @@ Payload build(PointerMode m, const std::string& name, const std::string& setupUu
   const uint8_t hid[2] = {(uint8_t)(kHidService & 0xFF), (uint8_t)(kHidService >> 8)};
   field(p.adv, kUuid16Complete, hid, 2);
   const size_t room = kMaxAdvBytes - p.adv.size() - 2;  // length + type bytes of the name field
-  // A name that does not fit is shortened at its last space that fits, so "Tappet Keyboard F429-A" (22) goes on air
-  // as the shortened name "Tappet Keyboard" (BLE_NAME_PREFIX, F-57), never a cut-off like "Tappet Keyboard F4". A
-  // name with no such space is cut at the room left.
+  // A name that does not fit is shortened at its last space that fits, never cut mid-word. From fw 0.3.7 (F-59) the
+  // 26-character "Phonepilot Keyboard F429-A" has 18 bytes of room; "Phonepilot Keyboard" (19) does not fit either, so
+  // it goes on air as the shortened name "Phonepilot" (contract BLE_ADV_NAME). A name with no such space is cut at the
+  // room left.
   size_t n = name.size();
   if (n > room) {
     const size_t sp = name.rfind(' ', room);

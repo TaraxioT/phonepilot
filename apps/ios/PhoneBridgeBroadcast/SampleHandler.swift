@@ -20,7 +20,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
         guard let pairing = config.pairing else {
             stats.error("not linked")
             finishBroadcastWithError(NSError(domain: "PhoneBridge", code: 1, userInfo: [
-                NSLocalizedFailureReasonErrorKey: "Open Tappet and link this iPhone first.",
+                NSLocalizedFailureReasonErrorKey: "Open Phonepilot and link this iPhone first.",
             ]))
             return
         }

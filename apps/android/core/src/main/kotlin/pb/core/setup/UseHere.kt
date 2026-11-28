@@ -23,7 +23,7 @@ object UseHere {
         data class Refused(val text: String) : Result
     }
 
-    const val NOT_YET = "The Tappet Keyboard is set to this phone but hasn't connected yet. Keep it close: it connects by itself."
+    const val NOT_YET = "The Phonepilot Keyboard is set to this phone but hasn't connected yet. Keep it close: it connects by itself."
 
     suspend fun run(server: UseServer, timeoutMs: Long = 90_000, pollMs: Long = 2_000, onStatus: (RigStatus) -> Unit = {}): Result {
         var r = try { server.useClicker() } catch (e: AppApiException) {

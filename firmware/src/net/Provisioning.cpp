@@ -5,7 +5,7 @@
 
 namespace provisioning {
 namespace {
-constexpr const char* kApName = "Tappet-Setup";
+constexpr const char* kApName = "Phonepilot-Setup";
 
 WiFiManager wm;
 Settings* settings = nullptr;
@@ -36,12 +36,12 @@ void begin(Settings& s) {
   const std::string origin = s.srv().empty() ? "" : std::string(s.secure() ? "https://" : "http://") + s.srv();
   pSrv = new WiFiManagerParameter("srv", "Server origin (https://…)", origin.c_str(), 120);
   pRig = new WiFiManagerParameter("rig", "Rig ID", s.rig().c_str(), 64);
-  pTok = new WiFiManagerParameter("tok", "Tappet Keyboard token (leave empty to keep)", "", 128, "type='password'");
+  pTok = new WiFiManagerParameter("tok", "Phonepilot Keyboard token (leave empty to keep)", "", 128, "type='password'");
   wm.addParameter(pSrv);
   wm.addParameter(pRig);
   wm.addParameter(pTok);
   wm.setSaveParamsCallback(saveParams);
-  wm.setTitle("Tappet Keyboard");  // the portal page's title and heading (default "WiFiManager")
+  wm.setTitle("Phonepilot Keyboard");  // the portal page's title and heading (default "WiFiManager")
   wm.setConfigPortalBlocking(false);
   wm.setConnectTimeout(20);
   wm.setConfigPortalTimeout(0);

@@ -58,7 +58,7 @@ describe("the live screen you use", () => {
     await user.keyboard("hi{Enter}");
     await waitFor(() => expect(commands(calls)).toEqual([{ op: "type", text: "hi", charDelayMs: 25 }, { op: "key", key: "ENTER", mods: [] }]));
     fireEvent.keyDown(el, { key: "é" });
-    expect(await screen.findByText("The Tappet Keyboard types plain letters, numbers and symbols.")).toBeInTheDocument();
+    expect(await screen.findByText("The Phonepilot Keyboard types plain letters, numbers and symbols.")).toBeInTheDocument();
     fireEvent.keyDown(el, { key: "Escape" });
     expect(el).not.toHaveFocus();
     expect(commands(calls)).toHaveLength(2);
@@ -103,7 +103,7 @@ describe("the live screen you use", () => {
     db.clickers[0]!.activePhoneId = "ph_iqoo";
     db.phones[0]!.attachState = "pending";
     click(el, 200, 500);
-    expect(await screen.findByText("The Tappet Keyboard isn't connected to iQOO over Bluetooth. Keep it close to the phone and try again.")).toBeInTheDocument();
+    expect(await screen.findByText("The Phonepilot Keyboard isn't connected to iQOO over Bluetooth. Keep it close to the phone and try again.")).toBeInTheDocument();
   });
 
   it("during a task you can still use it, the AI is told; its actions draw as they happen, yours from another window too", async () => {
@@ -160,7 +160,7 @@ describe("asleep, locked, offline, waking", () => {
     const { user } = renderApp("/phones/ph_iqoo");
     const el = await liveScreen();
     expect(within(el).getByText("iQOO is locked.")).toBeInTheDocument();
-    expect(within(el).getByText(/Save its unlock code and the Tappet Keyboard can unlock it from here\./)).toBeInTheDocument();
+    expect(within(el).getByText(/Save its unlock code and the Phonepilot Keyboard can unlock it from here\./)).toBeInTheDocument();
     await user.click(within(el).getByRole("link", { name: "Unlock code" }));
     expect(screen.getByLabelText("Unlock code")).toHaveFocus();
 
@@ -180,7 +180,7 @@ describe("asleep, locked, offline, waking", () => {
     const el = await screen.findByRole("application", { name: "iQOO's screen" });
     expect(within(el).getByText("iQOO isn't connected.")).toBeInTheDocument();
     await user.click(within(el).getByRole("button", { name: "Wake" }));
-    expect(await screen.findByText("iQOO didn't answer. Check that it is on and near Wi-Fi, then open Tappet on it.")).toBeInTheDocument();
+    expect(await screen.findByText("iQOO didn't answer. Check that it is on and near Wi-Fi, then open Phonepilot on it.")).toBeInTheDocument();
   });
 
   it("the large view: Take control opens it, it wakes a phone that isn't ready once by itself, Esc goes back", async () => {
@@ -209,7 +209,7 @@ describe("asleep, locked, offline, waking", () => {
     renderApp("/phones/ph_iphone");
     const el = await screen.findByRole("application", { name: "iPhone's screen" });
     expect(el).toHaveAttribute("tabindex", "-1");
-    expect(screen.getByText("The Tappet Keyboard is on iQOO. Choose Use it here to use iPhone from here.")).toBeInTheDocument();
+    expect(screen.getByText("The Phonepilot Keyboard is on iQOO. Choose Use it here to use iPhone from here.")).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "iPhone's buttons" })).not.toBeInTheDocument();
   });
 });
@@ -220,17 +220,17 @@ describe("Leave it at home", () => {
     const { user } = renderApp("/phones/ph_iqoo");
     const card = await screen.findByRole("region", { name: "Leave it at home" }).catch(() => null)
       ?? (await screen.findByText("Leave it at home")).closest("section")!;
-    expect(card).toHaveTextContent("The Tappet Keyboard keeps it, not Tappet, and types it when iQOO is locked.");
+    expect(card).toHaveTextContent("The Phonepilot Keyboard keeps it, not Phonepilot, and types it when iQOO is locked.");
     const input = within(card as HTMLElement).getByLabelText("Unlock code");
     expect(input).toHaveAttribute("type", "password");
     await user.type(input, "8642");
     await user.click(within(card as HTMLElement).getByRole("button", { name: "Save" }));
     expect(input).toHaveValue("");
     await waitFor(() => expect(calls.filter((c) => c.method === "PUT")).toEqual([{ method: "PUT", path: "/api/phones/ph_iqoo/passcode", body: { passcode: "8642" } }]));
-    expect(await within(card as HTMLElement).findByText("Saved on the Tappet Keyboard.")).toBeInTheDocument();
+    expect(await within(card as HTMLElement).findByText("Saved on the Phonepilot Keyboard.")).toBeInTheDocument();
     expect(db.phones[0]!.passcode).toBe("8642");
     expect(document.body.innerHTML).not.toContain("8642");
-    expect(within(card as HTMLElement).getByText("Saved on the Tappet Keyboard", { selector: ".home-state" })).toBeInTheDocument();
+    expect(within(card as HTMLElement).getByText("Saved on the Phonepilot Keyboard", { selector: ".home-state" })).toBeInTheDocument();
     // Forget sends "" and the Clicker drops it.
     await user.click(within(card as HTMLElement).getByRole("button", { name: "Forget" }));
     await waitFor(() => expect(db.phones[0]!.passcode).toBeUndefined());
@@ -241,7 +241,7 @@ describe("Leave it at home", () => {
     db.clickers[0]!.fw = "0.3.0";
     mock(db);
     renderApp("/phones/ph_iqoo");
-    expect(await screen.findByText("Update the Tappet Keyboard to 0.3.5 to unlock this phone by itself.")).toBeInTheDocument();
+    expect(await screen.findByText("Update the Phonepilot Keyboard to 0.3.5 to unlock this phone by itself.")).toBeInTheDocument();
     expect(screen.queryByLabelText("Unlock code")).not.toBeInTheDocument();
   });
 
@@ -270,7 +270,7 @@ describe("Leave it at home", () => {
   it("Android: nothing to start by hand", async () => {
     mock();
     renderApp("/phones/ph_iqoo");
-    expect(await screen.findByText("Nothing to start by hand: Tappet wakes the screen itself.")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing to start by hand: Phonepilot wakes the screen itself.")).toBeInTheDocument();
     expect(screen.queryByText("Start screen sharing by itself")).not.toBeInTheDocument();
   });
 });

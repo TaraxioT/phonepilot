@@ -73,13 +73,13 @@ const SYSTEM_BUTTONS: Array<{ action: SystemAction; label: string; icon: ReactNo
 function clickerBlock(phone: PhoneSummary): string | null {
   switch (phone.clicker.state) {
     case "here": return null;
-    case "none": return `Attach a Tappet Keyboard to use ${phone.name} from here.`;
-    case "pending": return `Finish attaching the Tappet Keyboard to use ${phone.name} from here.`;
-    case "elsewhere": return `The Tappet Keyboard is on ${phone.clicker.onPhone?.name ?? "another phone"}. Choose Use it here to use ${phone.name} from here.`;
+    case "none": return `Attach a Phonepilot Keyboard to use ${phone.name} from here.`;
+    case "pending": return `Finish attaching the Phonepilot Keyboard to use ${phone.name} from here.`;
+    case "elsewhere": return `The Phonepilot Keyboard is on ${phone.clicker.onPhone?.name ?? "another phone"}. Choose Use it here to use ${phone.name} from here.`;
   }
 }
 
-const NOTE_ASCII = "The Tappet Keyboard types plain letters, numbers and symbols.";
+const NOTE_ASCII = "The Phonepilot Keyboard types plain letters, numbers and symbols.";
 
 export function RemoteScreen({ phone, large, onExpand, autoWake }: {
   phone: PhoneSummary;
@@ -142,7 +142,7 @@ export function RemoteScreen({ phone, large, onExpand, autoWake }: {
           await new Promise((r) => setTimeout(r, BUSY_RETRY_MS));
           return attempt(n + 1);
         }
-        setError(errorCode(e) === "busy" ? "That was quicker than the Tappet Keyboard. Wait a moment, then try again." : errorText(e));
+        setError(errorCode(e) === "busy" ? "That was quicker than the Phonepilot Keyboard. Wait a moment, then try again." : errorText(e));
       } finally {
         loop.now();
       }
@@ -323,7 +323,7 @@ export function RemoteScreen({ phone, large, onExpand, autoWake }: {
       case "bringing":
         return <p className="overlay-line" role="status"><span className="spinner" aria-hidden />{overlay.text}</p>;
       case "offline":
-        return <><p className="overlay-line">{canDrive ? `${phone.name} isn't connected.` : "The phone isn't connected. Open Tappet on it."}</p>{wakeBtn}</>;
+        return <><p className="overlay-line">{canDrive ? `${phone.name} isn't connected.` : "The phone isn't connected. Open Phonepilot on it."}</p>{wakeBtn}</>;
       case "asleep":
         return <><p className="overlay-line">{phone.name} is asleep.</p>{wakeBtn}</>;
       case "locked":
@@ -333,10 +333,10 @@ export function RemoteScreen({ phone, large, onExpand, autoWake }: {
         }
         if (!phone.unlock.supported) {
           return <><p className="overlay-line">{phone.name} is locked. Unlock it on the phone.</p>
-            {phone.clicker.state === "here" ? <p className="overlay-sub">Update the Tappet Keyboard to 0.3.5 to unlock this phone by itself.</p> : null}</>;
+            {phone.clicker.state === "here" ? <p className="overlay-sub">Update the Phonepilot Keyboard to 0.3.5 to unlock this phone by itself.</p> : null}</>;
         }
         return <><p className="overlay-line">{phone.name} is locked.</p>
-          <p className="overlay-sub">Save its unlock code and the Tappet Keyboard can unlock it from here.{" "}
+          <p className="overlay-sub">Save its unlock code and the Phonepilot Keyboard can unlock it from here.{" "}
             <a href={`#unlock-code-${phone.id}`} onClick={(e) => {
               const input = document.getElementById(`unlock-code-${phone.id}`);
               if (!input) return;

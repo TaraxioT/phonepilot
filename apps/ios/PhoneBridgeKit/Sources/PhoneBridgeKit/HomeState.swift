@@ -18,24 +18,27 @@ public enum ClickerFirmware {
     /// Same-kind switching, setup claim and in-app iPhone attach need this version (contracts CLICKER_FEATURES_FW).
     public static let features = "0.3.0"
 
-    /// The Clicker's Bluetooth name as iPhone Settings lists it in mouse mode: "Tappet Keyboard F429-A" (fw ≥ 0.3.6),
-    /// "Clicker-F429-A" (0.3.0–0.3.5) or "PhoneBridge-F429-A" (older, or fw unknown). Takes the id from the server's
-    /// display name or the hello name, any generation ("Tappet Keyboard F429", "Clicker F429", "Clicker-F429";
-    /// `ClickerBleName.id(from:)`). nil for any other name (one the owner chose), which has no id to go on.
+    /// The Clicker's Bluetooth name as iPhone Settings lists it in mouse mode: "Phonepilot Keyboard F429-A" (fw ≥ 0.3.7),
+    /// "Tappet Keyboard F429-A" (0.3.6), "Clicker-F429-A" (0.3.0–0.3.5) or "PhoneBridge-F429-A" (older, or fw unknown).
+    /// Takes the id from the server's display name or the hello name, any generation ("Phonepilot Keyboard F429",
+    /// "Tappet Keyboard F429", "Clicker F429", "Clicker-F429"; `ClickerBleName.id(from:)`). nil for any other name (one the
+    /// owner chose), which has no id to go on.
     public static func bluetoothName(displayName: String, fw: String?) -> String? {
         guard let id = ClickerBleName.id(from: displayName) else { return nil }
         return ClickerBleName.full(id: id, mode: "A", fw: fw)
     }
 
     /// What to tap in Settings → Bluetooth when the exact name is unknown. Every generation's mouse identity ends in -A.
-    public static let bluetoothNameFallback = "the entry ending in -A (Tappet Keyboard …-A, or Clicker-…-A on an older Keyboard)"
+    public static let bluetoothNameFallback = "the entry ending in -A (Phonepilot Keyboard …-A, or Tappet Keyboard …-A or Clicker-…-A on an older Keyboard)"
 
-    /// A 0.3.6+ name's pre-0.3.6 form ("Tappet Keyboard F429-A" → "Clicker-F429-A"): iOS may still list a Keyboard it
-    /// knew before the update under that cached name. nil for any other name.
+    /// The names iOS may still list a renamed Keyboard under, from before its update: a 0.3.7+ name's earlier forms
+    /// ("Phonepilot Keyboard F429-A" → "Tappet Keyboard F429-A or Clicker-F429-A") and a 0.3.6 name's
+    /// ("Tappet Keyboard F429-A" → "Clicker-F429-A"). nil for any other name.
     public static func formerBluetoothName(_ bluetoothName: String) -> String? {
-        guard bluetoothName.hasPrefix(ClickerBleName.prefix + " "), let id = ClickerBleName.id(from: bluetoothName),
-              let mode = bluetoothName.last else { return nil }
-        return "Clicker-\(id)-\(mode)"
+        guard let id = ClickerBleName.id(from: bluetoothName), let mode = bluetoothName.last else { return nil }
+        if bluetoothName.hasPrefix(ClickerBleName.prefix + " ") { return "Tappet Keyboard \(id)-\(mode) or Clicker-\(id)-\(mode)" }
+        if bluetoothName.hasPrefix("Tappet Keyboard ") { return "Clicker-\(id)-\(mode)" }
+        return nil
     }
 }
 
@@ -83,13 +86,13 @@ public enum ClickerCard: Equatable, Sendable {
     /// The line under the Clicker's name.
     public var line: String {
         switch self {
-        case .none: "No Tappet Keyboard"
+        case .none: "No Phonepilot Keyboard"
         case .connected: "Attached · connected"
-        case .finishing(_, let pending): pending ? "Finish attaching the Tappet Keyboard" : "Attached · not connected. Keep it close to this phone."
+        case .finishing(_, let pending): pending ? "Finish attaching the Phonepilot Keyboard" : "Attached · not connected. Keep it close to this phone."
         case .switching: "Switching to this phone…"
-        case .elsewhere(_, let phone, let busy): busy ? "Tappet Keyboard on \(phone) · the AI is working there" : "Tappet Keyboard on \(phone)"
+        case .elsewhere(_, let phone, let busy): busy ? "Phonepilot Keyboard on \(phone) · the AI is working there" : "Phonepilot Keyboard on \(phone)"
         case .idle: "Not in use on any phone"
-        case .offline: "Tappet Keyboard offline"
+        case .offline: "Phonepilot Keyboard offline"
         }
     }
 
@@ -120,8 +123,8 @@ public enum ClickerCard: Equatable, Sendable {
     public static func updateNote(_ s: RigStatus) -> String? {
         guard let clicker = s.clicker, let fw = clicker.fw, !fwAtLeast(fw, ClickerFirmware.features) else { return nil }
         let otherIPhone = s.phones?.contains { $0.id != s.you && $0.platform == "ios" } ?? false
-        if otherIPhone { return "Update the Tappet Keyboard to \(ClickerFirmware.features) to switch between two iPhones (or two Android phones)." }
-        if case .finishing = ClickerCard(s) { return "Update the Tappet Keyboard to \(ClickerFirmware.features) to attach it from this app." }
+        if otherIPhone { return "Update the Phonepilot Keyboard to \(ClickerFirmware.features) to switch between two iPhones (or two Android phones)." }
+        if case .finishing = ClickerCard(s) { return "Update the Phonepilot Keyboard to \(ClickerFirmware.features) to attach it from this app." }
         return nil
     }
 }

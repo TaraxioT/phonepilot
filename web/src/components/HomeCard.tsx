@@ -1,5 +1,5 @@
 // "Leave it at home": what a phone needs so it can be used from here with nobody there. Its unlock code (kept on the
-// Clicker, never on esp-auto), an iPhone's screen sharing starting by itself (Teach), and a short checklist.
+// Clicker, never on Phonepilot), an iPhone's screen sharing starting by itself (Teach), and a short checklist.
 import type { PhoneSummary } from "@phonepilot/contracts";
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -24,7 +24,7 @@ function UnlockCode({ phone }: { phone: PhoneSummary }) {
 
   if (!phone.unlock.supported) {
     if (phone.clicker.state === "none") return null;
-    return <p className="home-line">Update the Tappet Keyboard to 0.3.5 to unlock this phone by itself.</p>;
+    return <p className="home-line">Update the Phonepilot Keyboard to 0.3.5 to unlock this phone by itself.</p>;
   }
 
   const submit = async (code: string) => {
@@ -34,7 +34,7 @@ function UnlockCode({ phone }: { phone: PhoneSummary }) {
     try {
       await api.setPasscode(phone.id, code);
       patchPhone(qc, phone.id, (p) => ({ ...p, unlock: { ...p.unlock, saved: code !== "" } }));
-      setDone(code === "" ? "Forgotten. The Tappet Keyboard no longer has a code for this phone." : "Saved on the Tappet Keyboard.");
+      setDone(code === "" ? "Forgotten. The Phonepilot Keyboard no longer has a code for this phone." : "Saved on the Phonepilot Keyboard.");
     } catch (e) {
       setError(sentenceText(e));
     } finally {
@@ -44,8 +44,8 @@ function UnlockCode({ phone }: { phone: PhoneSummary }) {
 
   return (
     <div className="home-section">
-      <h3 className="home-title">Unlock code <span className="home-state">{phone.unlock.saved ? "Saved on the Tappet Keyboard" : "Not saved"}</span></h3>
-      <p className="home-line">The Tappet Keyboard keeps it, not Tappet, and types it when {phone.name} is locked. It is never shown again.</p>
+      <h3 className="home-title">Unlock code <span className="home-state">{phone.unlock.saved ? "Saved on the Phonepilot Keyboard" : "Not saved"}</span></h3>
+      <p className="home-line">The Phonepilot Keyboard keeps it, not Phonepilot, and types it when {phone.name} is locked. It is never shown again.</p>
       <form className="home-code" onSubmit={(e) => {
         e.preventDefault();
         const el = input.current;
@@ -53,7 +53,7 @@ function UnlockCode({ phone }: { phone: PhoneSummary }) {
         const code = el.value;
         if (!code) return;
         if (!PRINTABLE.test(code) || code.length > 64) {
-          setError("The Tappet Keyboard can type only plain letters, numbers and symbols, up to 64 of them.");
+          setError("The Phonepilot Keyboard can type only plain letters, numbers and symbols, up to 64 of them.");
           return;
         }
         // The code leaves the page in this request only: the field is emptied before it goes.
@@ -79,7 +79,7 @@ function UnlockCode({ phone }: { phone: PhoneSummary }) {
   );
 }
 
-/** iPhone only: screen sharing starts by itself once esp-auto knows where Start Sharing is (Teach). */
+/** iPhone only: screen sharing starts by itself once Phonepilot knows where Start Sharing is (Teach). */
 function AutoShare({ phone }: { phone: PhoneSummary }) {
   const learn = useLearnShare(phone.id);
   const picking = usePicking(phone.id);
@@ -104,8 +104,8 @@ function AutoShare({ phone }: { phone: PhoneSummary }) {
   return (
     <div className="home-section">
       <h3 className="home-title">Start screen sharing by itself</h3>
-      <p className="home-line">Start sharing once by hand: on {phone.name}, open Tappet and tap Show screen to the AI.</p>
-      <p className="home-line">Then press Teach, and Tappet learns where Start Sharing is.</p>
+      <p className="home-line">Start sharing once by hand: on {phone.name}, open Phonepilot and tap Show screen to the AI.</p>
+      <p className="home-line">Then press Teach, and Phonepilot learns where Start Sharing is.</p>
       <div className="card-actions">
         {teach}
         {byHand && !picking ? (
@@ -123,8 +123,8 @@ function AutoShare({ phone }: { phone: PhoneSummary }) {
 function Checklist({ phone }: { phone: PhoneSummary }) {
   const lines = phone.platform === "ios"
     ? ["Keep it on its charger.", "Set Auto-Lock to Never (Settings → Display & Brightness). Locking can end screen sharing.",
-      "Keep the Tappet Keyboard plugged in, near the iPhone."]
-    : ["Keep it on its charger.", "Nothing to start by hand: Tappet wakes the screen itself.", "Keep the Tappet Keyboard plugged in, near the phone."];
+      "Keep the Phonepilot Keyboard plugged in, near the iPhone."]
+    : ["Keep it on its charger.", "Nothing to start by hand: Phonepilot wakes the screen itself.", "Keep the Phonepilot Keyboard plugged in, near the phone."];
   return (
     <ul className="home-checklist" aria-label="For a phone that stays at home">
       {lines.map((l) => <li key={l}>{l}</li>)}

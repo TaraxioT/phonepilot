@@ -46,7 +46,7 @@ export function DevPanel({ mock, scenario, onScenario }: { mock: Mock; scenario:
     : scan.length ? "The phone scans the code next."
     : setup.length ? "The phone is finishing setup."
     : bt.length ? "Finish the Bluetooth step on the phone."
-    : db.phones.every((p) => !p.clickerId) ? "Attach the Tappet Keyboard to the phone."
+    : db.phones.every((p) => !p.clickerId) ? "Attach the Phonepilot Keyboard to the phone."
     : db.phones.length === 1 ? "Give the AI a task. Then add an iPhone."
     : "Try Use it here on the other phone.";
 
@@ -114,9 +114,9 @@ export function DevPanel({ mock, scenario, onScenario }: { mock: Mock; scenario:
       <button type="button" style={btn} onClick={() => {
         db.commandGapMs = db.commandGapMs ? 0 : 400;
         sim.changed();
-      }}>Tappet Keyboard: {db.commandGapMs ? "refuses fast taps (429; fix)" : "takes every tap (refuse fast ones)"}</button>
+      }}>Phonepilot Keyboard: {db.commandGapMs ? "refuses fast taps (429; fix)" : "takes every tap (refuse fast ones)"}</button>
 
-      <p style={small}>Tappet Keyboard</p>
+      <p style={small}>Phonepilot Keyboard</p>
       {db.clickers.map((c) => (
         <button key={c.id} type="button" style={btn} onClick={() => sim.setClickerOnline(c.id, !c.online)}>{c.name}: go {c.online ? "offline" : "online"}</button>
       ))}
@@ -127,12 +127,12 @@ export function DevPanel({ mock, scenario, onScenario }: { mock: Mock; scenario:
           sim.changed();
         }}>{c.name}: version {c.fw} ({c.fw === "0.3.5" ? "keeps unlock codes; make it older" : "no unlock codes; update it"})</button>
       ))}
-      <button type="button" style={btn} onClick={() => sim.addClicker()}>Set up a new Tappet Keyboard</button>
+      <button type="button" style={btn} onClick={() => sim.addClicker()}>Set up a new Phonepilot Keyboard</button>
 
       <p style={small}>USB (Set up over USB)</p>
       {(["new", "known", "old"] as const).map((k) => (
         <button key={k} type="button" style={{ ...btn, borderColor: usb.plug === k ? "#2BD576" : "#8AB4FF" }} onClick={() => usb.setPlug(k)}>
-          Plug in: {k === "new" ? "a brand-new Tappet Keyboard" : k === "known" ? "your Tappet Keyboard (offline)" : "an old Tappet Keyboard (no answer)"}
+          Plug in: {k === "new" ? "a brand-new Phonepilot Keyboard" : k === "known" ? "your Phonepilot Keyboard (offline)" : "an old Phonepilot Keyboard (no answer)"}
         </button>
       ))}
       {usb.current ? <button type="button" style={btn} onClick={() => usb.unplug()}>Pull the USB cable</button> : null}
@@ -151,7 +151,7 @@ export function DevPanel({ mock, scenario, onScenario }: { mock: Mock; scenario:
       <p style={small}>Start over</p>
       {(["first-run", "two-phones", "working"] as Scenario[]).map((s) => (
         <button key={s} type="button" style={{ ...btn, borderColor: s === scenario ? "#2BD576" : "#8AB4FF" }} onClick={() => onScenario(s)}>
-          {s === "first-run" ? "First run (no phones)" : s === "two-phones" ? "Two phones, one Tappet Keyboard" : "A task running"}
+          {s === "first-run" ? "First run (no phones)" : s === "two-phones" ? "Two phones, one Phonepilot Keyboard" : "A task running"}
         </button>
       ))}
     </aside>

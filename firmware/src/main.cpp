@@ -4,8 +4,10 @@
 // fw 0.3.2: B single click = pairing mode (F-49, F-50); the screen names a phone only while it is the live peer (F-48).
 // Bench: CmdEnvelope JSON lines on the serial console are executed too (acks printed back); `info` prints state;
 // `srv <origin> <rig> <token>` stores the server without the portal; `reboot`.
-// Local status page (F-54): http://tappet-xxxx.local/ on the home network (net/StatusPage; clicker-xxxx before 0.3.6).
-// fw 0.3.6 (F-57): Bluetooth name `Tappet Keyboard XXXX-<M>`, the screen drawn upside down unless set_hw flip:false.
+// Local status page (F-54): http://phonepilot-xxxx.local/ on the home network (net/StatusPage; tappet-xxxx on 0.3.6,
+// clicker-xxxx before).
+// fw 0.3.6 (F-57): the screen drawn upside down unless set_hw flip:false.
+// fw 0.3.7 (F-59): Bluetooth name `Phonepilot Keyboard XXXX-<M>` (`Tappet Keyboard XXXX-<M>` on 0.3.6).
 // fw 0.3.4: setup over USB (F-55): `setup <SerialSetupCommand JSON>` lines run like Bluetooth setup writes
 // (src/setup/BleSetup serialInput); answers are setup-ok / setup-err / setup-status / setup-networks lines.
 // fw 0.3.5: unlock codes (F-56): `set_secret` stores a phone's code in NVS (store/Secrets), `type_secret` types it;
@@ -119,7 +121,7 @@ static void recordClaim(const std::string& phone, const bonds::Addr& peer) {
   else applyPolicy();
 }
 
-/** The hello name: the Bluetooth name without its mode suffix ("Tappet Keyboard F429-A" → "Tappet Keyboard F429"). */
+/** The hello name: the Bluetooth name without its mode suffix ("Phonepilot Keyboard F429-A" → "Phonepilot Keyboard F429"). */
 static std::string helloName() { return bleHelloName(hid.name()); }
 
 static std::string hello() {
@@ -142,7 +144,7 @@ static std::string hello() {
 }
 
 static ui::Local localState();
-/** The mDNS name: "Tappet Keyboard F429-A" → "tappet-f429" (F-57; a host name cannot hold a space). */
+/** The mDNS name: "Phonepilot Keyboard F429-A" → "phonepilot-f429" (F-57; a host name cannot hold a space). */
 static std::string statusHost() { return bleHostName(hid.name()); }
 
 static ExecHooks hooks() {
@@ -269,7 +271,7 @@ static ui::Local localState() {
   l.phoneSelected = phoneBonds.active().has_value();
   l.pairing = pairing.on();
   l.pairUntil = pairing.until();
-  l.selfName = bleSelfName(hid.name());  // the Keyboard's own live name after "Tappet Keyboard ", e.g. "3B9D-T"
+  l.selfName = bleSelfName(hid.name());  // the Keyboard's own live name after "Phonepilot Keyboard ", e.g. "3B9D-T"
   l.otaPct = otaPct;
   return l;
 }

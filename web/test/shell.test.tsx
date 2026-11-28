@@ -23,9 +23,9 @@ describe("the app window", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "iQOO" })).toBeInTheDocument();
     expect(path()).toBe("/phones/ph_iqoo");
     const phones = screen.getByRole("navigation", { name: "Your phones" });
-    expect(within(phones).getByRole("link", { name: /^iQOO, Ready, Tappet Keyboard F429/ })).toHaveAttribute("aria-current", "page");
-    expect(within(phones).getByRole("link", { name: /^iPhone, Ready, Tappet Keyboard on iQOO/ })).toBeInTheDocument();
-    expect(within(phones).getByText("Tappet Keyboard on iQOO")).toBeInTheDocument();
+    expect(within(phones).getByRole("link", { name: /^iQOO, Ready, Phonepilot Keyboard F429/ })).toHaveAttribute("aria-current", "page");
+    expect(within(phones).getByRole("link", { name: /^iPhone, Ready, Phonepilot Keyboard on iQOO/ })).toBeInTheDocument();
+    expect(within(phones).getByText("Phonepilot Keyboard on iQOO")).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Main" })).toHaveTextContent("RoutinesHistorySettings");
   });
 

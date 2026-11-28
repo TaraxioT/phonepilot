@@ -1,7 +1,8 @@
-# Tappet Keyboard firmware (ESP32-S3)
+# Phonepilot Keyboard firmware (ESP32-S3)
 
-PlatformIO project for the Tappet Keyboard (called "Clicker" until 2026-11-25, and still in identifiers and older
-docs). From fw 0.3.6 its Bluetooth name is `Tappet Keyboard XXXX-<M>` (before: `Clicker-XXXX-<M>`). Envs: `s3_4mb` (the Keyboard: 01Space
+PlatformIO project for the Phonepilot Keyboard (called "Clicker" until 2026-11-25 and "Tappet Keyboard" until
+2026-11-29; "Clicker" stays in identifiers and older docs). From fw 0.3.7 its Bluetooth name is
+`Phonepilot Keyboard XXXX-<M>` (0.3.6: `Tappet Keyboard XXXX-<M>`; before: `Clicker-XXXX-<M>`). Envs: `s3_4mb` (the Keyboard: 01Space
 ESP32-S3-0.42OLED, 4 MB flash, 72×40 OLED, WS2812B on GPIO39), `s3` (N16R8 bench board: no screen of its own, large
 WS2812 on GPIO48) and `native` (host unit tests).
 
@@ -28,12 +29,12 @@ fw 0.3.3:
   default, so a headless Keyboard shows its state. Pairing mode now breathes blue fast (1 s) instead of like "waiting to
   be attached" (3 s), and a running task breathes green instead of the steady dim green of "ready". See the LED table
   below.
-- **Local status page** (F-54): on the home network open `http://tappet-xxxx.local/` (from 0.3.6; `clicker-xxxx`
-  before, e.g. `http://tappet-f429.local/`) or the Keyboard's IP. It shows Wi-Fi, server, the connected
+- **Local status page** (F-54): on the home network open `http://phonepilot-xxxx.local/` (from 0.3.7; `tappet-xxxx` on
+  0.3.6, `clicker-xxxx` before, e.g. `http://phonepilot-f429.local/`) or the Keyboard's IP. It shows Wi-Fi, server, the connected
   phone, pairing mode, pointer mode, hardware, uptime and memory, refreshing every 2 s; `/status.json` has the same data.
   Read-only, never shows the bridge token or Wi-Fi password, and runs only while the Keyboard is on Wi-Fi with the setup
-  portal closed. The fallback setup portal is the open hotspot `Tappet-Setup` (was `PhoneBridge-Setup` before
-  2026-11-25).
+  portal closed. The fallback setup portal is the open hotspot `Phonepilot-Setup` (from 0.3.7; `Tappet-Setup`
+  on 0.3.6, `PhoneBridge-Setup` before).
 - **OTA rollback** (F-24): an OTA image must reach the server (first WebSocket open) within 5 minutes of its first
   boot, or the Keyboard rolls back to the previous image by itself. Images flashed over USB are not affected. The
   download uses HTTP/1.0, so a chunked response can't corrupt the image stream.
@@ -50,13 +51,21 @@ when nobody is there, and the consumer key `POWER`. See "Unlock codes" below.
 
 fw 0.3.6 (F-57):
 - **Bluetooth name** `Tappet Keyboard XXXX-<M>` (e.g. `Tappet Keyboard 3B9D-A`; same XXXX and mode letter as the old
-  `Clicker-3B9D-A`). The hello and `setup-status` name is `Tappet Keyboard 3B9D`. The advertisement has room for only
-  the shortened name `Tappet Keyboard` (flags, appearance, HID UUID and the setup UUID in the scan response are as
-  before); a phone shows the full name once connected. Bonds are by address and stay. The pairing screen still shows
-  `3B9D-T`; the status page moved to `http://tappet-xxxx.local/` (e.g. `http://tappet-3b9d.local/`).
+  `Clicker-3B9D-A`), advertised as the shortened `Tappet Keyboard`; status page `http://tappet-xxxx.local/`. Renamed
+  again in 0.3.7.
 - **Screen upside down** by default: `set_hw {"flip":false}` turns it back (stored, applied at once, reported in the
   hello's `hw.screen.flip`). From the serial console:
   `{"t":"cmd","id":"01JFLIPBACK000000000000000","cmd":{"op":"set_hw","flip":false}}` (`true` flips it again).
+
+fw 0.3.7 (F-59): **the product is Phonepilot.**
+- **Bluetooth name** `Phonepilot Keyboard XXXX-<M>` (e.g. `Phonepilot Keyboard 3B9D-A`; same XXXX and mode letter as
+  before). The hello and `setup-status` name is `Phonepilot Keyboard 3B9D`. The advertisement has 18 bytes for the name,
+  and even `Phonepilot Keyboard` (19) does not fit, so it carries the shortened name `Phonepilot` (flags, appearance,
+  HID UUID and the setup UUID in the scan response are as before); a phone shows the full name once connected. Bonds are
+  by address and stay. The pairing screen still shows `3B9D-T`.
+- Status page `http://phonepilot-xxxx.local/` (e.g. `http://phonepilot-3b9d.local/`), titled "Phonepilot Keyboard
+  status"; setup hotspot `Phonepilot-Setup`, portal titled "Phonepilot Keyboard"; Bluetooth manufacturer name
+  `Phonepilot` (was `esp-auto`).
 
 The Raspberry Pi is only a flashing and logging host: `scripts/flash.sh` copies the image, `pi_serial_daemon.py` and
 `pi_reset.sh` to it. It can't act as a Bluetooth HID host (F-9).
@@ -72,7 +81,7 @@ The Raspberry Pi is only a flashing and logging host: `scripts/flash.sh` copies 
 
 A click is a press shorter than 0.6 s; a single click is confirmed 0.35 s after release (so a double click never
 toggles pairing). Any press held longer than 0.6 s and released before 10 s does nothing. **Pairing mode**: the screen
-shows PAIR, the Keyboard's own Bluetooth name after `Tappet Keyboard ` (e.g. `3B9D-T`, from the board's MAC) and a draining bar; the LED
+shows PAIR, the Keyboard's own Bluetooth name after `Phonepilot Keyboard ` (e.g. `3B9D-T`, from the board's MAC) and a draining bar; the LED
 breathes blue fast. The Keyboard advertises openly (no white list) even while a phone is connected, and any phone that pairs
 gets a setup-only link, even one whose bond an older phone id still owns (an iPhone after a phone reset), so it can
 `claim`; `select_phone` then makes it the Keyboard's phone. Reading GPIO0 at runtime cannot enter download mode; only
@@ -104,7 +113,7 @@ other line is a log line. Try it by hand with `pio device monitor -b 115200` (or
 ```
 setup {"op":"status"}
 setup-ok status
-setup-status {"fw":"0.3.6","mode":"touch","wifi":"unset","server":"unset","bleConnected":false,"name":"Tappet Keyboard F429","pairing":false}
+setup-status {"fw":"0.3.7","mode":"touch","wifi":"unset","server":"unset","bleConnected":false,"name":"Phonepilot Keyboard F429","pairing":false}
 setup {"op":"scan_wifi"}            → setup-ok scan_wifi, then setup-networks {"networks":[…]}
 setup {"op":"set_wifi","ssid":"Home","password":"…"}
 setup {"op":"set_server","origin":"https://…","rigId":"…","bridgeToken":"…"}

@@ -29,7 +29,7 @@ export async function attemptHub<T>(fn: () => Promise<T>): Promise<Attempt<T>> {
 }
 
 /** The user-facing name of what went offline. */
-const who = (code: OfflineCode) => (code === "phone_offline" ? "phone" : "Tappet Keyboard");
+const who = (code: OfflineCode) => (code === "phone_offline" ? "phone" : "Phonepilot Keyboard");
 const secs = (ms: number) => `${Math.round(ms / 1000)} s`;
 
 /**
@@ -37,9 +37,9 @@ const secs = (ms: number) => `${Math.round(ms / 1000)} s`;
  * is how long the tools waited for an offline Clicker.
  */
 export function clickerSummary(code: LostCode, waitedMs = 0): string | null {
-  if (code === "needs_clicker") return "The Tappet Keyboard isn't attached to this phone any more. Attach it and try again.";
+  if (code === "needs_clicker") return "The Phonepilot Keyboard isn't attached to this phone any more. Attach it and try again.";
   if (code === "bridge_offline") {
-    return `The Tappet Keyboard is offline${waitedMs ? ` (it did not come back within ${secs(waitedMs)})` : ""}. `
+    return `The Phonepilot Keyboard is offline${waitedMs ? ` (it did not come back within ${secs(waitedMs)})` : ""}. `
       + "Check that it is plugged in and on Wi-Fi, then try again.";
   }
   return null;

@@ -6,13 +6,13 @@ import os
 // link to a picked Clicker (CoreBluetooth), the person (Wi-Fi password, the test-tap target), and a clock.
 //
 // Two ways to do the Bluetooth part:
-// - AccessorySetupKit (iOS ≥ 18.4 and a Clicker with fw ≥ 0.3.0, one that never reached esp-auto, or no Clicker known
+// - AccessorySetupKit (iOS ≥ 18.4 and a Clicker with fw ≥ 0.3.0, one that never reached Phonepilot, or no Clicker known
 //   yet): the system sheet finds the Clicker by its setup service, iOS pairs it, the app claims it for this phone over
 //   the setup service, reads its state, and gives it whatever it still lacks: Wi-Fi, and server settings (a brand-new
 //   Clicker's, or a fresh key for the Clicker already attached to this phone). Each Clicker mode is its own Bluetooth
 //   identity, so a Clicker picked while it wasn't yet this iPhone's mouse is picked once more after it restarts as one.
 // - Guided Settings step otherwise: the server first makes the Clicker serve this iPhone (it then advertises its mouse
-//   identity), and the person taps "Tappet Keyboard XXXX-A" (fw ≥ 0.3.6; "Clicker-XXXX-A" before) in Settings → Bluetooth. iOS hides HID devices from apps, so
+//   identity), and the person taps "Phonepilot Keyboard XXXX-A" (fw ≥ 0.3.7; "Tappet Keyboard XXXX-A" on 0.3.6, "Clicker-XXXX-A" before) in Settings → Bluetooth. iOS hides HID devices from apps, so
 //   "connected" only ever comes from `/app/status`. This path can't reach the setup service, so it can't give the Clicker
 //   Wi-Fi: a Clicker that isn't online is set up on the computer over USB, and the flow waits until it is online.
 
@@ -36,7 +36,7 @@ public enum AttachPhase: Equatable, Sendable {
     /// The guided step: Settings → Bluetooth → tap `bluetoothName` (nil = `ClickerFirmware.bluetoothNameFallback`).
     case settings(bluetoothName: String?)
     /// The guided step with a Clicker that isn't online: this iPhone can't give it Wi-Fi, so the message says to set it up
-    /// on the computer. Moves on by itself once esp-auto sees the Clicker online.
+    /// on the computer. Moves on by itself once Phonepilot sees the Clicker online.
     case waitingOnline(String)
     /// The test-tap target is on screen.
     case testTap
@@ -77,15 +77,15 @@ public enum AttachRoute: Equatable, Sendable {
     /// Can't be done from this iPhone; the message says how.
     case unavailable(String)
 
-    /// The guided path with a Clicker that never reached esp-auto: this iPhone can't give it Wi-Fi.
+    /// The guided path with a Clicker that never reached Phonepilot: this iPhone can't give it Wi-Fi.
     public static let oldFirmwareText =
-        "This iPhone can't give this Tappet Keyboard its Wi-Fi. Set it up on the computer: plug it in with a USB cable, open Tappet and choose Attach Tappet Keyboard."
+        "This iPhone can't give this Phonepilot Keyboard its Wi-Fi. Set it up on the computer: plug it in with a USB cable, open Phonepilot and choose Attach Phonepilot Keyboard."
     /// No Clicker known and no AccessorySetupKit (iOS before 18.4): nothing here can give a new Clicker Wi-Fi.
     public static let oldIOSText =
-        "Update this iPhone to iOS 18.4 to set up a new Tappet Keyboard here, or set it up on the computer: plug it in with a USB cable, open Tappet and choose Attach Tappet Keyboard."
+        "Update this iPhone to iOS 18.4 to set up a new Phonepilot Keyboard here, or set it up on the computer: plug it in with a USB cable, open Phonepilot and choose Attach Phonepilot Keyboard."
     /// No Clicker known and the picker found none (or was closed, or couldn't add it). A single press of the Clicker's
     /// button puts it in pairing mode.
-    public static let noClickerText = "Press the Tappet Keyboard's button once to enter pairing mode, then try again — or attach it from the computer: select this phone, then Attach Tappet Keyboard."
+    public static let noClickerText = "Press the Phonepilot Keyboard's button once to enter pairing mode, then try again — or on the computer, select this phone, then Attach Phonepilot Keyboard."
 
     public static func decide(_ s: RigStatus, accessorySetupAvailable ask: Bool) -> AttachRoute {
         guard let clicker = s.clicker else {
@@ -349,7 +349,7 @@ public struct SystemAttachClock: AttachClock {
             log.notice("no Clicker known: it may be brand-new")
         }
 
-        say(.clickerFound, .active, "Pick the Tappet Keyboard in the list on the iPhone")
+        say(.clickerFound, .active, "Pick the Phonepilot Keyboard in the list on the iPhone")
         phase = .picking
         log.notice("picker: opening (timeout \(String(describing: self.timing.pick), privacy: .public))")
         let result = await picker.pick(timeout: timing.pick)
@@ -363,21 +363,21 @@ public struct SystemAttachClock: AttachClock {
                 say(.clickerFound, .failed, Self.cancelledText)
                 throw Stop(phase: .cancelled, reported: true)
             }
-            say(.clickerFound, .failed, "Picker closed without a Tappet Keyboard. \(AttachRoute.noClickerText)")
+            say(.clickerFound, .failed, "Picker closed without a Phonepilot Keyboard. \(AttachRoute.noClickerText)")
             throw Stop(phase: .notFound, reported: true)
         case .notFound:
             if let known {
-                say(.clickerFound, .failed, "No Tappet Keyboard found nearby; using Settings → Bluetooth instead.")
+                say(.clickerFound, .failed, "No Phonepilot Keyboard found nearby; using Settings → Bluetooth instead.")
                 return try await guided(known, useHere: false)
             }
-            say(.clickerFound, .failed, "No Tappet Keyboard found nearby. \(AttachRoute.noClickerText)")
+            say(.clickerFound, .failed, "No Phonepilot Keyboard found nearby. \(AttachRoute.noClickerText)")
             throw Stop(phase: .notFound, reported: true)
         case .failed(let message):
             guard known == nil else {
                 say(.clickerFound, .failed, message)
                 throw Stop(phase: .failed(AttachFailure(message: message)), reported: true)
             }
-            say(.clickerFound, .failed, "Adding the Tappet Keyboard failed. \(AttachRoute.noClickerText)")
+            say(.clickerFound, .failed, "Adding the Phonepilot Keyboard failed. \(AttachRoute.noClickerText)")
             throw Stop(phase: .failed(AttachFailure(message: AttachRoute.noClickerText)), reported: true)
         case .blocked(let message):
             say(.clickerFound, .failed, message)
@@ -398,11 +398,11 @@ public struct SystemAttachClock: AttachClock {
         }
 
         // Which Clicker is this? The one attached to this phone (`known`), another one this account knows, or one with no
-        // server settings: the attached one when esp-auto has never seen that one online, else a brand-new one.
+        // server settings: the attached one when Phonepilot has never seen that one online, else a brand-new one.
         var fresh: AppNewClickerResponse?
         /// No server settings, but it is the Clicker attached to this phone: give it that Clicker's id and a fresh key.
         var blankKnown: RigStatus.Clicker?
-        // A blank Clicker can't be the attached one if esp-auto sees that one online right now.
+        // A blank Clicker can't be the attached one if Phonepilot sees that one online right now.
         let knownOnline = first.rigId == nil && known != nil ? Self.isOnline(known!, try? await fetchStatus()) : false
         if let rig = first.rigId, rig == known?.id {
             log.notice("the picked Clicker is the one already attached (\(rig, privacy: .public))")
@@ -439,7 +439,7 @@ public struct SystemAttachClock: AttachClock {
             say(.clickerWifi, .skipped, "Not needed")
         }
 
-        // Server settings when it lacks them (or esp-auto refused its key), then wait until it is online.
+        // Server settings when it lacks them (or Phonepilot refused its key), then wait until it is online.
         current = .clickerOnline
         /// The Clicker whose key this attach may renew: the one now attached to this phone.
         let keyFor = fresh?.clickerId ?? blankKnown?.id ?? first.rigId
@@ -451,7 +451,7 @@ public struct SystemAttachClock: AttachClock {
             settings = try await renewKey(blankKnown.id)
             renewed = true
         } else if fresh == nil, let rig = first.rigId {
-            // Its own settings, unless it has none in effect or esp-auto refused its key: then a fresh key for it.
+            // Its own settings, unless it has none in effect or Phonepilot refused its key: then a fresh key for it.
             if joined { before = try await read(link) }
             if before.server == "unset" || before.server == "auth_failed" {
                 log.notice("the Clicker's server state is \(before.server, privacy: .public): a fresh key for \(rig, privacy: .public)")
@@ -480,14 +480,14 @@ public struct SystemAttachClock: AttachClock {
                     }
                 } catch .timeout {
                     log.error("online: no answer within \(String(describing: self.timing.online), privacy: .public)")
-                    try fail(.clickerOnline, "The Tappet Keyboard can't reach Tappet. Check the Wi-Fi.")
+                    try fail(.clickerOnline, "The Phonepilot Keyboard can't reach Phonepilot. Check the Wi-Fi.")
                 } catch {
                     log.error("online: link error \(String(describing: error), privacy: .public)")
                     try fail(.clickerOnline, Self.linkText(error))
                 }
                 log.notice("online: \(st.logLine, privacy: .public)")
                 if st.online { break }
-                // esp-auto refused its key: one fresh key, once per attach.
+                // Phonepilot refused its key: one fresh key, once per attach.
                 if st.server == "auth_failed", !renewed, let keyFor {
                     renewed = true
                     log.notice("online: key refused; a fresh key for \(keyFor, privacy: .public)")
@@ -518,14 +518,14 @@ public struct SystemAttachClock: AttachClock {
         }
         log.notice("the mouse didn't connect within \(String(describing: self.timing.connected), privacy: .public); falling back to Settings")
         guard let clicker = s.clicker else {
-            try fail(.clickerConnected, "The Tappet Keyboard isn't attached to this phone any more. Try again.")
+            try fail(.clickerConnected, "The Phonepilot Keyboard isn't attached to this phone any more. Try again.")
         }
         try await guided(clicker, useHere: !(s.me?.active ?? false))
     }
 
     private func pickMouseIdentity(phoneId: String?) async throws {
         current = .clickerConnected
-        phase = .preparing("The Tappet Keyboard is restarting for this iPhone…")
+        phase = .preparing("The Phonepilot Keyboard is restarting for this iPhone…")
         var s = try await waitServer(timeout: timing.mouseMode) { Self.servesHereAsMouse($0) || ($0.bridge.online && $0.servedElsewhere != nil) }
         if let other = s.servedElsewhere {
             log.notice("the Clicker serves \(other.id, privacy: .public) (\(other.name, privacy: .public)): use it here")
@@ -533,7 +533,7 @@ public struct SystemAttachClock: AttachClock {
             s = try await waitServer(timeout: timing.mouseMode) { Self.servesHereAsMouse($0) }
         }
         guard Self.servesHereAsMouse(s) else {
-            try fail(.clickerConnected, "The Tappet Keyboard didn't restart for this iPhone. Check that it is plugged in, then try again.")
+            try fail(.clickerConnected, "The Phonepilot Keyboard didn't restart for this iPhone. Check that it is plugged in, then try again.")
         }
         phase = .pickMouse
         guard await prompts.confirmMousePick() else {
@@ -623,11 +623,11 @@ public struct SystemAttachClock: AttachClock {
     }
 
     public static let offlineText =
-        "The Tappet Keyboard is offline. Check that it is plugged in. If it lost its Wi-Fi, set it up on the computer: plug it in with a USB cable, open Tappet and choose Attach Tappet Keyboard."
+        "The Phonepilot Keyboard is offline. Check that it is plugged in. If it lost its Wi-Fi, set it up on the computer: plug it in with a USB cable, open Phonepilot and choose Attach Phonepilot Keyboard."
 
-    /// A Clicker that isn't online, on a path that can't give it Wi-Fi: one that never reached esp-auto is set up on the
+    /// A Clicker that isn't online, on a path that can't give it Wi-Fi: one that never reached Phonepilot is set up on the
     /// computer over USB; one that was online before gets a short grace (it may be restarting) first. No time limit after
-    /// that (closing the sheet cancels). Returns the status in which esp-auto sees it online.
+    /// that (closing the sheet cancels). Returns the status in which Phonepilot sees it online.
     private func waitOnline(_ clicker: RigStatus.Clicker) async throws -> RigStatus {
         if clicker.fw != nil {
             phase = .preparing("Waiting for \(clicker.name) to come online…")
@@ -636,11 +636,11 @@ public struct SystemAttachClock: AttachClock {
         }
         log.notice("the Clicker isn't online and this path can't give it Wi-Fi: waiting for it to be set up on the computer")
         phase = .waitingOnline(clicker.fw == nil ? AttachRoute.oldFirmwareText : Self.offlineText)
-        say(.clickerOnline, .active, "Waiting for the Tappet Keyboard to come online")
+        say(.clickerOnline, .active, "Waiting for the Phonepilot Keyboard to come online")
         while true {
             try Task.checkCancellation()
             if let s = try? await apiCall("status", quiet: true, { () async throws(AppApiError) in try await server.status() }) {
-                if s.clicker == nil { try fail(.clickerOnline, "The Tappet Keyboard was detached from this phone.") }
+                if s.clicker == nil { try fail(.clickerOnline, "The Phonepilot Keyboard was detached from this phone.") }
                 if s.bridge.online {
                     log.notice("the Clicker is online: \(s.logLine, privacy: .public)")
                     say(.clickerOnline, .done)
@@ -661,9 +661,9 @@ public struct SystemAttachClock: AttachClock {
             try Task.checkCancellation()
             if let s = try? await apiCall("status", quiet: true, { () async throws(AppApiError) in try await server.status() }) {
                 if s.me?.clickerConnected == true { say(.clickerConnected, .done); return }
-                if s.clicker == nil { try fail(.clickerConnected, "The Tappet Keyboard was detached from this phone.") }
+                if s.clicker == nil { try fail(.clickerConnected, "The Phonepilot Keyboard was detached from this phone.") }
                 if let other = s.servedElsewhere {
-                    try fail(.clickerConnected, "The Tappet Keyboard moved to \(other.name). Tap Use it here, then try again.")
+                    try fail(.clickerConnected, "The Phonepilot Keyboard moved to \(other.name). Tap Use it here, then try again.")
                 }
             }
             try await clock.sleep(for: timing.poll)
@@ -687,7 +687,7 @@ public struct SystemAttachClock: AttachClock {
         log.notice("test tap ack: ok=\(ack.ok, privacy: .public) err=\(ack.err ?? "nil", privacy: .public) \(ack.durMs) ms")
         guard ack.ok else {
             try failTap(ack.err == "ble_disconnected"
-                ? "The Tappet Keyboard isn't connected to this iPhone. Check Bluetooth, then try the tap again."
+                ? "The Phonepilot Keyboard isn't connected to this iPhone. Check Bluetooth, then try the tap again."
                 : "The test tap didn't land. Try again.")
         }
         guard await prompts.tapLanded(within: timing.tapLanded) else {
@@ -791,7 +791,7 @@ public struct SystemAttachClock: AttachClock {
         let token: String
     }
 
-    /// Whether esp-auto sees `clicker` online now (`s`: a fresh status; nil when it couldn't be read).
+    /// Whether Phonepilot sees `clicker` online now (`s`: a fresh status; nil when it couldn't be read).
     static func isOnline(_ clicker: RigStatus.Clicker, _ s: RigStatus?) -> Bool {
         guard let s, s.clicker?.id == clicker.id else { return false }
         return s.bridge.online
@@ -822,9 +822,9 @@ public struct SystemAttachClock: AttachClock {
         } catch {
             log.error("connect failed: \(String(describing: error), privacy: .public)")
             let text: String = switch error {
-            case .timeout: "Bluetooth connection timed out. Keep the Tappet Keyboard close to this iPhone and try again."
-            case .disconnected: "The Tappet Keyboard disconnected while attaching. Keep it close to this iPhone and try again."
-            case .rejected: "Attaching over Bluetooth didn't finish. Keep the Tappet Keyboard close and try again."
+            case .timeout: "Bluetooth connection timed out. Keep the Phonepilot Keyboard close to this iPhone and try again."
+            case .disconnected: "The Phonepilot Keyboard disconnected while attaching. Keep it close to this iPhone and try again."
+            case .rejected: "Attaching over Bluetooth didn't finish. Keep the Phonepilot Keyboard close and try again."
             case .failed(let m): m
             }
             try fail(.clickerConnected, text)
@@ -870,9 +870,9 @@ public struct SystemAttachClock: AttachClock {
 
     static func linkText(_ e: SetupLinkError) -> String {
         switch e {
-        case .disconnected: "The Tappet Keyboard disconnected. Keep it close to this iPhone and try again."
-        case .timeout: "The Tappet Keyboard didn't answer. Keep it close to this iPhone and try again."
-        case .rejected: "The Tappet Keyboard refused that. Update it, then try again."
+        case .disconnected: "The Phonepilot Keyboard disconnected. Keep it close to this iPhone and try again."
+        case .timeout: "The Phonepilot Keyboard didn't answer. Keep it close to this iPhone and try again."
+        case .rejected: "The Phonepilot Keyboard refused that. Update it, then try again."
         case .failed(let m): m
         }
     }

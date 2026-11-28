@@ -515,7 +515,7 @@ class CaptureService : Service(), PhoneProtocol.Port {
 
     override suspend fun setClipboard(text: String): Boolean = withContext(Dispatchers.Main) {
         runCatching {
-            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Tappet", text))
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Phonepilot", text))
         }.onFailure { Log.w(TAG, "clipboard refused", it) }.isSuccess
     }
 
@@ -549,11 +549,11 @@ class CaptureService : Service(), PhoneProtocol.Port {
             .setOngoing(true)
         if (projecting) {
             val stop = PendingIntent.getService(this, 1, Intent(this, CaptureService::class.java).setAction(ACTION_STOP_SHARING), PendingIntent.FLAG_IMMUTABLE)
-            b.setContentTitle("Tappet is sharing your screen")
+            b.setContentTitle("Phonepilot is sharing your screen")
                 .setContentText("The AI sees the screen only while it works on a task")
                 .addAction(Notification.Action.Builder(null, "Stop sharing", stop).build())
         } else {
-            b.setContentTitle("This phone is linked to Tappet")
+            b.setContentTitle("This phone is linked to Phonepilot")
                 .setContentText("The AI sees the screen only while it works on a task")
         }
         return b.build()

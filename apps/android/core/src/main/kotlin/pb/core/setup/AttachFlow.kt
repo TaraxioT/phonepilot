@@ -24,13 +24,14 @@ class RadioException(message: String, val gattStatus: Int? = null) : Exception(m
 /** A Clicker seen in the Bluetooth scan (it advertises the setup service in every mode). */
 data class FoundClicker(val address: String, val bleName: String?, val rssi: Int?, val bonded: Boolean) {
     /**
-     * "Tappet Keyboard F429-T" (fw ≥ 0.3.6), "Clicker-F429-T" (0.3.0–0.3.5) or "PhoneBridge-F429-T" (older) → "F429".
-     * Null for the shortened "Tappet Keyboard" a 0.3.6 Keyboard advertises before a phone has connected to it.
+     * "Phonepilot Keyboard F429-T" (fw ≥ 0.3.7), "Tappet Keyboard F429-T" (0.3.6), "Clicker-F429-T" (0.3.0–0.3.5) or
+     * "PhoneBridge-F429-T" (older) → "F429". Null for the shortened "Phonepilot" (0.3.7+) or "Tappet Keyboard" (0.3.6) a
+     * Keyboard advertises before a phone has connected to it.
      */
     val stem: String? get() = BleName.clickerIdFromName(bleName)
 
-    /** What people see: "Tappet Keyboard F429", or "Tappet Keyboard" while the name carries no id. */
-    val displayName: String get() = stem?.let { "Tappet Keyboard $it" } ?: "Tappet Keyboard"
+    /** What people see: "Phonepilot Keyboard F429", or "Phonepilot Keyboard" while the name carries no id. */
+    val displayName: String get() = stem?.let { "${BleName.PREFIX} $it" } ?: BleName.PREFIX
 
     companion object {
         /** Whether [name] is a Clicker's Bluetooth name, any generation, full or shortened (the scan filter is the setup service; this is for bonded lists). */
@@ -38,8 +39,8 @@ data class FoundClicker(val address: String, val bleName: String?, val rssi: Int
 
         /**
          * bondForThisPhone's candidates in [heard]: the identities whose name carries [stem]. When none of them is
-         * unbonded, also the one unbonded Keyboard heard whose advertised name carries no id (fw ≥ 0.3.6 advertises just
-         * "Tappet Keyboard"), but only when it is the only such one, so a neighbour's Keyboard is never guessed.
+         * unbonded, also the one unbonded Keyboard heard whose advertised name carries no id (fw ≥ 0.3.7 advertises just
+         * "Phonepilot", 0.3.6 "Tappet Keyboard"), but only when it is the only such one, so a neighbour's Keyboard is never guessed.
          */
         fun sameKeyboard(stem: String?, heard: List<FoundClicker>): List<FoundClicker> {
             val same = if (stem == null) emptyList() else heard.filter { it.stem == stem }
@@ -417,7 +418,7 @@ class AttachFlow(
     }
 
     private suspend fun <T> callServer(step: SetupStep, block: suspend () -> T): T = try { block() } catch (e: AppApiException) {
-        throw StepFailed(step, if (e.code == "busy") StepWords.BUSY else e.message ?: "Tappet didn't answer. Try again.")
+        throw StepFailed(step, if (e.code == "busy") StepWords.BUSY else e.message ?: "Phonepilot didn't answer. Try again.")
     }
 
     private suspend fun readStatus(): SetupStatus = try { radio.readStatus() } catch (e: RadioException) {
@@ -441,7 +442,7 @@ class AttachFlow(
             when (s?.server) {
                 ServerState.ONLINE -> break
                 ServerState.AUTH_FAILED -> {
-                    if (didRotate) throw StepFailed(SetupStep.CLICKER_ONLINE, "Tappet didn't accept the Tappet Keyboard. Try again.")
+                    if (didRotate) throw StepFailed(SetupStep.CLICKER_ONLINE, "Phonepilot didn't accept the Phonepilot Keyboard. Try again.")
                     didRotate = true
                     sendServer(clickerId, callServer(SetupStep.CLICKER_ONLINE) { server.bridgeToken() })
                     fromNow = true
@@ -457,7 +458,7 @@ class AttachFlow(
             }
             true
         }
-        if (seen != true) throw StepFailed(SetupStep.CLICKER_ONLINE, "The Tappet Keyboard is online, but Tappet doesn't see it yet. Try again.")
+        if (seen != true) throw StepFailed(SetupStep.CLICKER_ONLINE, "The Phonepilot Keyboard is online, but Phonepilot doesn't see it yet. Try again.")
         set(SetupStep.CLICKER_ONLINE, StepState.DONE)
     }
 
@@ -491,7 +492,7 @@ class AttachFlow(
                     }
                     _state.update { it.copy(joining = null) }
                     if (s?.wifi == WifiState.CONNECTED) { set(SetupStep.CLICKER_WIFI, StepState.DONE, reply.ssid); return }
-                    error = if (s == null) "The Tappet Keyboard didn't join in ${timing.wifiJoinMs / 1000} seconds. Check the password, and that the network is 2.4 GHz."
+                    error = if (s == null) "The Phonepilot Keyboard didn't join in ${timing.wifiJoinMs / 1000} seconds. Check the password, and that the network is 2.4 GHz."
                         else WifiList.explain(s.err)
                     set(SetupStep.CLICKER_WIFI, StepState.FAILED, error)
                 }
@@ -538,11 +539,11 @@ class AttachFlow(
 
         /** Plain words for a refused test tap, by the Clicker's ack error. */
         fun explainAck(err: String?): String = when (err) {
-            "ble_disconnected" -> "The Tappet Keyboard isn't connected to this phone over Bluetooth. Keep it close and try again."
+            "ble_disconnected" -> "The Phonepilot Keyboard isn't connected to this phone over Bluetooth. Keep it close and try again."
             "busy" -> StepWords.BUSY
             "paused" -> "Tasks are paused on the computer. Resume them there, then try again."
-            "unsupported_in_mode" -> "The Tappet Keyboard is set up for another phone right now. Tap Use it here, then try again."
-            "timeout" -> "The Tappet Keyboard didn't answer in time. Try again."
+            "unsupported_in_mode" -> "The Phonepilot Keyboard is set up for another phone right now. Tap Use it here, then try again."
+            "timeout" -> "The Phonepilot Keyboard didn't answer in time. Try again."
             else -> StepWords.TAP_MISSED
         }
     }

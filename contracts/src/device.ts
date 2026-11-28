@@ -55,7 +55,7 @@ export const DeviceCommand = z.discriminatedUnion("op", [
    * Overrides the detected hardware (stored in NVS and applied at once; the screen re-initialises): screen I2C pins/address, or no screen;
    * an external WS2812 LED on a free pin. Omitted fields keep their stored value.
    */
-  /* flip (fw ≥ BLE_NAME_FW 0.3.6): true draws the screen upside down (turned 180°), for a Keyboard mounted the other way
+  /* flip (fw ≥ TAPPET_NAME_FW 0.3.6): true draws the screen upside down (turned 180°), for a Keyboard mounted the other way
      up. From 0.3.6 a Keyboard that was never told otherwise draws flipped (the owner's boards sit that way). */
   z.object({ op: z.literal("set_hw"), screen: z.boolean().optional(), flip: z.boolean().optional(), sda: z.number().int().min(0).max(48).optional(),
     scl: z.number().int().min(0).max(48).optional(), i2cAddr: z.union([z.literal(0x3c), z.literal(0x3d)]).optional(),
@@ -89,7 +89,8 @@ export const ClickerHw = z.object({
 export const BridgeHello = z.object({ t: z.literal("hello"), role: z.literal("bridge"), fw: z.string(), rigId: z.string(),
   mac: z.string(), mode: PointerMode, bleConnected: z.boolean(), freeHeap: z.number().int(),
   // fw ≥ 0.3.0 (all optional, so older hellos stay valid):
-  /** Bluetooth name without the mode suffix: "Tappet Keyboard F429" (fw ≥ BLE_NAME_FW), "Clicker-F429" before. */
+  /** Bluetooth name without the mode suffix: "Phonepilot Keyboard F429" (fw ≥ BLE_NAME_FW), "Tappet Keyboard F429" (0.3.6),
+   *  "Clicker-F429" before. */
   name: z.string().max(32).optional(),
   hw: ClickerHw.optional(),
   /** Phone ids the Clicker holds a bond for (from setup `claim` or select_phone), any mode. */
@@ -121,24 +122,32 @@ export function fwAtLeast(fw: string | undefined | null, min: string): boolean {
   return true;
 }
 /**
- * The Keyboard's Bluetooth name ("the same name", owner's decision 2026-11-25). From BLE_NAME_FW on it is
- * `Tappet Keyboard XXXX-<M>`: XXXX = the last four hex digits of its address, M = the pointer mode's letter (T touch,
- * A abs_mouse, R rel_mouse; each mode is its own Bluetooth identity). That is the name a phone's Bluetooth list and
- * pairing prompt show. It is too long for the 31-byte advertisement next to the flags, appearance and HID service, so
- * the advertisement carries the shortened name `Tappet Keyboard` (BLE_NAME_PREFIX) and a scanner learns the full name
- * once it connects. Before: `Clicker-XXXX-<M>` (0.3.0–0.3.5) and `PhoneBridge-XXXX-<M>` (older). Phones keep a bond by
- * address, so a bond made under an old name keeps working; the phone shows the new name after it next reads it, or
- * after pairing again. Everything that recognises a Keyboard by name accepts all three (clickerIdFromName).
+ * The Keyboard's Bluetooth name. From BLE_NAME_FW (0.3.7) on it is `Phonepilot Keyboard XXXX-<M>`: XXXX = the last four
+ * hex digits of its address, M = the pointer mode's letter (T touch, A abs_mouse, R rel_mouse; each mode is its own
+ * Bluetooth identity). That is the name a phone's Bluetooth list and pairing prompt show. It is too long for the
+ * 31-byte advertisement next to the flags, appearance and HID service (18 bytes are left for the name, and
+ * `Phonepilot Keyboard` is 19), so the firmware shortens it at its last space that fits and the advertisement carries
+ * just `Phonepilot` (BLE_ADV_NAME); a scanner learns the full name once it connects.
+ * Before: `Tappet Keyboard XXXX-<M>` (0.3.6, advertised as `Tappet Keyboard`), `Clicker-XXXX-<M>` (0.3.0–0.3.5) and
+ * `PhoneBridge-XXXX-<M>` (older). Phones keep a bond by address, so a bond made under an old name keeps working; the
+ * phone shows the new name after it next reads it, or after pairing again. Everything that recognises a Keyboard by
+ * name accepts every generation (clickerIdFromName, isClickerBleName).
  */
-export const BLE_NAME_FW = "0.3.6";
-export const BLE_NAME_PREFIX = "Tappet Keyboard";
+export const BLE_NAME_FW = "0.3.7";
+/** First firmware with the `Tappet Keyboard XXXX-<M>` name (0.3.6 only; BLE_NAME_FW from 0.3.7). */
+export const TAPPET_NAME_FW = "0.3.6";
+export const BLE_NAME_PREFIX = "Phonepilot Keyboard";
+/** The shortened name a fw ≥ BLE_NAME_FW Keyboard advertises (BLE_NAME_PREFIX cut at its last space that fits). */
+export const BLE_ADV_NAME = "Phonepilot";
+/** Every shortened advertised name that carries no id, newest first (0.3.0–0.3.5 advertised the full `Clicker-…`). */
+export const BLE_ADV_NAMES = [BLE_ADV_NAME, "Tappet Keyboard"] as const;
 /** Every prefix a Keyboard's Bluetooth name has had, newest first. */
-export const BLE_NAME_PREFIXES = ["Tappet Keyboard", "Clicker", "PhoneBridge"] as const;
-const BLE_NAME_RE = /^(?:Tappet Keyboard|Clicker|PhoneBridge)[ _-]([0-9A-Fa-f]{4})(?:-[A-Za-z])?$/;
+export const BLE_NAME_PREFIXES = ["Phonepilot Keyboard", "Tappet Keyboard", "Clicker", "PhoneBridge"] as const;
+const BLE_NAME_RE = /^(?:Phonepilot Keyboard|Tappet Keyboard|Clicker|PhoneBridge)[ _-]([0-9A-Fa-f]{4})(?:-[A-Za-z])?$/;
 /**
- * The four-digit id in a Keyboard's Bluetooth name or hello name ("Tappet Keyboard F429-A", "Tappet Keyboard F429",
- * "Clicker-F429-T", "PhoneBridge-F429") → "F429" (upper case). Null for anything else, including the shortened
- * advertised name "Tappet Keyboard", which carries no id.
+ * The four-digit id in a Keyboard's Bluetooth name or hello name ("Phonepilot Keyboard F429-A", "Phonepilot Keyboard
+ * F429", "Tappet Keyboard F429-A", "Clicker-F429-T", "PhoneBridge-F429") → "F429" (upper case). Null for anything else,
+ * including the shortened advertised names "Phonepilot" and "Tappet Keyboard", which carry no id.
  */
 export function clickerIdFromName(name: string | null | undefined): string | null {
   const m = name ? BLE_NAME_RE.exec(name.trim()) : null;
@@ -147,7 +156,7 @@ export function clickerIdFromName(name: string | null | undefined): string | nul
 /** True when `name` is a Keyboard's Bluetooth name of any generation, full or shortened. */
 export function isClickerBleName(name: string | null | undefined): boolean {
   const n = name?.trim() ?? "";
-  return n === BLE_NAME_PREFIX || clickerIdFromName(n) !== null;
+  return (BLE_ADV_NAMES as readonly string[]).includes(n) || clickerIdFromName(n) !== null;
 }
 /** First firmware with set_secret / type_secret, BridgeHello.secrets and the POWER consumer key. */
 export const UNLOCK_FW = "0.3.5";

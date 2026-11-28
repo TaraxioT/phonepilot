@@ -1,6 +1,7 @@
-// The USB setup flow with a fake Clicker and a fake esp-auto: which steps run, in what order, and what each failure says.
+// The USB setup flow with a fake Clicker and a fake Phonepilot server: which steps run, in what order, and what each failure says.
 import type { ClickerSummary, PhoneSummary, SerialSetupStatus, WebSetupProgressRequest, WifiNetwork } from "@phonepilot/contracts";
 import statusV036 from "@phonepilot/contracts/fixtures/SerialSetupStatus.v036.json";
+import statusV037 from "@phonepilot/contracts/fixtures/SerialSetupStatus.v037.json";
 import { describe, expect, it, vi } from "vitest";
 import { type SetupCmd, type SetupLink, SerialLinkError, UsbCancelled } from "../src/serial";
 import { canJoin, clickerNameFrom, explainWifi, tidyNetworks, UsbSetup, type UsbStage } from "../src/usbSetup";
@@ -74,7 +75,7 @@ function phone(clickerId: string | null, online = false): PhoneSummary {
     activeRunId: null, paused: false, lastActivity: null } as unknown as PhoneSummary;
 }
 
-/** A fake esp-auto: the account's Clickers, the phone, and every call. */
+/** A fake Phonepilot server: the account's Clickers, the phone, and every call. */
 function fakeApi(opts: { clickers?: ClickerSummary[]; phone?: PhoneSummary; serverSees?: boolean } = {}) {
   const state = { phone: opts.phone ?? phone(null), clickers: opts.clickers ?? [], tokens: 0, serverSees: opts.serverSees ?? true };
   const progress: WebSetupProgressRequest[] = [];
@@ -135,7 +136,7 @@ describe("setting up a Clicker over USB", () => {
     const { s, until } = setup(link, f.api);
     void s.start();
     await until("wifi");
-    expect(s.get().name).toBe("Tappet Keyboard F429");
+    expect(s.get().name).toBe("Phonepilot Keyboard F429");
     // Nothing is made in the account before the Clicker is on Wi-Fi.
     expect(f.api.newClicker).not.toHaveBeenCalled();
     const ask = s.get().stage as Extract<UsbStage, { k: "wifi" }>;
@@ -196,10 +197,10 @@ describe("setting up a Clicker over USB", () => {
     const f = fakeApi({ clickers: [clicker("clk_1")], phone: phone("clk_1") });
     const { s, stages, until } = setup(link, f.api);
     void s.start();
-    await vi.waitFor(() => expect(s.get().stage).toEqual({ k: "working", line: "The Tappet Keyboard is starting…" }));
+    await vi.waitFor(() => expect(s.get().stage).toEqual({ k: "working", line: "The Phonepilot Keyboard is starting…" }));
     link.emit({ wifi: "connected" });
     await new Promise((r) => setTimeout(r, 10));
-    expect(s.get().stage).toEqual({ k: "working", line: "The Tappet Keyboard is starting…" }); // on Wi-Fi, still reaching Tappet
+    expect(s.get().stage).toEqual({ k: "working", line: "The Phonepilot Keyboard is starting…" }); // on Wi-Fi, still reaching Phonepilot
     link.emit({ server: "online" });
     await until("phone");
     expect(stages).not.toContain("wifi");
@@ -208,7 +209,7 @@ describe("setting up a Clicker over USB", () => {
     expect(f.progress).toEqual([{ step: "clicker_wifi", state: "skipped" }, { step: "clicker_online", state: "done" }]);
   });
 
-  it("a starting Clicker whose saved Wi-Fi fails is asked for Wi-Fi, then keeps its key if esp-auto takes it", async () => {
+  it("a starting Clicker whose saved Wi-Fi fails is asked for Wi-Fi, then keeps its key if Phonepilot takes it", async () => {
     const link = new FakeLink({ rigId: "clk_1", wifi: "connecting", ssid: "Old", server: "connecting" });
     link.on = (cmd, l) => {
       if (cmd.op === "set_wifi") {
@@ -255,7 +256,7 @@ describe("setting up a Clicker over USB", () => {
     await vi.waitFor(() => expect((s.get().stage as Extract<UsbStage, { k: "wifi" }>).ask.networks).not.toBeNull());
     s.joinWifi("Cafe", "");
     await vi.waitFor(() => expect((s.get().stage as Extract<UsbStage, { k: "wifi" }>).ask.error).toBe(
-      "The Tappet Keyboard didn't join in 0 seconds. Check the password, and that the network is 2.4 GHz."));
+      "The Phonepilot Keyboard didn't join in 0 seconds. Check the password, and that the network is 2.4 GHz."));
     expect(link.sent.find((c) => c.op === "set_wifi")).toEqual({ op: "set_wifi", ssid: "Cafe", password: "" });
   });
 
@@ -270,29 +271,29 @@ describe("setting up a Clicker over USB", () => {
     expect(link.sent.filter((c) => c.op === "set_server").map((c) => (c as { bridgeToken: string }).bridgeToken)).toEqual(["KEY-NEW", "KEY-1"]);
   });
 
-  it("auth_failed twice: says esp-auto didn't accept the Clicker, and Try again starts from the status", async () => {
+  it("auth_failed twice: says Phonepilot didn't accept the Clicker, and Try again starts from the status", async () => {
     const link = new FakeLink({ wifi: "connected", ssid: "Home" });
     behave(link, { goodKeys: [] });
     const f = fakeApi();
     const { s, until } = setup(link, f.api);
     void s.start();
     await until("failed");
-    expect(s.get().stage).toEqual({ k: "failed", message: "Tappet didn't accept the Tappet Keyboard. Try again." });
-    expect(f.progress.at(-1)).toEqual({ step: "clicker_online", state: "failed", detail: "Tappet didn't accept the Tappet Keyboard. Try again." });
+    expect(s.get().stage).toEqual({ k: "failed", message: "Phonepilot didn't accept the Phonepilot Keyboard. Try again." });
+    expect(f.progress.at(-1)).toEqual({ step: "clicker_online", state: "failed", detail: "Phonepilot didn't accept the Phonepilot Keyboard. Try again." });
     behave(link, { goodKeys: ["KEY-2"] });
     link.emit({ rigId: undefined, server: "unset" });
     void s.retry();
     await until("phone");
   });
 
-  it("online, but esp-auto never sees it: says so", async () => {
+  it("online, but Phonepilot never sees it: says so", async () => {
     const link = new FakeLink({ wifi: "connected" });
     behave(link);
     const f = fakeApi({ serverSees: false });
     const { s, until } = setup(link, f.api);
     void s.start();
     await until("failed");
-    expect(s.get().stage).toEqual({ k: "failed", message: "The Tappet Keyboard is online, but Tappet doesn't see it yet. Try again." });
+    expect(s.get().stage).toEqual({ k: "failed", message: "The Phonepilot Keyboard is online, but Phonepilot doesn't see it yet. Try again." });
   });
 
   it("old firmware answers nothing: the update message, and the port is let go", async () => {
@@ -336,29 +337,29 @@ describe("setting up a Clicker over USB", () => {
     expect(a.s.get().stage).toEqual({ k: "idle" });
     const b = setup(async () => { throw new DOMException("Failed to open serial port.", "NetworkError"); }, f.api);
     await b.s.start();
-    expect(b.s.get().stage).toEqual({ k: "failed", message: "Couldn't connect to the Tappet Keyboard over USB. Close other tabs or apps that use it, then try again." });
+    expect(b.s.get().stage).toEqual({ k: "failed", message: "Couldn't connect to the Phonepilot Keyboard over USB. Close other tabs or apps that use it, then try again." });
   });
 
   it("a busy Clicker (a task on it) says so in the phone's words", async () => {
     const link = new FakeLink({ rigId: "clk_1", server: "online" });
     const f = fakeApi({ clickers: [clicker("clk_1", true)] });
     const { ApiRequestError } = await import("../src/api");
-    f.api.attach.mockRejectedValueOnce(new ApiRequestError(409, "busy", "A task is using this Tappet Keyboard. Stop it or wait for it to finish."));
+    f.api.attach.mockRejectedValueOnce(new ApiRequestError(409, "busy", "A task is using this Phonepilot Keyboard. Stop it or wait for it to finish."));
     const { s, until } = setup(link, f.api);
     void s.start();
     await until("failed");
-    expect(s.get().stage).toEqual({ k: "failed", message: "A task is using this Tappet Keyboard. Stop it or wait for it to finish." });
+    expect(s.get().stage).toEqual({ k: "failed", message: "A task is using this Phonepilot Keyboard. Stop it or wait for it to finish." });
   });
 });
 
 describe("Wi-Fi words and rules (the phone's own)", () => {
   it("explains each firmware reason", () => {
     expect(explainWifi("wrong_password")).toBe("Wrong Wi-Fi password. Check it and try again.");
-    expect(explainWifi("no_ap")).toBe("The Tappet Keyboard can't find that network. Keep it in range, and use a 2.4 GHz network.");
-    expect(explainWifi("assoc_failed")).toBe("The network refused the Tappet Keyboard. Check the password, and that the network is 2.4 GHz with WPA2.");
-    expect(explainWifi(undefined)).toBe("The Tappet Keyboard couldn't join. Check the password and try again.");
-    expect(explainWifi("wifi_202")).toBe("The Tappet Keyboard couldn't join (Wi-Fi error 202). Check the password and try again.");
-    expect(explainWifi("weird_thing")).toBe("The Tappet Keyboard couldn't join: weird thing. Try again.");
+    expect(explainWifi("no_ap")).toBe("The Phonepilot Keyboard can't find that network. Keep it in range, and use a 2.4 GHz network.");
+    expect(explainWifi("assoc_failed")).toBe("The network refused the Phonepilot Keyboard. Check the password, and that the network is 2.4 GHz with WPA2.");
+    expect(explainWifi(undefined)).toBe("The Phonepilot Keyboard couldn't join. Check the password and try again.");
+    expect(explainWifi("wifi_202")).toBe("The Phonepilot Keyboard couldn't join (Wi-Fi error 202). Check the password and try again.");
+    expect(explainWifi("weird_thing")).toBe("The Phonepilot Keyboard couldn't join: weird thing. Try again.");
   });
   it("lists strongest first, once per name", () => {
     expect(tidyNetworks(NETS).map((n) => `${n.ssid} ${n.rssi}`)).toEqual(["Home -48", "Cafe -70"]);
@@ -370,12 +371,14 @@ describe("Wi-Fi words and rules (the phone's own)", () => {
     expect(canJoin("Typed", "", true, true)).toBe(true);
     expect(canJoin("", "longenough", true, false)).toBe(false);
   });
-  it("names the Clicker the way esp-auto does, whatever name its firmware gives", () => {
-    expect(clickerNameFrom(statusV036.name)).toBe("Tappet Keyboard F429"); // fw ≥ 0.3.6: "Tappet Keyboard F429"
-    expect(clickerNameFrom("Tappet Keyboard f429-A")).toBe("Tappet Keyboard F429");
-    expect(clickerNameFrom("Clicker-f429")).toBe("Tappet Keyboard F429"); // fw 0.3.0–0.3.5
-    expect(clickerNameFrom("PhoneBridge-F429-T")).toBe("Tappet Keyboard F429");
-    expect(clickerNameFrom("Tappet Keyboard")).toBe("Tappet Keyboard");
+  it("names the Clicker the way the server does, whatever name its firmware gives", () => {
+    expect(clickerNameFrom(statusV037.name)).toBe("Phonepilot Keyboard F429"); // fw ≥ 0.3.7: "Phonepilot Keyboard F429"
+    expect(clickerNameFrom(statusV036.name)).toBe("Phonepilot Keyboard F429"); // fw 0.3.6: "Tappet Keyboard F429"
+    expect(clickerNameFrom("Tappet Keyboard f429-A")).toBe("Phonepilot Keyboard F429");
+    expect(clickerNameFrom("Phonepilot Keyboard f429-A")).toBe("Phonepilot Keyboard F429");
+    expect(clickerNameFrom("Clicker-f429")).toBe("Phonepilot Keyboard F429"); // fw 0.3.0–0.3.5
+    expect(clickerNameFrom("PhoneBridge-F429-T")).toBe("Phonepilot Keyboard F429");
+    expect(clickerNameFrom("Phonepilot Keyboard")).toBe("Phonepilot Keyboard");
     expect(clickerNameFrom("Desk")).toBe("Desk");
     expect(clickerNameFrom(undefined)).toBeNull();
   });

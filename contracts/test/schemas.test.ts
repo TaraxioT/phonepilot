@@ -132,18 +132,38 @@ test("parseSerialSetupLine reads the Clicker's setup lines and skips everything 
   expect(C.parseSerialSetupLine("")).toBeNull();
 });
 
-// The Keyboard's Bluetooth name (fw 0.3.6).
+// The Keyboard's Bluetooth name (fw 0.3.7; "Tappet Keyboard" on 0.3.6).
 test("clickerIdFromName reads the id from every generation of the Bluetooth name", () => {
+  expect(C.clickerIdFromName("Phonepilot Keyboard F429-A")).toBe("F429");
+  expect(C.clickerIdFromName("Phonepilot Keyboard f429")).toBe("F429");
   expect(C.clickerIdFromName("Tappet Keyboard F429-A")).toBe("F429");
   expect(C.clickerIdFromName("Tappet Keyboard f429")).toBe("F429");
   expect(C.clickerIdFromName("Clicker-3B9D-T")).toBe("3B9D");
   expect(C.clickerIdFromName("Clicker-3B9D")).toBe("3B9D");
   expect(C.clickerIdFromName("PhoneBridge-00AF-R")).toBe("00AF");
-  for (const no of ["Tappet Keyboard", "Tappet Keyboard F4", "Tappet Keyboard F429-AB", "Office F429", "Clicker", "", null, undefined]) {
+  for (const no of ["Phonepilot", "Phonepilot Keyboard", "Phonepilot Keyboard F4", "Phonepilot Keyboard F429-AB", "Tappet Keyboard",
+    "Office F429", "Clicker", "", null, undefined]) {
     expect(C.clickerIdFromName(no), String(no)).toBeNull();
   }
-  expect(C.isClickerBleName("Tappet Keyboard")).toBe(true);
+  expect(C.isClickerBleName("Phonepilot")).toBe(true); // what a 0.3.7+ Keyboard advertises
+  expect(C.isClickerBleName(" Phonepilot ")).toBe(true);
+  expect(C.isClickerBleName("Tappet Keyboard")).toBe(true); // what a 0.3.6 Keyboard advertises
+  expect(C.isClickerBleName("Phonepilot Keyboard F429-A")).toBe(true);
   expect(C.isClickerBleName("Tappet Keyboard F429-A")).toBe(true);
   expect(C.isClickerBleName("Clicker-F429-T")).toBe(true);
   expect(C.isClickerBleName("Magic Keyboard")).toBe(false);
+  expect(C.isClickerBleName("Phonepilot Keyboard")).toBe(false); // nothing advertises the prefix alone
+  expect(C.isClickerBleName("Phonepilot Pro")).toBe(false);
+});
+
+test("the Bluetooth name's constants", () => {
+  expect(C.BLE_NAME_FW).toBe("0.3.7");
+  expect(C.TAPPET_NAME_FW).toBe("0.3.6");
+  expect(C.BLE_NAME_PREFIX).toBe("Phonepilot Keyboard");
+  expect(C.BLE_ADV_NAME).toBe("Phonepilot");
+  expect([...C.BLE_ADV_NAMES]).toEqual(["Phonepilot", "Tappet Keyboard"]);
+  expect([...C.BLE_NAME_PREFIXES]).toEqual(["Phonepilot Keyboard", "Tappet Keyboard", "Clicker", "PhoneBridge"]);
+  // The advertisement has 18 bytes for the name; the firmware cuts the full name at its last space that fits.
+  const full = `${C.BLE_NAME_PREFIX} F429-A`;
+  expect(full.slice(0, full.lastIndexOf(" ", 18))).toBe(C.BLE_ADV_NAME);
 });

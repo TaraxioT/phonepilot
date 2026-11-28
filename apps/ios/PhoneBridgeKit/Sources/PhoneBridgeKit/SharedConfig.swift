@@ -80,7 +80,7 @@ public final class SharedConfig: @unchecked Sendable {
         set { defaults.set(newValue, forKey: Self.autoShareKey) }
     }
 
-    /// Screen sharing has reached esp-auto at least once on this iPhone, so the person has seen iOS's sheet before.
+    /// Screen sharing has reached Phonepilot at least once on this iPhone, so the person has seen iOS's sheet before.
     public var sharedOnce: Bool {
         get { defaults.bool(forKey: Self.sharedOnceKey) }
         set { defaults.set(newValue, forKey: Self.sharedOnceKey) }

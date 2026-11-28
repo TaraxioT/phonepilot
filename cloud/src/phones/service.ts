@@ -18,7 +18,7 @@ import { CLOSE_MOVED, CLOSE_REMOVED } from "../hub/DeviceHub.js";
 import { clickerDisplayName } from "../hub/ui.js";
 
 /** needs_clicker detail for a phone with no Clicker (contract text). */
-export const NEEDS_CLICKER = "Attach a Tappet Keyboard so the AI can work on this phone.";
+export const NEEDS_CLICKER = "Attach a Phonepilot Keyboard so the AI can work on this phone.";
 /** The firmware that adds same-kind switching and in-app iPhone attach. */
 export const UPDATE_TO = "0.3.0";
 /** last_seen is written at most this often per phone from /app/* and /ws/phone (the hubs track live presence). */
@@ -35,7 +35,7 @@ export class Refused extends Error {
   }
 }
 
-const BUSY_TEXT = "A task is using this Tappet Keyboard. Stop it or wait for it to finish.";
+const BUSY_TEXT = "A task is using this Phonepilot Keyboard. Stop it or wait for it to finish.";
 export const busy = (): Refused => new Refused("busy", BUSY_TEXT);
 
 /** Hub busy (a run holds the Clicker) arrives over RPC as "busy: …": turn it into the 409 the routes return. */
@@ -147,7 +147,7 @@ async function runOnPhone(env: Env, clickerId: string, phoneId: string): Promise
  */
 export async function attachPhone(env: Env, phoneId: string, clickerId: string): Promise<RigStatus> {
   const phone = await phoneOr404(env, phoneId);
-  if (clickerId.startsWith(PHONE_HUB_PREFIX) || !(await getClicker(env.DB, clickerId))) throw new HubError("not_found", "That Tappet Keyboard isn't in your account any more.");
+  if (clickerId.startsWith(PHONE_HUB_PREFIX) || !(await getClicker(env.DB, clickerId))) throw new HubError("not_found", "That Phonepilot Keyboard isn't in your account any more.");
   const target = hubFor(env, clickerId);
   if (await target.busy()) throw busy();
   if (phone.clickerId !== clickerId) {
@@ -232,7 +232,7 @@ export async function newClickerFor(env: Env, phone: PhoneRow, origin: string): 
   if (reuse) {
     const bridgeToken = newToken();
     // New hash first, so a Clicker connecting with the old token in between is refused; then drop any open socket.
-    if (!(await setBridgeTokenHash(env.DB, reuse, await sha256Hex(bridgeToken)))) throw new HubError("not_found", "That Tappet Keyboard isn't in your account any more.");
+    if (!(await setBridgeTokenHash(env.DB, reuse, await sha256Hex(bridgeToken)))) throw new HubError("not_found", "That Phonepilot Keyboard isn't in your account any more.");
     const hub = hubFor(env, reuse);
     await hub.dropBridge();
     if (phone.attachState === null) await setPhoneClicker(env.DB, phone.id, reuse, "pending");
@@ -256,7 +256,7 @@ export async function rotateBridgeToken(env: Env, phone: PhoneRow): Promise<stri
   if (!phone.clickerId) throw new HubError("needs_clicker", NEEDS_CLICKER);
   // New hash first, so a Clicker reconnecting with the old token in between is refused; then drop the open socket.
   const bridgeToken = newToken();
-  if (!(await setBridgeTokenHash(env.DB, phone.clickerId, await sha256Hex(bridgeToken)))) throw new HubError("not_found", "That Tappet Keyboard isn't in your account any more.");
+  if (!(await setBridgeTokenHash(env.DB, phone.clickerId, await sha256Hex(bridgeToken)))) throw new HubError("not_found", "That Phonepilot Keyboard isn't in your account any more.");
   await hubFor(env, phone.clickerId).dropBridge();
   return bridgeToken;
 }
@@ -272,15 +272,15 @@ export async function servedPhone(env: Env, target: { phoneId?: string | undefin
     phone = await phoneOr404(env, target.phoneId);
   } else if (target.rigId) {
     const clicker = await getClicker(env.DB, target.rigId);
-    if (!clicker) throw new HubError("not_found", "That Tappet Keyboard isn't in your account any more.");
+    if (!clicker) throw new HubError("not_found", "That Phonepilot Keyboard isn't in your account any more.");
     phone = clicker.activePhoneId ? await getPhone(env.DB, clicker.activePhoneId) : null;
-    if (!phone || phone.clickerId !== clicker.id) throw new HubError("needs_clicker", "No phone is using this Tappet Keyboard. Tap Use it here on a phone first.");
+    if (!phone || phone.clickerId !== clicker.id) throw new HubError("needs_clicker", "No phone is using this Phonepilot Keyboard. Tap Use it here on a phone first.");
   } else {
     throw new HubError("bad_request", "Choose a phone.");
   }
   if (!phone.clickerId) throw new HubError("needs_clicker", NEEDS_CLICKER);
   if ((await getActivePhoneId(env.DB, phone.clickerId)) !== phone.id) {
-    throw new HubError("needs_clicker", `The Tappet Keyboard is on another phone. Tap Use it here on ${phone.name}, then try again.`);
+    throw new HubError("needs_clicker", `The Phonepilot Keyboard is on another phone. Tap Use it here on ${phone.name}, then try again.`);
   }
   return { phone, clickerId: phone.clickerId };
 }

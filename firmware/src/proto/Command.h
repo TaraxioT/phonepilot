@@ -71,7 +71,7 @@ struct Hello {
   PointerMode mode = PointerMode::RelMouse;
   bool bleConnected = false;
   uint32_t freeHeap = 0;
-  std::string name;                 // BLE name without the mode suffix, e.g. "Tappet Keyboard F429"
+  std::string name;                 // BLE name without the mode suffix, e.g. "Phonepilot Keyboard F429"
   hw::Report hw;
   std::vector<std::string> phones;  // ≤ 16
   bool hasActivePhone = false;      // false → "activePhone": null

@@ -7,12 +7,12 @@ The rules that hold across the repo. They started as the Lead rulings of the Wav
 
 ## Errors (`contracts/src/errors.ts`)
 
-- `sendCommand` resolves with a `DeviceAck` whenever the Tappet Keyboard answered (`ok:false` with an `AckError` is not a
+- `sendCommand` resolves with a `DeviceAck` whenever the Phonepilot Keyboard answered (`ok:false` with an `AckError` is not a
   `HubError`). It rejects with a `HubError` only when there is no ack to return: `bridge_offline`, `paused`, `busy`
   (rate limit) or `timeout` (no ack within 5000 ms + the gesture's expected duration).
 - `getFrame` rejects with `phone_offline` when there is no phone socket, the app answers `frame_err
   "not_broadcasting"`, or no frame arrives within 5000 ms + `settleMs`.
-- `needs_clicker`: a task, routine or command for a phone without an attached Tappet Keyboard that serves it now.
+- `needs_clicker`: a task, routine or command for a phone without an attached Phonepilot Keyboard that serves it now.
   `runner_offline`: a task or repair could not start because no local runner is connected.
 - Over Workers RPC only an Error's name and message survive, so the code is the message prefix:
   `"<code>: <detail>"`. Read it with `hubErrorCode(e)`, never `instanceof`.
@@ -27,7 +27,7 @@ The rules that hold across the repo. They started as the Lead rulings of the Wav
 
 ## Wire details not spelled out in the contract
 
-- The Tappet Keyboard always sends `err` with `ok:false` and never sends `err: null`.
+- The Phonepilot Keyboard always sends `err` with `ok:false` and never sends `err: null`.
 - Every socket client sends the bare text `"ping"`: Android every 10 s, the iPhone app and the Keyboard every 20 s, the
   local runner on its own heartbeat. The Durable Object answers `"pong"` through its WebSocket auto-response without
   waking. A phone or Keyboard socket that sends nothing, not even `"ping"`, for `IDLE_MS` (30 s) is closed; a runner
@@ -54,7 +54,7 @@ The rules that hold across the repo. They started as the Lead rulings of the Wav
 
 ## Simulators
 
-- `tools/sim/bin/sim-bridge.mjs` (a fake Tappet Keyboard) and `sim-phone.mjs` run from any directory. The bridge acks after the
+- `tools/sim/bin/sim-bridge.mjs` (a fake Phonepilot Keyboard) and `sim-phone.mjs` run from any directory. The bridge acks after the
   gesture's real duration by default (`--no-realtime` to skip). Frames are synthetic iOS screens in
   `tools/sim/frames/ios-home`.
 

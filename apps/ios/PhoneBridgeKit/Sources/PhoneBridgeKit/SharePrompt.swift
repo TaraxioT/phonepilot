@@ -39,7 +39,7 @@ public struct SharePrompter: Equatable, Sendable {
     }
 
     public struct Conditions: Equatable, Sendable {
-        /// Linked to esp-auto and not removed.
+        /// Linked to Phonepilot and not removed.
         public var linked: Bool
         /// The screen step of setup was done at least once before and the first-time setup screen is behind us: never
         /// spring a system sheet on someone in the middle of first-time setup.

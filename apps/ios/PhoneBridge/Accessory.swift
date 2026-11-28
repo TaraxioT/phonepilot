@@ -79,7 +79,7 @@ enum AccessorySupport {
                 guard let self, self.pickNumber == number, self.waiting != nil else { return }
                 if self.addedThisPick {
                     self.log.error("ASK: the picker closed after adding an accessory without a Bluetooth identifier")
-                    self.finish(.failed("iOS added the Tappet Keyboard but didn't open Bluetooth to it. Try again."))
+                    self.finish(.failed("iOS added the Phonepilot Keyboard but didn't open Bluetooth to it. Try again."))
                 } else {
                     self.log.notice("ASK: the picker closed without a pick")
                     self.finish(.cancelled)
@@ -113,17 +113,17 @@ enum AccessorySupport {
     static func result(for error: Error?) -> PickResult {
         guard let e = error as NSError?, e.domain == ASErrorDomain else {
             Log.ble.error("ASK: error outside ASErrorDomain: \(String(describing: error), privacy: .public)")
-            return .failed("The Tappet Keyboard couldn't be added. Try again.")
+            return .failed("The Phonepilot Keyboard couldn't be added. Try again.")
         }
         Log.ble.error("ASK: error \(e.code, privacy: .public): \(e.localizedDescription, privacy: .public)")
         switch ASError.Code(rawValue: e.code) {
         case .userCancelled: return .cancelled
         case .discoveryTimeout: return .notFound
-        case .connectionFailed: return .failed("Attaching over Bluetooth didn't finish. Keep the Tappet Keyboard close and try again.")
-        case .pickerRestricted: return .blocked("Open Tappet on screen, then try again.")
-        case .userRestricted: return .blocked("Bluetooth for Tappet is off. Turn it on in Settings → Tappet.")
+        case .connectionFailed: return .failed("Attaching over Bluetooth didn't finish. Keep the Phonepilot Keyboard close and try again.")
+        case .pickerRestricted: return .blocked("Open Phonepilot on screen, then try again.")
+        case .userRestricted: return .blocked("Bluetooth for Phonepilot is off. Turn it on in Settings → Phonepilot.")
         case .pickerAlreadyActive: return .blocked("The Bluetooth list is already open. Close it, then try again.")
-        default: return .failed("The Tappet Keyboard couldn't be added (iOS error \(e.code)). Try again.")
+        default: return .failed("The Phonepilot Keyboard couldn't be added (iOS error \(e.code)). Try again.")
         }
     }
 
@@ -134,7 +134,7 @@ enum AccessorySupport {
         var options: ASAccessory.SupportOptions = [.bluetoothPairingLE]
         if #available(iOS 18.4, *) { options.insert(.bluetoothHID) }
         // One display item per advertised name: a descriptor takes one name substring, and a Keyboard advertises
-        // "Tappet Keyboard" from fw 0.3.6 and "Clicker-XXXX-M" before (ClickerBleName.pickerSubstrings). Each keeps the
+        // "Phonepilot" from fw 0.3.7, "Tappet Keyboard" on 0.3.6 and "Clicker-XXXX-M" before (ClickerBleName.pickerSubstrings). Each keeps the
         // setup service UUID: ASK requires an accessory identifier besides it, or showPicker crashes the app in
         // _validateDiscoveryDescriptor (LEDGER F-46), and every substring must be listed in NSAccessorySetupBluetoothNames
         // (project.yml), or ASK crashes too. A Keyboard advertises one name, so it is listed once.
@@ -144,7 +144,7 @@ enum AccessorySupport {
             descriptor.bluetoothServiceUUID = CBUUID(string: SetupUUID.service)
             descriptor.bluetoothNameSubstring = substring
             descriptor.supportedOptions = options
-            return ASPickerDisplayItem(name: "Tappet Keyboard", productImage: image, descriptor: descriptor)
+            return ASPickerDisplayItem(name: "Phonepilot Keyboard", productImage: image, descriptor: descriptor)
         }
         if #available(iOS 26.0, *) {
             let settings = ASPickerDisplaySettings.default
@@ -172,7 +172,7 @@ enum AccessorySupport {
     func connectPicked() async throws(SetupLinkError) -> ClickerSetupLink {
         guard let id = picked?.bluetoothIdentifier else {
             log.error("connect: no picked accessory with a Bluetooth identifier")
-            throw .failed("Pick the Tappet Keyboard again.")
+            throw .failed("Pick the Phonepilot Keyboard again.")
         }
         log.notice("connect: opening the setup link to \(id.uuidString, privacy: .public)")
         let link = BluetoothSetupLink(peripheralId: id)
@@ -227,7 +227,7 @@ enum AccessorySupport {
                 guard let central = self.central,
                       let p = central.retrievePeripherals(withIdentifiers: [self.peripheralId]).first else {
                     self.log.error("open: retrievePeripherals found no peripheral \(self.peripheralId.uuidString, privacy: .public)")
-                    throw SetupLinkError.failed("The Tappet Keyboard isn't nearby. Keep it close and try again.")
+                    throw SetupLinkError.failed("The Phonepilot Keyboard isn't nearby. Keep it close and try again.")
                 }
                 self.log.notice("open: peripheral \(p.identifier.uuidString, privacy: .public) name=\(p.name ?? "nil", privacy: .public) keyboardName=\(ClickerBleName.isKeyboard(p.name)) state=\(p.state.rawValue)")
                 self.peripheral = p
@@ -246,7 +246,7 @@ enum AccessorySupport {
                 for id in [Self.statusId, Self.networksId] {
                     guard let ch = self.chars[id] else {
                         self.log.error("open: characteristic \(id.uuidString, privacy: .public) missing")
-                        throw SetupLinkError.failed("This isn't a Tappet Keyboard. Pick the Keyboard again.")
+                        throw SetupLinkError.failed("This isn't a Phonepilot Keyboard. Pick the Keyboard again.")
                     }
                     self.stage = "subscribe \(id == Self.statusId ? "status" : "networks") (pairing)"
                     try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
@@ -389,10 +389,10 @@ enum AccessorySupport {
         if ns.domain == CBATTErrorDomain && ns.code == 0x13 { return .rejected }
         if ns.domain == CBATTErrorDomain && (ns.code == CBATTError.insufficientAuthentication.rawValue
                                              || ns.code == CBATTError.insufficientEncryption.rawValue) {
-            return .failed("Attaching over Bluetooth didn't finish. Keep the Tappet Keyboard close and try again.")
+            return .failed("Attaching over Bluetooth didn't finish. Keep the Phonepilot Keyboard close and try again.")
         }
         if ns.domain == CBErrorDomain { return .disconnected }
-        return .failed("The Tappet Keyboard didn't answer. Keep it close to this iPhone and try again.")
+        return .failed("The Phonepilot Keyboard didn't answer. Keep it close to this iPhone and try again.")
     }
 }
 
@@ -417,7 +417,7 @@ extension BluetoothSetupLink: CBCentralManagerDelegate, CBPeripheralDelegate {
                     self.powered?.resume(throwing: SetupLinkError.failed("Bluetooth is off. Turn it on in Control Center, then try again."))
                     self.powered = nil
                 }
-            case .unauthorized: powered?.resume(throwing: SetupLinkError.failed("Bluetooth for Tappet is off. Turn it on in Settings → Tappet.")); powered = nil
+            case .unauthorized: powered?.resume(throwing: SetupLinkError.failed("Bluetooth for Phonepilot is off. Turn it on in Settings → Phonepilot.")); powered = nil
             case .unsupported: powered?.resume(throwing: SetupLinkError.failed("This iPhone can't use Bluetooth here.")); powered = nil
             default: break
             }
@@ -453,7 +453,7 @@ extension BluetoothSetupLink: CBCentralManagerDelegate, CBPeripheralDelegate {
         MainActor.assumeIsolated {
             log.notice("services: [\(all, privacy: .public)] error=\(String(describing: error), privacy: .public)")
             guard error == nil, let service else {
-                discovered?.resume(throwing: error ?? SetupLinkError.failed("This isn't a Tappet Keyboard. Pick the Keyboard again."))
+                discovered?.resume(throwing: error ?? SetupLinkError.failed("This isn't a Phonepilot Keyboard. Pick the Keyboard again."))
                 discovered = nil
                 return
             }

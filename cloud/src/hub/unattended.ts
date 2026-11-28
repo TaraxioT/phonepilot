@@ -10,47 +10,47 @@ const stopTimes = UNLOCK_STOP_AFTER === 2 ? "twice" : `${UNLOCK_STOP_AFTER} time
 
 /** People-facing sentences (ApiError.detail) of the unattended routes. */
 export const TEXT = {
-  phoneOffline: "The phone isn't connected. Open Tappet on it.",
-  notSharing: "The phone isn't sharing its screen. Open Tappet and tap Show screen to the AI.",
-  clickerOffline: "The Tappet Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again.",
-  needsClicker: "Attach a Tappet Keyboard so the AI can work on this phone.",
-  otherPhone: (name: string) => `The Tappet Keyboard is on another phone. Tap Use it here on ${name}, then try again.`,
-  notConnected: (name: string) => `The Tappet Keyboard isn't connected to ${name} over Bluetooth. Keep it close to the phone, then try again.`,
-  updateForUnlock: "Update the Tappet Keyboard to 0.3.5 so it can unlock this phone.",
-  noCode: (name: string) => `${name} is locked and the Tappet Keyboard has no unlock code for it. Save one on the website, or unlock it by hand.`,
+  phoneOffline: "The phone isn't connected. Open Phonepilot on it.",
+  notSharing: "The phone isn't sharing its screen. Open Phonepilot and tap Show screen to the AI.",
+  clickerOffline: "The Phonepilot Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again.",
+  needsClicker: "Attach a Phonepilot Keyboard so the AI can work on this phone.",
+  otherPhone: (name: string) => `The Phonepilot Keyboard is on another phone. Tap Use it here on ${name}, then try again.`,
+  notConnected: (name: string) => `The Phonepilot Keyboard isn't connected to ${name} over Bluetooth. Keep it close to the phone, then try again.`,
+  updateForUnlock: "Update the Phonepilot Keyboard to 0.3.5 so it can unlock this phone.",
+  noCode: (name: string) => `${name} is locked and the Phonepilot Keyboard has no unlock code for it. Save one on the website, or unlock it by hand.`,
   codeFailed: (name: string) => `The unlock code didn't work on ${name}. Check the code saved on the website, or unlock it by hand.`,
   stillLocked: (name: string) => `${name} is still on its lock screen. Unlock it by hand, or try again.`,
   tooManyTries: (name: string, minutes: number) => `The unlock code was typed on ${name} ${UNLOCK_MAX_ATTEMPTS} times in the last `
     + `${Math.round(UNLOCK_WINDOW_MS / 60_000)} minutes. So it doesn't lock itself out, try again in ${minutes} `
     + `${minutes === 1 ? "minute" : "minutes"}, or unlock it by hand.`,
   /** The stop after failures (UNLOCK_STOP_AFTER), on a phone with an unlock code saved. */
-  stoppedTrying: (name: string) => `Tappet tried to unlock ${name} ${stopTimes} and it stayed locked, so it has stopped trying: `
+  stoppedTrying: (name: string) => `Phonepilot tried to unlock ${name} ${stopTimes} and it stayed locked, so it has stopped trying: `
     + "more wrong tries could lock the phone for a long time. Unlock it by hand, or save its unlock code again on the website.",
-  /** The same stop on an iPhone with no code saved: its tries were opening the Tappet app blind. */
-  stoppedOpening: (name: string) => `Tappet tried to open the Tappet app on ${name} ${stopTimes} and it didn't start showing its `
+  /** The same stop on an iPhone with no code saved: its tries were opening the Phonepilot app blind. */
+  stoppedOpening: (name: string) => `Phonepilot tried to open the Phonepilot app on ${name} ${stopTimes} and it didn't start showing its `
     + "screen, so it has stopped trying: if the phone is locked, more tries could lock it for a long time. Unlock it and open "
-    + "Tappet on it by hand, or save its unlock code on the website.",
-  shareNotLearned: (name: string) => `${name} can't start showing its screen by itself yet. Start it once by hand in the Tappet app, then `
+    + "Phonepilot on it by hand, or save its unlock code on the website.",
+  shareNotLearned: (name: string) => `${name} can't start showing its screen by itself yet. Start it once by hand in the Phonepilot app, then `
     + "choose Teach on the website.",
-  shareDidNotStart: (name: string) => `${name} didn't start showing its screen. Open Tappet on it and tap Show screen to the AI.`,
+  shareDidNotStart: (name: string) => `${name} didn't start showing its screen. Open Phonepilot on it and tap Show screen to the AI.`,
   tookTooLong: (name: string) => `Waking ${name} took too long. Try again.`,
   wontWake: (name: string) => `${name} didn't turn its screen on. Check that it is charged, then try again.`,
   codeNeedsScreen: (name: string) => `The unlock code for ${name} is only typed when its lock screen can be seen, so use Unlock `
     + "once its screen shows.",
-  sharePromptMissing: (name: string) => `${name} didn't offer to start showing its screen. In the Tappet app on it, check that `
-    + "Start sharing when Tappet opens is on, or open Tappet on it once by hand.",
-  busyWaking: (name: string) => `Tappet is waking ${name}. Try again in a moment.`,
-  bringUpStopped: (name: string) => `Tappet stopped waking ${name}.`,
-  unlockStopped: (name: string) => `Tappet stopped unlocking ${name}.`,
+  sharePromptMissing: (name: string) => `${name} didn't offer to start showing its screen. In the Phonepilot app on it, check that `
+    + "Start sharing when Phonepilot opens is on, or open Phonepilot on it once by hand.",
+  busyWaking: (name: string) => `Phonepilot is waking ${name}. Try again in a moment.`,
+  bringUpStopped: (name: string) => `Phonepilot stopped waking ${name}.`,
+  unlockStopped: (name: string) => `Phonepilot stopped unlocking ${name}.`,
   aiStopped: "The AI was stopped on this phone. Send the task again to carry on.",
-  keyboardOnOtherPhone: (name: string) => `The Tappet Keyboard is connected to another phone right now, so it didn't type the `
+  keyboardOnOtherPhone: (name: string) => `The Phonepilot Keyboard is connected to another phone right now, so it didn't type the `
     + `unlock code on ${name}. Try again in a moment, or tap Use it here on ${name}.`,
   liveTimeout: "The phone didn't send its screen in time. Try again.",
   secretAsCommand: "The unlock code can't be sent as a command. Save it on the phone's page, and use Unlock to type it.",
-  codeNotSaved: "The Tappet Keyboard couldn't save the unlock code. Try again.",
+  codeNotSaved: "The Phonepilot Keyboard couldn't save the unlock code. Try again.",
   iphoneOnly: "Only an iPhone needs this.",
-  noStopSharing: (name: string) => `Couldn't find the Stop sharing button in the Tappet app on ${name}. Check that it is showing its screen `
-    + "and the Tappet app is up to date, or mark the Start Sharing button by hand on the website.",
+  noStopSharing: (name: string) => `Couldn't find the Stop sharing button in the Phonepilot app on ${name}. Check that it is showing its screen `
+    + "and the Phonepilot app is up to date, or mark the Start Sharing button by hand on the website.",
   noStopBroadcast: (name: string) => `Couldn't find the Stop Sharing button of the iPhone's screen sharing sheet on ${name} after `
     + "tapping Stop sharing. Mark the Start Sharing button by hand on the website.",
 } as const;

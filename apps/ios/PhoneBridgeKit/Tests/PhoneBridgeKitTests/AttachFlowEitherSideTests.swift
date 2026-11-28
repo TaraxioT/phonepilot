@@ -25,9 +25,9 @@ import XCTest
 
     private func setServers(_ link: FakeLink) -> [SetupCommand] { link.sent.filter { if case .setServer = $0 { true } else { false } } }
 
-    /// Created on the computer (POST /api/phones/:phoneId/clickers) and never online: esp-auto doesn't know its firmware.
+    /// Created on the computer (POST /api/phones/:phoneId/clickers) and never online: Phonepilot doesn't know its firmware.
     private let neverOnline = RigStatus.Clicker(id: "rig_02", name: "Clicker 9A0B", fw: nil, features: .none)
-    /// The same Clicker once it reached esp-auto.
+    /// The same Clicker once it reached Phonepilot.
     private let nowOnline = RigStatus.Clicker(id: "rig_02", name: "Clicker 9A0B", fw: "0.3.4",
                                               features: .init(selectPhone: true, ui: true, iosAttach: true))
 
@@ -65,10 +65,10 @@ import XCTest
     }
 
     /// (b) The computer created the Clicker but never set it up: the picked Clicker has no rigId. Wi-Fi, then a fresh
-    /// key for the Clicker esp-auto already attached, and set_server with that Clicker's id.
+    /// key for the Clicker Phonepilot already attached, and set_server with that Clicker's id.
     func testFinishWithABlankClickerGivesItWifiAndTheExpectedClickersSettings() async {
         let server = FakeServer([Status.hub(clicker: neverOnline, online: false, mode: nil, attach: "pending")])
-        // Once it has its settings it comes online in its default mode; esp-auto switches it to this iPhone.
+        // Once it has its settings it comes online in its default mode; Phonepilot switches it to this iPhone.
         server.after["bridge-token"] = [Status.hub(clicker: nowOnline, online: false, mode: nil, attach: "pending"),
                                         Status.hub(clicker: nowOnline, attach: "pending"),
                                         Status.hub(clicker: nowOnline, attach: "pending"),
@@ -98,7 +98,7 @@ import XCTest
         XCTAssertTrue(phases.contains(.goingOnline))
     }
 
-    /// (c) The expected Clicker, on Wi-Fi, but esp-auto refuses its key: a fresh key, no Wi-Fi.
+    /// (c) The expected Clicker, on Wi-Fi, but Phonepilot refuses its key: a fresh key, no Wi-Fi.
     func testFinishWithTheExpectedClickerRefusedReKeysItWithoutWifi() async {
         let server = FakeServer([Status.hub(online: false, attach: "pending")])
         server.after["bridge-token"] = [Status.hub(attach: "pending"), Status.hub(attach: "pending", connected: true)]
@@ -140,7 +140,7 @@ import XCTest
         link2.waits = [.success(setup(server: "auth_failed")), .success(setup(server: "connecting")), .success(setup(server: "auth_failed"))]
         let g = flow(again, FakePicker([.picked(name: "Clicker")], links: [link2]))
         await g.run(.finish, phoneId: "ph_i", accessorySetupAvailable: true)
-        XCTAssertEqual(g.phase, .failed(AttachFailure(message: "Tappet didn't accept the Tappet Keyboard. Try attaching it again.")))
+        XCTAssertEqual(g.phase, .failed(AttachFailure(message: "Phonepilot didn't accept the Phonepilot Keyboard. Try attaching it again.")))
         XCTAssertEqual(again.calls.filter { $0 == "bridge-token" }.count, 1)
         XCTAssertEqual(states(.clickerOnline), [.active, .failed])
     }
@@ -161,7 +161,7 @@ import XCTest
         XCTAssertTrue(setServers(link).isEmpty)
     }
 
-    /// A blank Clicker while esp-auto sees the expected one online: it can't be that one, so it is a new Clicker.
+    /// A blank Clicker while Phonepilot sees the expected one online: it can't be that one, so it is a new Clicker.
     func testBlankClickerWhileTheExpectedOneIsOnlineIsANewClicker() async {
         let server = FakeServer([Status.hub(attach: "pending")])
         server.after["clickers"] = [Status.hub(clicker: RigStatus.Clicker(id: "rig_new", name: "Clicker 1C2D", fw: "0.3.4",
@@ -176,7 +176,7 @@ import XCTest
         XCTAssertFalse(server.calls.contains("bridge-token"))
     }
 
-    /// (e) No expected Clicker (status shows none): the phone-started path, with the new-Clicker call (which esp-auto
+    /// (e) No expected Clicker (status shows none): the phone-started path, with the new-Clicker call (which Phonepilot
     /// makes safe to repeat by reusing this phone's never-online Clicker).
     func testFinishWithNoExpectedClickerFallsBackToANewClicker() async {
         let server = FakeServer([Status.alone()])
@@ -235,13 +235,13 @@ import XCTest
         XCTAssertEqual(picker.picks, 0)
         XCTAssertTrue(phases.contains(.waitingOnline(AttachRoute.oldFirmwareText)))
         XCTAssertEqual(AttachRoute.oldFirmwareText,
-                       "This iPhone can't give this Tappet Keyboard its Wi-Fi. Set it up on the computer: plug it in with a USB cable, open Tappet and choose Attach Tappet Keyboard.")
+                       "This iPhone can't give this Phonepilot Keyboard its Wi-Fi. Set it up on the computer: plug it in with a USB cable, open Phonepilot and choose Attach Phonepilot Keyboard.")
         // Then the Settings step names the Clicker as it is now known.
         XCTAssertTrue(phases.contains(.settings(bluetoothName: "Clicker-9A0B-A")))
         XCTAssertLessThan(phases.firstIndex(of: .waitingOnline(AttachRoute.oldFirmwareText))!,
                           phases.firstIndex(of: .settings(bluetoothName: "Clicker-9A0B-A"))!)
         XCTAssertEqual(reports.filter { $0.step == .clickerOnline },
-                       [SetupReport(.clickerOnline, .active, detail: "Waiting for the Tappet Keyboard to come online"), SetupReport(.clickerOnline, .done)])
+                       [SetupReport(.clickerOnline, .active, detail: "Waiting for the Phonepilot Keyboard to come online"), SetupReport(.clickerOnline, .done)])
         XCTAssertFalse(reports.contains { $0.step == .clickerWifi }, "the computer reports its own Wi-Fi step")
         XCTAssertTrue(server.calls.contains("test-tap 0.5,0.5"))
     }
@@ -265,7 +265,7 @@ import XCTest
         let task = Task { await f.run(.finish, phoneId: "ph_i", accessorySetupAvailable: true) }
         for _ in 0..<1000 where !phases.contains(.waitingOnline(AttachRoute.oldFirmwareText)) { await Task.yield() }
         XCTAssertTrue(phases.contains(.waitingOnline(AttachRoute.oldFirmwareText)))
-        XCTAssertFalse(server.calls.contains("use-clicker"), "esp-auto can't switch a Clicker it never saw")
+        XCTAssertFalse(server.calls.contains("use-clicker"), "Phonepilot can't switch a Clicker it never saw")
         task.cancel()
         await task.value
     }
@@ -294,7 +294,7 @@ import XCTest
 
     func testComputerLinesFitAReportAndSayTheSameAsAndroid() {
         XCTAssertEqual(ClickerSetupText.onComputer,
-                       "You can also set this Tappet Keyboard up on the computer: plug it in with a USB cable, open Tappet and choose Attach Tappet Keyboard.")
+                       "You can also set this Phonepilot Keyboard up on the computer: plug it in with a USB cable, open Phonepilot and choose Attach Phonepilot Keyboard.")
         for text in [AttachRoute.oldFirmwareText, AttachRoute.oldIOSText, AttachFlow.offlineText] {
             XCTAssertLessThanOrEqual(text.count, SetupReport.maxDetail, text)
             for banned in ["ESP", "board", "device", "token", "server"] { XCTAssertFalse(text.replacingOccurrences(of: "Keyboard", with: "").contains(banned), "\(banned) in \(text)") }

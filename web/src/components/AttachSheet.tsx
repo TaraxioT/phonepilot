@@ -68,15 +68,15 @@ export function AttachSheet({ phone, usb: startUsb, onClose }: { phone: PhoneSum
   };
   const noSerial = (
     <p className="muted" role="note">
-      This browser can't reach a Tappet Keyboard over USB. Use Chrome or Edge on a computer, or finish on the phone: open Tappet on {phone.name} and tap Attach Tappet Keyboard.
+      This browser can't reach a Phonepilot Keyboard over USB. Use Chrome or Edge on a computer, or finish on the phone: open Phonepilot on {phone.name} and tap Attach Phonepilot Keyboard.
     </p>
   );
 
   if (mode === "usb") {
     return (
-      <Sheet title="Attach Tappet Keyboard" onClose={onClose} footer={ready ? <Button kind="primary" onClick={onClose}>Done</Button> : undefined}>
+      <Sheet title="Attach Phonepilot Keyboard" onClose={onClose} footer={ready ? <Button kind="primary" onClick={onClose}>Done</Button> : undefined}>
         <p className="sheet-lede">
-          This computer puts the Tappet Keyboard on Wi-Fi and gets it online. The last step is one tap on {phone.name}, where Bluetooth asks to connect.
+          This computer puts the Phonepilot Keyboard on Wi-Fi and gets it online. The last step is one tap on {phone.name}, where Bluetooth asks to connect.
         </p>
         {canUsb ? <UsbPanel phone={phone} state={usb.state} flow={usb.flow} ready={ready} /> : noSerial}
       </Sheet>
@@ -84,31 +84,31 @@ export function AttachSheet({ phone, usb: startUsb, onClose }: { phone: PhoneSum
   }
 
   return (
-    <Sheet title="Attach Tappet Keyboard" onClose={onClose}>
-      <p className="sheet-lede">Pick the Tappet Keyboard for {phone.name}. Then finish on the phone: it asks once to pair over Bluetooth.</p>
+    <Sheet title="Attach Phonepilot Keyboard" onClose={onClose}>
+      <p className="sheet-lede">Pick the Phonepilot Keyboard for {phone.name}. Then finish on the phone: it asks once to pair over Bluetooth.</p>
       {attach.error ? <p className="inline-error" role="alert">{errorText(attach.error)}</p> : null}
       {clickers.error ? <p className="inline-error" role="alert">{errorText(clickers.error)}</p> : null}
-      {clickers.isPending ? <p className="muted">Looking for your Tappet Keyboards…</p> : null}
+      {clickers.isPending ? <p className="muted">Looking for your Phonepilot Keyboards…</p> : null}
       {clickers.data && list.length === 0 ? (
         <div className="empty-note">
           <ClickerGlyph state="base" size={48} />
-          <p><strong>No Tappet Keyboard in your account yet.</strong></p>
+          <p><strong>No Phonepilot Keyboard in your account yet.</strong></p>
           {canUsb ? (
             <>
-              <p className="muted">Plug the Tappet Keyboard into this computer with a USB cable and set it up here.</p>
+              <p className="muted">Plug the Phonepilot Keyboard into this computer with a USB cable and set it up here.</p>
               <Button kind="primary" onClick={startUsbNow}>Set up over USB</Button>
-              <p className="muted">Or open Tappet on {phone.name} and tap Attach Tappet Keyboard. It sets the new Keyboard up over Bluetooth.</p>
+              <p className="muted">Or open Phonepilot on {phone.name} and tap Attach Phonepilot Keyboard. It sets the new Keyboard up over Bluetooth.</p>
             </>
           ) : (
             <>
-              <p className="muted">Plug in the Tappet Keyboard, open Tappet on {phone.name} and tap Attach Tappet Keyboard. It sets the new Keyboard up over Bluetooth.</p>
+              <p className="muted">Plug in the Phonepilot Keyboard, open Phonepilot on {phone.name} and tap Attach Phonepilot Keyboard. It sets the new Keyboard up over Bluetooth.</p>
               {noSerial}
             </>
           )}
         </div>
       ) : null}
       {list.length ? (
-        <ul className="pick-list" aria-label="Your Tappet Keyboards">
+        <ul className="pick-list" aria-label="Your Phonepilot Keyboards">
           {list.map((c) => {
             const mine = phone.clicker.id === c.id;
             return (
@@ -128,7 +128,7 @@ export function AttachSheet({ phone, usb: startUsb, onClose }: { phone: PhoneSum
       ) : null}
       {list.length ? (
         <div className="usb-offer">
-          <p className="muted">A new Tappet Keyboard, or one that's offline? Plug it into this computer and set it up here.</p>
+          <p className="muted">A new Phonepilot Keyboard, or one that's offline? Plug it into this computer and set it up here.</p>
           {canUsb ? <Button kind="secondary" onClick={startUsbNow}>Set up over USB</Button> : noSerial}
         </div>
       ) : null}
@@ -178,8 +178,8 @@ function UsbPanel({ phone, state, flow, ready }: { phone: PhoneSummary; state: U
       return st === "current" && atPhone ? `Waiting for ${phone.name}` : `Finishes on ${phone.name}`;
     }
     if (st !== "current") return undefined;
-    if (s === "clicker_wifi" && stage.k === "wifi") return "Choose the Wi-Fi network for the Tappet Keyboard";
-    if (s === "clicker_online" && stage.k === "working") return "The Tappet Keyboard is connecting to Tappet…";
+    if (s === "clicker_wifi" && stage.k === "wifi") return "Choose the Wi-Fi network for the Phonepilot Keyboard";
+    if (s === "clicker_online" && stage.k === "working") return "The Phonepilot Keyboard is connecting to Phonepilot…";
     return undefined;
   };
 
@@ -197,24 +197,24 @@ function UsbPanel({ phone, state, flow, ready }: { phone: PhoneSummary; state: U
       ) : null}
       {stage.k === "idle" ? (
         <div className="usb-step">
-          <p>Plug the Tappet Keyboard into this computer with a USB cable. Then choose it in the list your browser shows.</p>
-          <Button kind="primary" onClick={() => void flow().start()}>Choose the Tappet Keyboard</Button>
+          <p>Plug the Phonepilot Keyboard into this computer with a USB cable. Then choose it in the list your browser shows.</p>
+          <Button kind="primary" onClick={() => void flow().start()}>Choose the Phonepilot Keyboard</Button>
         </div>
       ) : null}
-      {stage.k === "choosing" ? <p className="muted" role="status">Choose the Tappet Keyboard in the list your browser shows.</p> : null}
-      {stage.k === "connecting" ? <p className="muted" role="status">Connecting to the Tappet Keyboard…</p> : null}
+      {stage.k === "choosing" ? <p className="muted" role="status">Choose the Phonepilot Keyboard in the list your browser shows.</p> : null}
+      {stage.k === "connecting" ? <p className="muted" role="status">Connecting to the Phonepilot Keyboard…</p> : null}
       {stage.k === "working" ? <p className="muted" role="status">{stage.line}</p> : null}
       {stage.k === "no_answer" ? (
         <div className="usb-step">
           <p className="inline-error" role="alert">
-            The Tappet Keyboard didn't answer. If it has two USB sockets, try the other one. If it still doesn't answer, it needs an update before a computer can set it up: finish on the phone instead. Open Tappet on {phone.name} and tap Attach Tappet Keyboard.
+            The Phonepilot Keyboard didn't answer. If it has two USB sockets, try the other one. If it still doesn't answer, it needs an update before a computer can set it up: finish on the phone instead. Open Phonepilot on {phone.name} and tap Attach Phonepilot Keyboard.
           </p>
           <Button kind="secondary" onClick={() => void flow().start()}>Try again</Button>
         </div>
       ) : null}
       {stage.k === "lost" ? (
         <div className="usb-step">
-          <p className="inline-error" role="alert">The Tappet Keyboard was unplugged. Plug it in again, then connect again.</p>
+          <p className="inline-error" role="alert">The Phonepilot Keyboard was unplugged. Plug it in again, then connect again.</p>
           <Button kind="primary" onClick={() => void flow().start()}>Connect again</Button>
         </div>
       ) : null}
@@ -245,9 +245,9 @@ function PhoneStep({ phone, state, onPair }: { phone: PhoneSummary; state: UsbSt
   const pairing = state.pairing ?? (since !== null && Date.now() - since < PAIRING_MS);
   return (
     <div className="usb-step" role="status">
-      {!phone.online ? <p><strong>Open Tappet on {phone.name} to finish.</strong></p> : null}
+      {!phone.online ? <p><strong>Open Phonepilot on {phone.name} to finish.</strong></p> : null}
       <p><strong>{finishOnPhone(phone.platform)}</strong></p>
-      <p className="muted">{pairing ? "The Tappet Keyboard is in pairing mode for 2 minutes." : "Pairing mode is off."}</p>
+      <p className="muted">{pairing ? "The Phonepilot Keyboard is in pairing mode for 2 minutes." : "Pairing mode is off."}</p>
       <Button kind="secondary" size="sm" onClick={onPair}>Turn on pairing mode again</Button>
     </div>
   );
@@ -276,9 +276,9 @@ function WifiForm({ ask, onJoin, onRescan }: { ask: { networks: WifiNetwork[] | 
     if (ok) onJoin(ssid, secure ? password : "");
   };
   return (
-    <form className="wifi-form" onSubmit={submit} aria-label="Wi-Fi for the Tappet Keyboard">
+    <form className="wifi-form" onSubmit={submit} aria-label="Wi-Fi for the Phonepilot Keyboard">
       <fieldset className="wifi-list" disabled={busy}>
-        <legend className="label">Choose the Wi-Fi network for the Tappet Keyboard</legend>
+        <legend className="label">Choose the Wi-Fi network for the Phonepilot Keyboard</legend>
         {nets.map((n) => (
           <label key={n.ssid} className="wifi-row">
             <input type="radio" name="wifi" value={n.ssid} checked={chosen === n.ssid} onChange={() => setPick(n.ssid)}
@@ -306,7 +306,7 @@ function WifiForm({ ask, onJoin, onRescan }: { ask: { networks: WifiNetwork[] | 
           <input type="password" value={password} maxLength={63} disabled={busy} autoComplete="off" onChange={(e) => setPassword(e.target.value)} />
         </label>
       ) : null}
-      <p className="muted">The Tappet Keyboard needs a 2.4 GHz network.</p>
+      <p className="muted">The Phonepilot Keyboard needs a 2.4 GHz network.</p>
       {ask.error ? <p className="inline-error" role="alert">{ask.error}</p> : null}
       {busy ? <p className="muted" role="status">Joining {ask.joining}…</p> : null}
       <div className="card-actions">

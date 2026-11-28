@@ -263,8 +263,8 @@ describe("reconnecting after phone_offline / bridge_offline", () => {
     expect(r.isError).toBeFalsy();
     expect(hub.commands.filter((c) => c.op === "tap")).toHaveLength(2);
     expect(slept).toContain(2000);
-    expect(notes).toEqual(["The Tappet Keyboard is reconnecting (bridge_offline); trying again in 2 s."]);
-    expect(text(r)).toContain("The Tappet Keyboard was reconnecting (bridge_offline) and came back after 2 s.");
+    expect(notes).toEqual(["The Phonepilot Keyboard is reconnecting (bridge_offline); trying again in 2 s."]);
+    expect(text(r)).toContain("The Phonepilot Keyboard was reconnecting (bridge_offline) and came back after 2 s.");
   });
 
   it("a Clicker that stays offline ends the run with a plain-English summary", async () => {
@@ -275,7 +275,7 @@ describe("reconnecting after phone_offline / bridge_offline", () => {
     const r = await call("tap", { x: 100, y: 200 });
     expect(r.isError).toBe(true);
     expect(slept).toEqual(BACKOFF);
-    const plain = "The Tappet Keyboard is offline (it did not come back within 44 s). Check that it is plugged in and on Wi-Fi, then try again.";
+    const plain = "The Phonepilot Keyboard is offline (it did not come back within 44 s). Check that it is plugged in and on Wi-Fi, then try again.";
     expect(ended).toEqual([plain]);
     expect(state.offline).toEqual({ code: "bridge_offline", summary: plain });
     expect(text(r)).toContain(plain);
@@ -292,10 +292,10 @@ describe("reconnecting after phone_offline / bridge_offline", () => {
     expect(hub.commands.filter((c) => c.op === "tap")).toHaveLength(1);
     expect(slept).toEqual([]);
     expect(notes).toEqual([]);
-    const plain = "The Tappet Keyboard isn't attached to this phone any more. Attach it and try again.";
+    const plain = "The Phonepilot Keyboard isn't attached to this phone any more. Attach it and try again.";
     expect(ended).toEqual([plain]);
     expect(state.offline).toEqual({ code: "needs_clicker", summary: plain });
-    expect(text(r)).toMatch(/^needs_clicker: The Tappet Keyboard isn't attached/);
+    expect(text(r)).toMatch(/^needs_clicker: The Phonepilot Keyboard isn't attached/);
     expect(text(r)).toContain("the Clicker serves iPhone now");
   });
 
@@ -311,7 +311,7 @@ describe("reconnecting after phone_offline / bridge_offline", () => {
     expect(r.isError).toBe(true);
     expect(after.hub.commands.filter((c) => c.op === "tap")).toHaveLength(1);
     expect(after.state.offline?.code).toBe("needs_clicker");
-    expect(ended).toEqual(Array(2).fill("The Tappet Keyboard isn't attached to this phone any more. Attach it and try again."));
+    expect(ended).toEqual(Array(2).fill("The Phonepilot Keyboard isn't attached to this phone any more. Attach it and try again."));
   });
 
   it("a cancel during a reconnect wait stops the retries: nothing more is sent", async () => {
@@ -681,8 +681,8 @@ describe("steps", () => {
     hub.onCommand = () => new HubError("bridge_offline", "gone");
     const r = await call("steps", { steps: [{ op: "key", key: "TAB" }, { op: "key", key: "TAB" }] });
     expect(r.isError).toBe(true);
-    expect(text(r)).toMatch(/^Steps: 1 failed · 2 not run\nbridge_offline: the Tappet Keyboard did not reconnect/);
-    expect(text(r)).toContain("The Tappet Keyboard is offline");
+    expect(text(r)).toMatch(/^Steps: 1 failed · 2 not run\nbridge_offline: the Phonepilot Keyboard did not reconnect/);
+    expect(text(r)).toContain("The Phonepilot Keyboard is offline");
     expect(state.offline?.code).toBe("bridge_offline");
   });
 
@@ -811,7 +811,7 @@ describe("the person's own actions on the phone", () => {
     expect(t).toContain("the person pressed Home");
     expect(t).toContain("the person pressed Cmd+a");
     expect(t).toContain("the person swiped from (256, 768) to (256, 256)");
-    expect(t).toContain("the person long-pressed at (256, 512) (the Tappet Keyboard did not do it)");
+    expect(t).toContain("the person long-pressed at (256, 512) (the Phonepilot Keyboard did not do it)");
     expect(t).toContain("look again (layout or screen) before your next tap");
     expect(t).toContain("Build on what they did rather than undoing it");
     // Drained: the next result says nothing more.
@@ -920,7 +920,7 @@ describe("wake_phone and unlock_phone", () => {
     });
     const r = await call("wake_phone");
     expect(text(r)).toMatch(/^phone_offline: /);
-    expect(text(r)).toContain("needs the Tappet app running and connected");
+    expect(text(r)).toContain("needs the Phonepilot app running and connected");
   });
 
   it("a hub without the routes says so instead of failing oddly", async () => {

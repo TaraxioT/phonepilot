@@ -88,7 +88,7 @@ export function AddPhoneSheet({ onClose }: { onClose: () => void }) {
       allDone && needsClicker ? (
         <>
           <Button kind="secondary" onClick={() => close(true)}>Open {phone?.name ?? "the phone"}</Button>
-          <Button kind="primary" onClick={attachNext}>Attach Tappet Keyboard</Button>
+          <Button kind="primary" onClick={attachNext}>Attach Phonepilot Keyboard</Button>
         </>
       ) : linked ? (
         <Button kind="primary" onClick={() => close(true)}>Open {phone?.name ?? "the phone"}</Button>
@@ -105,7 +105,7 @@ export function AddPhoneSheet({ onClose }: { onClose: () => void }) {
             </Suspense>
           ) : <div className="qr qr-loading" aria-hidden />}
           <p className="add-instruction">Scan with the phone's camera</p>
-          <p className="add-sub">Tappet opens and links by itself. On an iPhone, tap Open in Tappet.</p>
+          <p className="add-sub">Phonepilot opens and links by itself. On an iPhone, tap Open in Phonepilot.</p>
         </div>
         <div className="add-side">
           {created && phone ? (
@@ -121,7 +121,7 @@ export function AddPhoneSheet({ onClose }: { onClose: () => void }) {
             </label>
           ) : null}
           <SetupSteps phone={phone} steps={ADD_PHONE_STEPS} />
-          {allDone ? <p className="add-next" role="status">{phone?.name} is linked. Next: attach a Tappet Keyboard.</p> : null}
+          {allDone ? <p className="add-next" role="status">{phone?.name} is linked. Next: attach a Phonepilot Keyboard.</p> : null}
         </div>
       </div>
     </Sheet>

@@ -82,7 +82,7 @@
             android:foregroundServiceType="mediaProjection|specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps this phone linked to the user's own Tappet server so its AI can request on-demand screenshots and the screen layout of this phone, which the user's paired Bluetooth Tappet Keyboard then taps. No data is sent unless the AI asks during a task." />
+                android:value="Keeps this phone linked to the user's own Phonepilot server so its AI can request on-demand screenshots and the screen layout of this phone, which the user's paired Bluetooth Phonepilot Keyboard then taps. No data is sent unless the AI asks during a task." />
         </service>
 
         <!-- wake_req: turns the screen on (also over the lock screen) and asks for the unlock prompt, then finishes.

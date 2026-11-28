@@ -218,7 +218,7 @@ describe("runAgent", () => {
     });
     const { events, sink } = collect();
     const out = await runAgent(input, { hub, events: sink, signal: new AbortController().signal, queryImpl: q });
-    const plain = "The Tappet Keyboard isn't attached to this phone any more. Attach it and try again.";
+    const plain = "The Phonepilot Keyboard isn't attached to this phone any more. Attach it and try again.";
     expect(out).toMatchObject({ outcome: "failed", summary: plain });
     expect(events.at(-1)).toEqual({ type: "done", outcome: "failed", summary: plain });
     expect(events).not.toContainEqual({ type: "agent_text", text: "I will try again." });
@@ -234,7 +234,7 @@ describe("runAgent", () => {
     const p = runAgent(input, { hub: new FakeHub(), events: async () => {}, signal: ctl.signal, queryImpl: q });
     await new Promise((r) => setTimeout(r, 5));
     ctl.abort(new RunStop("clicker"));
-    expect(await p).toMatchObject({ outcome: "failed", summary: "The Tappet Keyboard can't reach this phone any more, so the task was stopped. Check the Keyboard, then try again." });
+    expect(await p).toMatchObject({ outcome: "failed", summary: "The Phonepilot Keyboard can't reach this phone any more, so the task was stopped. Check the Keyboard, then try again." });
   });
 
   it("an error result → done failed", async () => {

@@ -16,11 +16,11 @@ describe("Add phone", () => {
     await waitFor(() => expect(qr.getAttribute("data-value")).toMatch(new RegExp(`^${location.origin}/pair#p=${phoneId}&t=pt[0-9a-f]+$`)));
 
     const steps = await within(sheet).findByRole("list", { name: "Setup steps" });
-    await waitFor(() => expect(within(steps).getByRole("listitem", { name: "Linked to Tappet: waiting" })).toBeInTheDocument());
+    await waitFor(() => expect(within(steps).getByRole("listitem", { name: "Linked to Phonepilot: waiting" })).toBeInTheDocument());
 
     // The phone scans the code: PhoneBridge links, and the step ticks over the phone's UI socket.
     act(() => sim.scan(phoneId, "android"));
-    expect(await within(steps).findByRole("listitem", { name: "Linked to Tappet: done" })).toHaveTextContent("Linked as iQOO");
+    expect(await within(steps).findByRole("listitem", { name: "Linked to Phonepilot: done" })).toHaveTextContent("Linked as iQOO");
     expect(within(steps).getByRole("listitem", { name: "AI can see the screen: waiting" })).toBeInTheDocument();
     expect(within(sheet).getByRole("button", { name: "Open iQOO" })).toBeInTheDocument();
 
@@ -28,21 +28,21 @@ describe("Add phone", () => {
     expect(await within(steps).findByRole("listitem", { name: "AI can see the screen: done" })).toBeInTheDocument();
     act(() => sim.allowPermissions(phoneId));
     expect(await within(steps).findByRole("listitem", { name: "Notifications on: done" })).toBeInTheDocument();
-    expect(within(sheet).getByRole("status")).toHaveTextContent("iQOO is linked. Next: attach a Tappet Keyboard.");
+    expect(within(sheet).getByRole("status")).toHaveTextContent("iQOO is linked. Next: attach a Phonepilot Keyboard.");
 
     // The next step is the Clicker: the sheet stays on it instead of closing by itself.
     await new Promise((r) => setTimeout(r, 1_500));
     expect(screen.getByRole("dialog", { name: "Add phone" })).toBeInTheDocument();
-    await user.click(within(sheet).getByRole("button", { name: "Attach Tappet Keyboard" }));
+    await user.click(within(sheet).getByRole("button", { name: "Attach Phonepilot Keyboard" }));
     expect(screen.queryByRole("dialog", { name: "Add phone" })).not.toBeInTheDocument();
     expect(path()).toBe(`/phones/${phoneId}`);
-    const attach = await screen.findByRole("dialog", { name: "Attach Tappet Keyboard" });
-    expect(attach).toHaveTextContent(`Pick the Tappet Keyboard for iQOO.`);
+    const attach = await screen.findByRole("dialog", { name: "Attach Phonepilot Keyboard" });
+    expect(attach).toHaveTextContent(`Pick the Phonepilot Keyboard for iQOO.`);
     await user.click(within(attach).getByRole("button", { name: "Close" }));
     const composer = await screen.findByRole("region", { name: "Composer" });
-    expect(composer).toHaveTextContent("Attach a Tappet Keyboard so the AI can tap");
-    expect(within(composer).getByRole("button", { name: "Attach Tappet Keyboard" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /^iQOO, Ready, No Tappet Keyboard/ })).toBeInTheDocument();
+    expect(composer).toHaveTextContent("Attach a Phonepilot Keyboard so the AI can tap");
+    expect(within(composer).getByRole("button", { name: "Attach Phonepilot Keyboard" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^iQOO, Ready, No Phonepilot Keyboard/ })).toBeInTheDocument();
     expect(screen.getByText("Setup: AI can see the screen")).toBeInTheDocument();
   });
 
@@ -59,7 +59,7 @@ describe("Add phone", () => {
       sim.allowScreen(phoneId);
       sim.allowPermissions(phoneId);
     });
-    await within(sheet).findByRole("button", { name: "Attach Tappet Keyboard" });
+    await within(sheet).findByRole("button", { name: "Attach Phonepilot Keyboard" });
     await user.click(within(sheet).getByRole("button", { name: "Open iQOO" }));
     expect(path()).toBe(`/phones/${phoneId}`);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -77,7 +77,7 @@ describe("Add phone", () => {
     await user.type(name, "Work phone{Enter}");
     await waitFor(() => expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ name: "Work phone" }));
     act(() => sim.scan(db.phones[0]!.id, "ios"));
-    expect(await within(sheet).findByRole("listitem", { name: "Linked to Tappet: done" })).toHaveTextContent("Linked as Work phone");
+    expect(await within(sheet).findByRole("listitem", { name: "Linked to Phonepilot: done" })).toHaveTextContent("Linked as Work phone");
   });
 
   it("Cancel before the phone scans removes the half-added phone", async () => {

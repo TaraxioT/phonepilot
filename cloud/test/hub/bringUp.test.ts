@@ -112,13 +112,13 @@ describe("PUT /api/phones/:phoneId/passcode", () => {
   it("older firmware → 422; no Clicker → needs_clicker; Clicker offline → bridge_offline; a refused ack → 500; bad body → 400", async () => {
     const old = await unattendedRig("android", { fw: "0.3.4" });
     await expectError(await put(`/api/phones/${old.phoneId}/passcode`, { passcode: "1234" }), 422, "unsupported_on_platform",
-      "Update the Tappet Keyboard to 0.3.5 so it can unlock this phone.");
+      "Update the Phonepilot Keyboard to 0.3.5 so it can unlock this phone.");
     expect(clickerCmds(old.bridge).filter((c) => c.op === "set_secret")).toEqual([]);
     const solo = await (await apiPost("/api/phones", { name: "Solo" })).json() as { phoneId: string };
     await expectError(await put(`/api/phones/${solo.phoneId}/passcode`, { passcode: "1234" }), 409, "needs_clicker");
     const r = await unattendedRig("android");
     r.ackErr.fn = (c) => (c.op === "set_secret" ? "internal" : undefined);
-    await expectError(await put(`/api/phones/${r.phoneId}/passcode`, { passcode: "1234" }), 500, "internal", "The Tappet Keyboard couldn't save the unlock code. Try again.");
+    await expectError(await put(`/api/phones/${r.phoneId}/passcode`, { passcode: "1234" }), 500, "internal", "The Phonepilot Keyboard couldn't save the unlock code. Try again.");
     await expectError(await put(`/api/phones/${r.phoneId}/passcode`, { passcode: "ü" }), 400, "bad_request");
     r.bridge.ws.close();
     await waitFor(async () => !(await r.hub.status()).bridge.online);
@@ -158,7 +158,7 @@ describe("unlock and the attempt limit", () => {
     const r = await unattendedRig("ios");
     const name = await phoneName(r);
     await expectError(await apiPost(`/api/phones/${r.phoneId}/unlock`), 409, "phone_locked",
-      `${name} is locked and the Tappet Keyboard has no unlock code for it. Save one on the website, or unlock it by hand.`);
+      `${name} is locked and the Phonepilot Keyboard has no unlock code for it. Save one on the website, or unlock it by hand.`);
     expect(clickerCmds(r.bridge)).toEqual([]);
   });
 
@@ -201,17 +201,17 @@ describe("POST …/lock", () => {
 describe("bring-up (POST …/wake)", () => {
   it("preconditions keep their sentences: no Clicker, Clicker offline, Clicker not connected over Bluetooth", async () => {
     const solo = await (await apiPost("/api/phones", { name: "Solo2" })).json() as { phoneId: string };
-    await expectError(await apiPost(`/api/phones/${solo.phoneId}/wake`), 409, "needs_clicker", "Attach a Tappet Keyboard so the AI can work on this phone.");
+    await expectError(await apiPost(`/api/phones/${solo.phoneId}/wake`), 409, "needs_clicker", "Attach a Phonepilot Keyboard so the AI can work on this phone.");
     const r = await unattendedRig("android");
     r.bridge.send({ t: "evt", kind: "ble_disconnected" });
     await waitFor(async () => !(await phoneStatus(r)).clickerConnected);
     const name = await phoneName(r);
     await expectError(await apiPost(`/api/phones/${r.phoneId}/wake`), 503, "bridge_offline",
-      `The Tappet Keyboard isn't connected to ${name} over Bluetooth. Keep it close to the phone, then try again.`);
+      `The Phonepilot Keyboard isn't connected to ${name} over Bluetooth. Keep it close to the phone, then try again.`);
     r.bridge.ws.close();
     await waitFor(async () => !(await r.hub.status()).bridge.online);
     await expectError(await apiPost(`/api/phones/${r.phoneId}/wake`), 503, "bridge_offline",
-      "The Tappet Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again.");
+      "The Phonepilot Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again.");
   });
 
   it("Android already on and unlocked: no Clicker command, no waking, one live frame", async () => {
@@ -260,7 +260,7 @@ describe("bring-up (POST …/wake)", () => {
     await waitFor(async () => (await phoneStatus(r)).screen === "locked");
     const name = await phoneName(r);
     await expectError(await apiPost(`/api/phones/${r.phoneId}/wake`), 409, "phone_locked",
-      `${name} is locked and the Tappet Keyboard has no unlock code for it. Save one on the website, or unlock it by hand.`);
+      `${name} is locked and the Phonepilot Keyboard has no unlock code for it. Save one on the website, or unlock it by hand.`);
     bot.sendState({ screenOn: true, locked: true, secure: false });
     await waitFor(async () => (await phoneStatus(r)).screen === "locked");
     r.ackErr.fn = (c) => { if (c.op === "swipe") setTimeout(() => bot.sendState({ screenOn: true, locked: false, secure: false }), 20); return undefined; };
@@ -285,7 +285,7 @@ describe("bring-up (POST …/wake)", () => {
     const r = await unattendedRig("ios", { secrets: true });
     const name = await phoneName(r);
     await expectError(await apiPost(`/api/phones/${r.phoneId}/wake`), 503, "phone_offline",
-      `${name} can't start showing its screen by itself yet. Start it once by hand in the Tappet app, then choose Teach on the website.`);
+      `${name} can't start showing its screen by itself yet. Start it once by hand in the Phonepilot app, then choose Teach on the website.`);
     expect(ops(r)).toEqual([]);
   });
 
@@ -310,7 +310,7 @@ describe("bring-up (POST …/wake)", () => {
     expect(ops(r).filter((o) => o !== "set_secret")).toEqual(["key:RIGHT", "key:h+GUI", "key:ESC", "key:ESC", "type_secret",
       "key:h+GUI", "key:ESC", "key:ESC", "key: +GUI", "type", "key:ENTER", "tap", "key:h+GUI", "key:ESC", "key:ESC"]);
     expect(clickerCmds(r.bridge).find((c) => c.op === "type_secret")).toMatchObject({ enter: false });
-    expect(clickerCmds(r.bridge).find((c) => c.op === "type")).toMatchObject({ text: "Tappet" });
+    expect(clickerCmds(r.bridge).find((c) => c.op === "type")).toMatchObject({ text: "Phonepilot" });
     await waitFor(() => rec.cleared());
     expect(rec.steps).toEqual(["waking", "unlocking", "opening_app", "starting_share", "checking"]);
   });
@@ -355,7 +355,7 @@ describe("bring-up (POST …/wake)", () => {
       return undefined;
     };
     await expectError(await apiPost(`/api/phones/${r.phoneId}/wake`), 503, "phone_offline",
-      `${name} didn't start showing its screen. Open Tappet on it and tap Show screen to the AI.`);
+      `${name} didn't start showing its screen. Open Phonepilot on it and tap Show screen to the AI.`);
     expect(ops(r)).toEqual(["key:RIGHT", "key:h+GUI", "key:ESC", "key:ESC", "key: +GUI", "type", "key:ENTER", "tap", "key:h+GUI", "key:ESC", "key:ESC", "key: +GUI", "type", "key:ENTER", "tap"]);
   });
 
@@ -370,7 +370,7 @@ describe("bring-up (POST …/wake)", () => {
     expect(ops(r).filter((o) => o !== "set_secret")).toEqual(["key:RIGHT", "consumer:HOME", "swipe", "type_secret"]);
     expect(clickerCmds(r.bridge).find((c) => c.op === "type_secret")).toMatchObject({ enter: false });
     const q = await unattendedRig("android");
-    await expectError(await apiPost(`/api/phones/${q.phoneId}/wake`), 503, "phone_offline", "The phone isn't connected. Open Tappet on it.");
+    await expectError(await apiPost(`/api/phones/${q.phoneId}/wake`), 503, "phone_offline", "The phone isn't connected. Open Phonepilot on it.");
     expect(ops(q)).toEqual(["key:RIGHT"]);
   });
 
@@ -434,8 +434,8 @@ describe("POST …/learn-share (iPhone, while sharing)", () => {
     const r = await unattendedRig("ios");
     const bot = await openPhoneBot(r, "ios");
     let phase: "app" | "sheet" | "closed" = "app";
-    bot.ocr = () => (phase === "app" ? [box("Tappet", 0.1, 0.1), box("Stop sharing", 0.3, 0.32)]
-      : phase === "sheet" ? [box("Screen Sharing", 0.35, 0.457), box("Tappet", 0.31, 0.508), box("Stop Sharing", 0.379, 0.578)] : []);
+    bot.ocr = () => (phase === "app" ? [box("Phonepilot", 0.1, 0.1), box("Stop sharing", 0.3, 0.32)]
+      : phase === "sheet" ? [box("Screen Sharing", 0.35, 0.457), box("Phonepilot", 0.31, 0.508), box("Stop Sharing", 0.379, 0.578)] : []);
     r.ackErr.fn = (c) => {
       if (c.op === "tap" && phase === "app") phase = "sheet";
       else if (c.op === "key" && c.key === "h" && phase === "sheet") phase = "closed";
@@ -500,7 +500,7 @@ describe("POST …/learn-share (iPhone, while sharing)", () => {
     const bot = await openPhoneBot(r, "ios");
     bot.ocr = () => [box("Settings", 0.1, 0.1)];
     await expectError(await apiPost(`/api/phones/${r.phoneId}/learn-share`), 404, "not_found",
-      `Couldn't find the Stop sharing button in the Tappet app on ${name}. Check that it is showing its screen and the Tappet app is up to date, or mark the Start Sharing button by hand on the website.`);
+      `Couldn't find the Stop sharing button in the Phonepilot app on ${name}. Check that it is showing its screen and the Phonepilot app is up to date, or mark the Start Sharing button by hand on the website.`);
     bot.ocr = () => [box("Stop sharing", 0.3, 0.6)];
     await expectError(await apiPost(`/api/phones/${r.phoneId}/learn-share`), 404, "not_found",
       `Couldn't find the Stop Sharing button of the iPhone's screen sharing sheet on ${name} after tapping Stop sharing. Mark the Start Sharing button by hand on the website.`);
@@ -595,7 +595,7 @@ describe("the unlock code goes only where it should (reported state)", () => {
     r.ackErr.fn = (c) => (c.op === "type_secret" ? "bad_command" : undefined);
     const name = await phoneName(r);
     await expectError(await apiPost(`/api/phones/${r.phoneId}/unlock`), 409, "phone_locked",
-      `The Tappet Keyboard is connected to another phone right now, so it didn't type the unlock code on ${name}. Try again in a moment, or tap Use it here on ${name}.`);
+      `The Phonepilot Keyboard is connected to another phone right now, so it didn't type the unlock code on ${name}. Try again in a moment, or tap Use it here on ${name}.`);
   });
 });
 
@@ -605,7 +605,7 @@ describe("blind paths: the go-home key first, no SPACE, a code that needs ENTER 
     await put(`/api/phones/${r.phoneId}/passcode`, { passcode: "pass1234" });
     const name = await phoneName(r);
     const needsScreen = `The unlock code for ${name} is only typed when its lock screen can be seen, so use Unlock once its screen shows.`;
-    await expectError(await apiPost(`/api/phones/${r.phoneId}/wake`), 503, "phone_offline", `The phone isn't connected. Open Tappet on it. ${needsScreen}`);
+    await expectError(await apiPost(`/api/phones/${r.phoneId}/wake`), 503, "phone_offline", `The phone isn't connected. Open Phonepilot on it. ${needsScreen}`);
     await expectError(await apiPost(`/api/phones/${r.phoneId}/unlock`), 409, "phone_locked", needsScreen);
     expect(ops(r).filter((o) => o !== "set_secret")).toEqual(["key:RIGHT"]);
     // Saved before the ENTER bit existed (not known): the same.
@@ -682,7 +682,7 @@ describe("iPhone: Start Broadcast only once its sheet is up, never while sharing
     await apiPost(`/api/phones/${r.phoneId}/learn-share`, { x: 0.4, y: 0.8 });
     const name = await phoneName(r);
     await expectError(await apiPost(`/api/phones/${r.phoneId}/wake`), 503, "phone_offline",
-      `${name} didn't offer to start showing its screen. In the Tappet app on it, check that Start sharing when Tappet opens is on, or open Tappet on it once by hand.`);
+      `${name} didn't offer to start showing its screen. In the Phonepilot app on it, check that Start sharing when Phonepilot opens is on, or open Phonepilot on it once by hand.`);
     expect(ops(r)).toEqual(["key:RIGHT", "key:h+GUI", "key:ESC", "key:ESC", "key: +GUI", "type", "key:ENTER", "key:h+GUI", "key:ESC", "key:ESC", "key: +GUI", "type", "key:ENTER"]);
   });
 });
@@ -697,7 +697,7 @@ describe("Stop and the bring-up", () => {
     await waitFor(async () => (await r.hub.status()).bringUp?.step === "opening_app");
     const t0 = Date.now();
     await r.hub.stop();
-    await expectError(await wake, 409, "paused", `Tappet stopped waking ${name}.`);
+    await expectError(await wake, 409, "paused", `Phonepilot stopped waking ${name}.`);
     expect(Date.now() - t0).toBeLessThan(2_000);
     await sleep(50);
     expect(ops(r)).not.toContain("tap");
@@ -755,7 +755,7 @@ describe("nothing slips into a bring-up", () => {
     };
     const res = await apiPost(`/api/phones/${r.phoneId}/wake`);
     expect(res.status, await res.clone().text()).toBe(200);
-    await expectError(await person!, 429, "busy", `Tappet is waking ${name}. Try again in a moment.`);
+    await expectError(await person!, 429, "busy", `Phonepilot is waking ${name}. Try again in a moment.`);
     expect((await ai!).ok).toBe(true);
     expect(ops(r).filter((o) => o !== "set_secret")).toEqual(["key:RIGHT", "consumer:HOME", "swipe", "type_secret", "tap"]);
     // Afterwards the owner's commands go through again.

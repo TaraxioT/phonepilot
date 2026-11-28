@@ -7,11 +7,11 @@
 namespace statuspage {
 
 struct Snapshot {
-  std::string name;        // live Bluetooth name, e.g. "Tappet Keyboard F429-A"
+  std::string name;        // live Bluetooth name, e.g. "Phonepilot Keyboard F429-A"
   std::string fw;          // FW_VERSION
   std::string mode;        // pointer mode: touch | abs_mouse | rel_mouse
   bool wifi = false;
-  std::string ssid, ip, host;  // host: the mDNS name without ".local", e.g. "tappet-f429"
+  std::string ssid, ip, host;  // host: the mDNS name without ".local", e.g. "phonepilot-f429"
   int rssi = 0;
   std::string server;      // unset | connecting | online | failed
   std::string serverHost, rig;

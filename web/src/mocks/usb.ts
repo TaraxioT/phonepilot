@@ -34,10 +34,10 @@ export class SimUsbClicker implements SetupLink {
     readonly plug: UsbPlug, private readonly speed = 1) {
     const known = plug === "known" ? db.clickers[0] : undefined;
     const hex = known?.name.match(/([0-9A-F]{4})$/)?.[1] ?? "7E09";
-    // A new Keyboard runs fw 0.3.6 and calls itself "Tappet Keyboard XXXX"; a known one is still on 0.3.4 ("Clicker-XXXX").
-    const fw = plug === "old" ? "0.3.0" : known ? "0.3.4" : "0.3.6";
+    // A new Keyboard runs fw 0.3.7 and calls itself "Phonepilot Keyboard XXXX"; a known one is still on 0.3.4 ("Clicker-XXXX").
+    const fw = plug === "old" ? "0.3.0" : known ? "0.3.4" : "0.3.7";
     this.st = { fw, mode: "touch", wifi: known ? "failed" : "unset", server: known ? "unreachable" : "unset",
-      bleConnected: false, name: fw === "0.3.6" ? `Tappet Keyboard ${hex}` : `Clicker-${hex}`, pairing: false,
+      bleConnected: false, name: fw === "0.3.7" ? `Phonepilot Keyboard ${hex}` : `Clicker-${hex}`, pairing: false,
       ...(known ? { rigId: known.id, ssid: "Old network", err: "no_ap" } : {}) };
     if (known) {
       known.online = false;
@@ -92,7 +92,7 @@ export class SimUsbClicker implements SetupLink {
           if (!c || (c.bridgeToken && c.bridgeToken !== cmd.bridgeToken)) return this.emit({ server: "auth_failed", err: "auth" });
           c.online = true;
           c.fw = this.st.fw;
-          c.name = clickerNameFrom(this.st.name) ?? "Tappet Keyboard";
+          c.name = clickerNameFrom(this.st.name) ?? "Phonepilot Keyboard";
           c.lastSeen = this.db.now();
           this.emit({ server: "online" }, ["err"]);
           this.hubs.pushStatus(c.id);

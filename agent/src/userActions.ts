@@ -85,7 +85,7 @@ export function commandText(cmd: OwnerAction["cmd"], view: { w: number; h: numbe
  * the run's view, the space the AI's own coordinates use.
  */
 export function ownerActionsText(actions: OwnerAction[], view: { w: number; h: number } | undefined, now = Date.now()): string {
-  const lines = actions.map((a) => `- ${agoText(now - a.ts)} the person ${commandText(a.cmd, view)}${a.ok ? "" : " (the Tappet Keyboard did not do it)"}`);
+  const lines = actions.map((a) => `- ${agoText(now - a.ts)} the person ${commandText(a.cmd, view)}${a.ok ? "" : " (the Phonepilot Keyboard did not do it)"}`);
   return [
     `The person is using this phone alongside you, from the website. Since your last request they did this${view ? ` (px of the ${view.w}×${view.h} view)` : ""}:`,
     ...lines,

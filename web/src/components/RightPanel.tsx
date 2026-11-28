@@ -19,16 +19,16 @@ function ClickerCard({ phone, onAttach, onUsb }: { phone: PhoneSummary; onAttach
   const detach = useDetach(phone.id);
   const [confirm, setConfirm] = useState(false);
   const c = phone.clicker;
-  const name = c.name ?? "Tappet Keyboard";
+  const name = c.name ?? "Phonepilot Keyboard";
   const kind = phone.platform === "ios" ? "iPhones" : "Android phones";
   let glyph: "attached" | "elsewhere" | "none" = "none";
-  let title = "No Tappet Keyboard";
+  let title = "No Phonepilot Keyboard";
   let line: { text: string; tone?: "warning" | "danger" | "working" } | null = null;
   let actions: "attach" | "detach" | "use+detach" | null = null;
   let attaching = false;
   switch (c.state) {
     case "none":
-      line = { text: "The AI needs a Tappet Keyboard to tap and type on this phone." };
+      line = { text: "The AI needs a Phonepilot Keyboard to tap and type on this phone." };
       actions = "attach";
       break;
     case "pending":
@@ -40,8 +40,8 @@ function ClickerCard({ phone, onAttach, onUsb }: { phone: PhoneSummary; onAttach
     case "here":
       glyph = "attached";
       title = name;
-      if (!c.online) line = { text: "The Tappet Keyboard is offline. Check that it is plugged in and on Wi-Fi.", tone: "danger" };
-      else if (!c.connected) line = { text: `Not connected. Open Tappet on ${phone.name}.`, tone: "warning" };
+      if (!c.online) line = { text: "The Phonepilot Keyboard is offline. Check that it is plugged in and on Wi-Fi.", tone: "danger" };
+      else if (!c.connected) line = { text: `Not connected. Open Phonepilot on ${phone.name}.`, tone: "warning" };
       else line = { text: "Ready" };
       actions = "detach";
       break;
@@ -54,15 +54,15 @@ function ClickerCard({ phone, onAttach, onUsb }: { phone: PhoneSummary; onAttach
   }
   const update = c.updateTo
     ? c.state === "elsewhere"
-      ? `Update the Tappet Keyboard to ${c.updateTo} to switch between two ${kind}.`
-      : `Update the Tappet Keyboard to ${c.updateTo} to attach it from inside Tappet. Until then, attach it in the iPhone's Settings → Bluetooth.`
+      ? `Update the Phonepilot Keyboard to ${c.updateTo} to switch between two ${kind}.`
+      : `Update the Phonepilot Keyboard to ${c.updateTo} to attach it from inside Phonepilot. Until then, attach it in the iPhone's Settings → Bluetooth.`
     : null;
   const error = use.error ?? detach.error;
   // The other way forward: the Clicker plugged into this computer (pending attach, or attached but offline).
   const usb = usbSupported() && (c.state === "pending" || (c.state === "here" && !c.online));
 
   return (
-    <Card label="Tappet Keyboard" className="clicker-card">
+    <Card label="Phonepilot Keyboard" className="clicker-card">
       <div className="clicker-head">
         <ClickerGlyph state={glyph} size={24} />
         <div>
@@ -78,7 +78,7 @@ function ClickerCard({ phone, onAttach, onUsb }: { phone: PhoneSummary; onAttach
       {update ? <p className="clicker-update">{update}</p> : null}
       {error ? <p className="inline-error" role="alert">{errorText(error)}</p> : null}
       <div className="card-actions">
-        {actions === "attach" ? <Button kind="primary" size="sm" onClick={onAttach}>Attach Tappet Keyboard</Button> : null}
+        {actions === "attach" ? <Button kind="primary" size="sm" onClick={onAttach}>Attach Phonepilot Keyboard</Button> : null}
         {usb ? <Button kind={c.state === "pending" ? "secondary" : "primary"} size="sm" onClick={onUsb}>Set up over USB</Button> : null}
         {actions === "use+detach" && !(update && c.state === "elsewhere") ? (
           <Button kind="primary" size="sm" busy={use.isPending} onClick={() => use.mutate()}>{use.isPending ? "Switching to this phone…" : "Use it here"}</Button>
@@ -88,13 +88,13 @@ function ClickerCard({ phone, onAttach, onUsb }: { phone: PhoneSummary; onAttach
         ) : null}
       </div>
       {confirm ? (
-        <Sheet title="Detach the Tappet Keyboard?" onClose={() => setConfirm(false)} footer={
+        <Sheet title="Detach the Phonepilot Keyboard?" onClose={() => setConfirm(false)} footer={
           <>
             <Button kind="secondary" onClick={() => setConfirm(false)}>Cancel</Button>
             <Button kind="danger" busy={detach.isPending} onClick={() => detach.mutate(undefined, { onSettled: () => setConfirm(false) })}>Detach</Button>
           </>
         }>
-          <p>The AI can't tap on this phone until you attach a Tappet Keyboard again. The Keyboard stays paired, so that's quick.</p>
+          <p>The AI can't tap on this phone until you attach a Phonepilot Keyboard again. The Keyboard stays paired, so that's quick.</p>
         </Sheet>
       ) : null}
     </Card>
@@ -123,8 +123,8 @@ function Details({ phone }: { phone: PhoneSummary }) {
         <div className="details-body">
           <dl className="facts">
             <dt>Kind</dt><dd>{platformName(phone)}</dd>
-            {appVer ? <><dt>Tappet</dt><dd>{appVer}</dd></> : null}
-            {phone.clicker.fw ? <><dt>Tappet Keyboard version</dt><dd>{phone.clicker.fw}</dd></> : null}
+            {appVer ? <><dt>Phonepilot</dt><dd>{appVer}</dd></> : null}
+            {phone.clicker.fw ? <><dt>Phonepilot Keyboard version</dt><dd>{phone.clicker.fw}</dd></> : null}
             <dt>Last seen</dt><dd>{phone.online ? "Now" : phone.lastSeen ? clockTime(phone.lastSeen) : "Not yet"}</dd>
           </dl>
           <form className="rename" onSubmit={(e) => {
@@ -154,7 +154,7 @@ function Details({ phone }: { phone: PhoneSummary }) {
             })}>Remove phone</Button>
           </>
         }>
-          <p>{phone.name} stops working with Tappet. Its tasks stay in History. To use it again, add it again.</p>
+          <p>{phone.name} stops working with Phonepilot. Its tasks stay in History. To use it again, add it again.</p>
           {remove.error ? <p className="inline-error" role="alert">{errorText(remove.error)}</p> : null}
         </Sheet>
       ) : null}

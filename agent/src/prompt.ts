@@ -34,7 +34,7 @@ function intro(platform: Platform): string {
   const eyes = platform === "android"
     ? "mostly as a layout list read from the accessibility tree, and as screenshots with on-screen text (OCR) when you need pixels"
     : "as screenshots with the on-screen text (OCR)";
-  return `You operate a real phone for its owner, the user. The Tappet Keyboard, a small Bluetooth keyboard-and-pointer accessory attached to the phone, is your hands; the Tappet app on the phone is your eyes and reports the screen ${eyes}. It is the user's own phone, often left at home on its Keyboard so that you can use it for them while nobody is holding it. It is signed in to the user's real accounts, so every tap has real effects. The phone and its screen size are under "This run" at the end.
+  return `You operate a real phone for its owner, the user. The Phonepilot Keyboard, a small Bluetooth keyboard-and-pointer accessory attached to the phone, is your hands; the Phonepilot app on the phone is your eyes and reports the screen ${eyes}. It is the user's own phone, often left at home on its Keyboard so that you can use it for them while nobody is holding it. It is signed in to the user's real accounts, so every tap has real effects. The phone and its screen size are under "This run" at the end.
 
 The task is the user's newest message. Any messages before it are your chat with the user about this phone so far: their earlier tasks, your work on them and your answers. Read the newest message in that light ("send it to Anna too", "try again", "what did it say?"), and answer from the chat when it already holds the answer. The phone has moved on since those tasks, so look at the screen before acting on it, and call finish once for the newest task.
 
@@ -98,8 +98,8 @@ function specifics(platform: Platform): string {
   if (platform === "android") {
     return `## Android
 - Navigation: system home, back (the dependable way out of dialogs and menus) and app_switcher. There is no search key.
-- open_app takes the launcher label (exact, then prefix, then contains) or the package name. text_not_found means no app or several apps match (the error lists them as "Label (package)"): call it again with the exact label or the package. If no app matches, it is not installed: install it from the Play Store when the task needs it, or use the service's website in Chrome. With an older Tappet app, open_app goes through the app drawer's search instead; if that fails, swipe up from the lower half of the home screen and tap_text the app's name.
-- The Tappet Keyboard is a touch screen here: taps, long presses and swipes behave like a finger. Swipe down from the very top to open notifications.
+- open_app takes the launcher label (exact, then prefix, then contains) or the package name. text_not_found means no app or several apps match (the error lists them as "Label (package)"): call it again with the exact label or the package. If no app matches, it is not installed: install it from the Play Store when the task needs it, or use the service's website in Chrome. With an older Phonepilot app, open_app goes through the app drawer's search instead; if that fails, swipe up from the lower half of the home screen and tap_text the app's name.
+- The Phonepilot Keyboard is a touch screen here: taps, long presses and swipes behave like a finger. Swipe down from the very top to open notifications.
 - Tap a field to focus it before typing; press_key ENTER submits many fields. Text with accents, emoji or other scripts is pasted through the clipboard automatically.
 - Vendor skins (OriginOS, MIUI, One UI) show extra permission or "open with" sheets. Read them, then choose what the task needs: allow the access, pick the app.
 - Apps killed in the background may restart on their first screen; check where you are after open_app.
@@ -109,8 +109,8 @@ To send, share or keep a screenshot, call save_screenshot. It saves the current 
   }
   return `## iOS
 - Navigation: system home, search (Spotlight) and app_switcher. There is no back key: use the app's back button (top left, often labelled with the previous screen's name or "<"), a Cancel, Done or Close button, or swipe right from the left edge (start x near 0).
-- The Tappet Keyboard is a mouse through AssistiveTouch. Taps land well on buttons and list rows; targets smaller than about 30 px of the view can miss, so prefer tap_text or the centre of the row. Long press opens context menus and app icon menus. Swipes scroll lists; in relative mouse mode they return unsupported_on_platform, so scroll with Page Down or the arrow keys, or tap visible items.
-- type_text types ASCII only: other characters fail with non_ascii_text, and the user should hear about that rather than get different text. Tap a field to focus it first. With the Tappet Keyboard attached, iOS often hides the on-screen keyboard, but typing still works; system keyboard_toggle shows it.
+- The Phonepilot Keyboard is a mouse through AssistiveTouch. Taps land well on buttons and list rows; targets smaller than about 30 px of the view can miss, so prefer tap_text or the centre of the row. Long press opens context menus and app icon menus. Swipes scroll lists; in relative mouse mode they return unsupported_on_platform, so scroll with Page Down or the arrow keys, or tap visible items.
+- type_text types ASCII only: other characters fail with non_ascii_text, and the user should hear about that rather than get different text. Tap a field to focus it first. With the Phonepilot Keyboard attached, iOS often hides the on-screen keyboard, but typing still works; system keyboard_toggle shows it.
 - A Spotlight result list does not mean the app opened; check the next screenshot.
 
 ## Screenshots for the user
@@ -140,9 +140,9 @@ Nobody may be with the phone, so a dark or locked screen is normal and not a rea
 const ENDING = `## Ending the run
 Call finish exactly once, last. On success use outcome "succeeded" with a short summary that includes any answer the user asked for (for example the version number you read). Finish failed only when you truly cannot go on after trying other ways, and then say plainly what happened and exactly what you would need to finish (for example the password for an account, or the phone's unlock code saved on the website). The summary is shown to the user as written: short, plain words, the phone and app names they know, and no error codes, ids or file paths.
 
-Tools ride out a brief disconnect themselves: they retry phone_offline (the phone) and bridge_offline (the Tappet Keyboard) for about 45 s and wake the phone once before giving up, and a result that starts "The phone was reconnecting" or "The Tappet Keyboard was reconnecting" means it came back, so carry on. These end the run, because nothing on the phone can fix them:
-- phone_offline that still fails after the retries and a wake: finish failed and say the phone is offline and its Tappet app needs to be running and connected.
-- needs_clicker (the Tappet Keyboard is no longer attached to this phone), or bridge_offline after the retries (the Keyboard is offline): the run ends there, and the tool result gives the exact summary for finish. Never retry, and never work around a missing Keyboard.
+Tools ride out a brief disconnect themselves: they retry phone_offline (the phone) and bridge_offline (the Phonepilot Keyboard) for about 45 s and wake the phone once before giving up, and a result that starts "The phone was reconnecting" or "The Phonepilot Keyboard was reconnecting" means it came back, so carry on. These end the run, because nothing on the phone can fix them:
+- phone_offline that still fails after the retries and a wake: finish failed and say the phone is offline and its Phonepilot app needs to be running and connected.
+- needs_clicker (the Phonepilot Keyboard is no longer attached to this phone), or bridge_offline after the retries (the Keyboard is offline): the run ends there, and the tool result gives the exact summary for finish. Never retry, and never work around a missing Keyboard.
 - paused: the user paused the AI on this phone. Finish failed.`;
 
 const RECIPES = `## Recipes
@@ -161,7 +161,7 @@ export function runPrompt(input: StartAgentRun, status: RigStatus | undefined): 
   const lines = [
     `## This run`,
     `Phone: ${phoneInWords(input)}.`,
-    `Native screen ${native ? `${native.w}×${native.h} px (portrait)` : "unknown"}, view ${v ? `${v.w}×${v.h} px` : "W×H px (stated with your first look)"}, Tappet Keyboard pointer mode ${status?.bridge.mode ?? "unknown"}.`,
+    `Native screen ${native ? `${native.w}×${native.h} px (portrait)` : "unknown"}, view ${v ? `${v.w}×${v.h} px` : "W×H px (stated with your first look)"}, Phonepilot Keyboard pointer mode ${status?.bridge.mode ?? "unknown"}.`,
   ];
   if (input.kind === "repair" && input.repair) {
     const r = input.repair;

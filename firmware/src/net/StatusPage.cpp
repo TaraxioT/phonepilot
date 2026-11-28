@@ -10,7 +10,7 @@ namespace {
 // Self-refreshing page: polls /status.json every 2 s and writes values with textContent only (no HTML from data).
 const char kPage[] PROGMEM = R"HTML(<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tappet Keyboard status</title>
+<title>Phonepilot Keyboard status</title>
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--ink:#14171c;--mute:#5b6472;--line:#e3e6eb;--ok:#14a05a;--warn:#c98a04;--bad:#d93844}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1216;--card:#181c22;--ink:#e8ebf0;--mute:#9aa3b1;--line:#262c35}}
@@ -24,7 +24,7 @@ main{max-width:560px;margin:0 auto;padding:20px 16px}h1{font-size:20px;margin:0 
 .ok{background:var(--ok)}.warn{background:var(--warn)}.bad{background:var(--bad)}
 small{color:var(--mute)}
 </style></head><body><main>
-<h1 id="name">Tappet Keyboard</h1><p id="sub">Loading…</p><div id="banner">Checking…</div>
+<h1 id="name">Phonepilot Keyboard</h1><p id="sub">Loading…</p><div id="banner">Checking…</div>
 <div class="card" id="rows"></div>
 <p><small>Refreshes every 2 seconds. <a href="/status.json">status.json</a></small></p>
 </main><script>
@@ -56,7 +56,7 @@ row('Rig',s.server.rig||'—'),
 row('Uptime',up(s.system.upS)),
 row('Memory',Math.round(s.system.heap/1024)+' KB free',null,'lowest '+Math.round(s.system.minHeap/1024)+' KB')];
 $('rows').replaceChildren(...rows)}
-catch(e){$('banner').textContent='Tappet Keyboard not reachable';$('banner').style.background='var(--bad)'}}
+catch(e){$('banner').textContent='Phonepilot Keyboard not reachable';$('banner').style.background='var(--bad)'}}
 tick();setInterval(tick,2000);
 </script></body></html>)HTML";
 

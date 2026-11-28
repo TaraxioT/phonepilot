@@ -224,7 +224,7 @@ describe("RunnerClient", () => {
     ws().deliver({ t: "start", run: run({ runId: "run_a", rigId: "rig_1", phoneId: "ph_1", phoneName: "iQOO" }) });
     ws().deliver({ t: "start", run: run({ runId: "run_b", rigId: "rig_1", phoneId: "ph_2", phoneName: "iPhone" }) });
     expect(ws().messages.at(-1)).toEqual({ t: "rejected", runId: "run_b", error: "busy",
-      detail: 'run run_a is using the Tappet Keyboard on "iQOO"; a Keyboard works on one phone at a time' });
+      detail: 'run run_a is using the Phonepilot Keyboard on "iQOO"; a Keyboard works on one phone at a time' });
     ws().deliver({ t: "start", run: run({ runId: "run_c", rigId: "rig_2", phoneId: "ph_3", phoneName: "Pixel" }) });
     expect(ws().messages.at(-1)).toEqual({ t: "accepted", runId: "run_c" });
     expect(started.map((s) => s.input.runId)).toEqual(["run_a", "run_c"]);

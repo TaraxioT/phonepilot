@@ -44,7 +44,7 @@ export async function insertRig(db: D1Database, r: Rig & { bridgeTokenHash: stri
 export async function insertClicker(db: D1Database, c: { id: string; platform: Platform; bridgeTokenHash: string; createdAt: number;
   activePhoneId: string | null }): Promise<void> {
   await db.prepare(`INSERT INTO rigs (id, name, platform, bridge_token_hash, phone_token_hash, created_at, active_phone_id)
-    VALUES (?, 'Tappet Keyboard', ?, ?, '', ?, ?)`).bind(c.id, c.platform, c.bridgeTokenHash, c.createdAt, c.activePhoneId).run();
+    VALUES (?, 'Phonepilot Keyboard', ?, ?, '', ?, ?)`).bind(c.id, c.platform, c.bridgeTokenHash, c.createdAt, c.activePhoneId).run();
 }
 /**
  * True when `clickerId` is a Clicker created for setup (insertClicker: empty legacy phone token, so never a POST /api/rigs

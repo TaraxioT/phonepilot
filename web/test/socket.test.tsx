@@ -39,7 +39,7 @@ describe("UI sockets", () => {
     });
     // At once: well inside the first backoff step (500 ms).
     await waitFor(() => expect(opened.n).toBe(1), { timeout: 300 });
-    await waitFor(() => expect(screen.getByRole("region", { name: "Composer" })).toHaveTextContent("Attach a Tappet Keyboard so the AI can work on this phone"));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Composer" })).toHaveTextContent("Attach a Phonepilot Keyboard so the AI can work on this phone"));
   });
 
   it("backs off on other closes, never retries after 4004 (removed)", () => {

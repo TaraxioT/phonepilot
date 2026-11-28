@@ -278,10 +278,10 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
     state.offline = { code: r.code, summary: r.message };
     if (r.code === "phone_offline" && !hub.wake) {
       return fail(`${r.message}\nCall wake_phone if you have not yet; if the phone still does not answer, call finish with outcome "failed" `
-        + "and say the phone is offline (its Tappet app is not connected) and what it needs.");
+        + "and say the phone is offline (its Phonepilot app is not connected) and what it needs.");
     }
     return fail(`${r.message}\nThe phone could not be brought back, so the run cannot continue: call finish with outcome "failed" and say `
-      + "the phone is offline (its Tappet app is not connected to the server) and what it needs.");
+      + "the phone is offline (its Phonepilot app is not connected to the server) and what it needs.");
   }
 
   /** A screenshot at the view's size (the phone may round a pixel either way). */
@@ -468,12 +468,12 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
           + "and say the phone is locked and its unlock code needs to be saved or checked on the website.");
       }
       if (code === "bridge_offline") {
-        return fail(`${msg}\nThe Tappet Keyboard is offline, so it cannot wake the phone now. Look at the screen again in a moment: the tools wait for `
+        return fail(`${msg}\nThe Phonepilot Keyboard is offline, so it cannot wake the phone now. Look at the screen again in a moment: the tools wait for `
           + "the Keyboard to come back and end the run themselves if it does not.");
       }
       if (code === "phone_offline") {
-        return fail(`${msg}\nThe phone could not be brought up: its Tappet app did not connect to the server. If a second wake_phone `
-          + "does not help, call finish with outcome \"failed\" and say the phone is offline and needs the Tappet app running and connected.");
+        return fail(`${msg}\nThe phone could not be brought up: its Phonepilot app did not connect to the server. If a second wake_phone `
+          + "does not help, call finish with outcome \"failed\" and say the phone is offline and needs the Phonepilot app running and connected.");
       }
       return fail(`${name} failed: ${msg}. Look at the screen and decide what to do next.`);
     }
@@ -652,7 +652,7 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
 
     tool("swipe", "Drag from (x1,y1) to (x2,y2), px of the view, over durationMs. Swipe up (y2 < y1) to scroll a list down, start "
       + "near the left edge and drag right to go back on iOS, start at the very top and drag down for notifications on Android. "
-      + "Fails with unsupported_on_platform when the Tappet Keyboard is in iOS relative mouse mode. Answers with the screen afterwards.",
+      + "Fails with unsupported_on_platform when the Phonepilot Keyboard is in iOS relative mouse mode. Answers with the screen afterwards.",
       { x1: px, y1: px, x2: px, y2: px, durationMs: z.number().int().min(50).max(3000).optional() },
       async ({ x1, y1, x2, y2, durationMs }) => {
         const a = norm(x1, y1);
@@ -667,7 +667,7 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
       { text: z.string().min(1).max(4000) },
       async ({ text }) => act({ op: "type", text })),
 
-    tool("press_key", "Press one key on the Tappet Keyboard, optionally with modifiers: ENTER to submit a field, TAB to move "
+    tool("press_key", "Press one key on the Phonepilot Keyboard, optionally with modifiers: ENTER to submit a field, TAB to move "
       + "between fields, arrows or PAGE_DOWN to move or scroll, key 'a' with mods [GUI] for Cmd+A on iOS. Answers with the screen afterwards.",
       { key: KeyName, mods: z.array(Mod).max(4).optional() },
       async ({ key, mods }) => act({ op: "key", key, ...(mods ? { mods } : {}) })),
@@ -724,7 +724,7 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
         return fail(input.platform === "ios"
           ? `unsupported_on_platform: ${res.detail}. On iOS, run a Shortcut that uses the "Take Screenshot" action with run_shortcut if there `
             + "is one, or take it another way, such as the AssistiveTouch menu's Screenshot item (Device, then More)."
-          : `unsupported_on_platform: ${res.detail}. The Tappet app could not save it (it may need an update, or screen sharing is off: `
+          : `unsupported_on_platform: ${res.detail}. The Phonepilot app could not save it (it may need an update, or screen sharing is off: `
             + "wake_phone restarts sharing). Take it another way, such as the Screenshot tile in Quick Settings or the Screenshot "
             + "button in the recent-apps screen.");
       }),

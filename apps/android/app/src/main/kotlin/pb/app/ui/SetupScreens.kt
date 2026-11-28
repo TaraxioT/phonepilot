@@ -52,9 +52,9 @@ fun LinkScreen(c: PhoneController, host: Host, modifier: Modifier) {
     val removed by c.removed.collectAsState()
     val colors = Neo.colors
     Page(modifier) {
-        Label("Tappet")
+        Label("Phonepilot")
         Text("Link this phone", style = NeoType.display, color = colors.ink)
-        Muted("On your computer, open Tappet and choose Add phone. Then scan the code with this phone's camera and tap the link.",
+        Muted("On your computer, open Phonepilot and choose Add phone. Then scan the code with this phone's camera and tap the link.",
             style = NeoType.body)
         if (removed) Banner(HubClose.REMOVED_TEXT)
         Card {
@@ -67,7 +67,7 @@ fun LinkScreen(c: PhoneController, host: Host, modifier: Modifier) {
                         Spacer(Modifier.width(Neo.Space.s8))
                         Text("Waiting for the code", style = NeoType.heading, color = colors.ink)
                     }
-                    Muted("The camera opens Tappet and links it. Nothing else to type.")
+                    Muted("The camera opens Phonepilot and links it. Nothing else to type.")
                 }
             }
         }
@@ -128,9 +128,9 @@ fun phoneStepRow(c: PhoneController, host: Host, f: PhoneSetup.Facts, s: SetupSt
     val detail = when {
         s == SetupStep.LINKED && done -> f.phoneName?.let { "Linked as $it" }
         s == SetupStep.SCREEN && !done && s == current -> if (c.needsScreenSharing) "Android asks to share the screen. Choose the entire screen."
-            else "Turn on Tappet in the list, then come back. It also takes the screenshots."
+            else "Turn on Phonepilot in the list, then come back. It also takes the screenshots."
         s == SetupStep.PERMISSIONS && state == StampState.FAILED -> "Notifications are off. Turn them on in App info."
-        s == SetupStep.PERMISSIONS && !done && s == current -> "Android asks a few questions. Nearby devices lets Tappet find the Tappet Keyboard."
+        s == SetupStep.PERMISSIONS && !done && s == current -> "Android asks a few questions. Nearby devices lets Phonepilot find the Phonepilot Keyboard."
         else -> null
     }
     val action: (@Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit)? = if (s != current) null else when (s) {

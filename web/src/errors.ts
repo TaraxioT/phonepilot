@@ -2,21 +2,21 @@
 import { ApiRequestError, errorCode } from "./api";
 
 const TEXT: Record<string, string> = {
-  needs_clicker: "Attach a Tappet Keyboard so the AI can work on this phone.",
-  phone_offline: "The phone isn't connected. Open Tappet on it.",
-  bridge_offline: "The Tappet Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again.",
+  needs_clicker: "Attach a Phonepilot Keyboard so the AI can work on this phone.",
+  phone_offline: "The phone isn't connected. Open Phonepilot on it.",
+  bridge_offline: "The Phonepilot Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again.",
   runner_offline: "The AI isn't running on your computer. Start the AI on your Mac, then try again.",
   paused: "The AI was stopped on this phone. Send the task again to carry on.",
-  busy: "The AI is busy with another task on this Tappet Keyboard. Wait for it to finish, or stop it.",
-  timeout: "The Tappet Keyboard didn't answer in time. Try again.",
+  busy: "The AI is busy with another task on this Phonepilot Keyboard. Wait for it to finish, or stop it.",
+  timeout: "The Phonepilot Keyboard didn't answer in time. Try again.",
   unauthorized: "You were signed out. Reload the page to sign in again.",
   not_found: "It isn't there any more.",
   not_implemented: "This isn't available yet.",
   unsupported_on_platform: "This phone can't do that.",
   bad_request: "That didn't look right. Check it and try again.",
-  bad_response: "Tappet sent something this page can't read. Reload the page.",
-  network_error: "Couldn't reach Tappet. Check your connection.",
-  internal: "Tappet hit a problem. Try again.",
+  bad_response: "Phonepilot sent something this page can't read. Reload the page.",
+  network_error: "Couldn't reach Phonepilot. Check your connection.",
+  internal: "Phonepilot hit a problem. Try again.",
   phone_locked: "The phone is still locked. Unlock it on the phone, then try again.",
 };
 
@@ -48,11 +48,11 @@ export function sentenceText(e: unknown): string {
  */
 export function ackText(err: string | undefined, phoneName: string): string {
   switch (err) {
-    case "ble_disconnected": return `The Tappet Keyboard isn't connected to ${phoneName} over Bluetooth. Keep it close to the phone and try again.`;
-    case "busy": return "The Tappet Keyboard is still busy with the last one. Try again in a moment.";
-    case "unsupported_in_mode": return `The Tappet Keyboard is set up for another phone right now. Choose Use it here on ${phoneName}, then try again.`;
-    case "timeout": return "The Tappet Keyboard didn't answer in time. Try again.";
-    case "paused": return "The Tappet Keyboard is paused. Try again in a moment.";
-    default: return "The Tappet Keyboard didn't manage that. Try again.";
+    case "ble_disconnected": return `The Phonepilot Keyboard isn't connected to ${phoneName} over Bluetooth. Keep it close to the phone and try again.`;
+    case "busy": return "The Phonepilot Keyboard is still busy with the last one. Try again in a moment.";
+    case "unsupported_in_mode": return `The Phonepilot Keyboard is set up for another phone right now. Choose Use it here on ${phoneName}, then try again.`;
+    case "timeout": return "The Phonepilot Keyboard didn't answer in time. Try again.";
+    case "paused": return "The Phonepilot Keyboard is paused. Try again in a moment.";
+    default: return "The Phonepilot Keyboard didn't manage that. Try again.";
   }
 }

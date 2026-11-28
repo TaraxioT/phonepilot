@@ -1,6 +1,6 @@
 import Foundation
 
-/// A phone link: which esp-auto server this phone talks to, which phone it is, and the phone's token.
+/// A phone link: which Phonepilot server this phone talks to, which phone it is, and the phone's token.
 ///
 /// The token identifies the PHONE (contracts/src/setup.ts, phones first): every `/app/*` call and `/ws/phone` send only
 /// `Authorization: Bearer <token>`, and the server resolves the phone to wherever it is attached now. So attaching,
@@ -21,7 +21,7 @@ public struct PairingPayload: Equatable, Sendable, Codable {
         case wrongScheme, notPairLink, missingField(String), invalidOrigin, insecureOrigin
     }
 
-    /// The esp-auto server this build ships with. A link to it links at once, whatever form it came in.
+    /// The Phonepilot server this build ships with. A link to it links at once, whatever form it came in.
     public static let defaultOrigin = URL(string: "https://esp-auto.mathew.workers.dev")!
 
     public init(origin: URL, phoneId: String?, token: String) {

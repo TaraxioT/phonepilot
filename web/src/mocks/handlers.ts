@@ -55,12 +55,12 @@ import { SimUsbPort } from "./usb";
 
 export const phoneSocket = ws.link(/\/api\/phones\/[^/]+\/ws$/);
 
-const NEEDS_CLICKER = "Attach a Tappet Keyboard so the AI can work on this phone.";
-const CLICKER_OFFLINE = "The Tappet Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again.";
-const PHONE_OFFLINE = "The phone isn't connected. Open Tappet on it.";
+const NEEDS_CLICKER = "Attach a Phonepilot Keyboard so the AI can work on this phone.";
+const CLICKER_OFFLINE = "The Phonepilot Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again.";
+const PHONE_OFFLINE = "The phone isn't connected. Open Phonepilot on it.";
 // The cloud's own texts (cloud/src/phones/service.ts BUSY_TEXT, routes/api.ts startRunFor, recipes/runs.ts).
-const BUSY = "A task is using this Tappet Keyboard. Stop it or wait for it to finish.";
-const CLAIMED = "A task is already using this Tappet Keyboard. Stop it or wait for it to finish.";
+const BUSY = "A task is using this Phonepilot Keyboard. Stop it or wait for it to finish.";
+const CLAIMED = "A task is already using this Phonepilot Keyboard. Stop it or wait for it to finish.";
 const NO_VERSION = "This routine has no active version. Choose a version to use, then try again.";
 
 const json = <S extends z.ZodType>(schema: S, body: z.input<S>, status = 200) => HttpResponse.json(schema.parse(body) as object, { status });
@@ -141,7 +141,7 @@ export function createMock(db: MockDb = createMockDb(), opts: HandlerOptions = {
   const served = (p: MockPhone): { clickerId: string } | Response => {
     if (!p.clickerId) return fail("needs_clicker", NEEDS_CLICKER);
     const c = db.clickers.find((x) => x.id === p.clickerId);
-    if (c?.activePhoneId !== p.id) return fail("needs_clicker", `The Tappet Keyboard is on another phone. Tap Use it here on ${p.name} first.`);
+    if (c?.activePhoneId !== p.id) return fail("needs_clicker", `The Phonepilot Keyboard is on another phone. Tap Use it here on ${p.name} first.`);
     return { clickerId: p.clickerId };
   };
 
@@ -195,7 +195,7 @@ export function createMock(db: MockDb = createMockDb(), opts: HandlerOptions = {
       const refused = drivable(p);
       if (refused) return refused;
       const now = db.now();
-      if (db.commandGapMs && now - db.lastCommandAt < db.commandGapMs) return fail("busy", "Too fast for the Tappet Keyboard. Wait a moment, then try again.");
+      if (db.commandGapMs && now - db.lastCommandAt < db.commandGapMs) return fail("busy", "Too fast for the Phonepilot Keyboard. Wait a moment, then try again.");
       db.lastCommandAt = now;
       const connected = hubStatus(db, hubIdOf(p)).phones?.find((x) => x.id === p.id)?.clickerConnected ?? false;
       const ack = DeviceAck.parse({ t: "ack", id: nextId(db, "ack"), ok: connected, ...(connected ? {} : { err: "ble_disconnected" }), durMs: 60 });
@@ -226,7 +226,7 @@ export function createMock(db: MockDb = createMockDb(), opts: HandlerOptions = {
       if (!p) return fail("not_found", "phone");
       const refused = drivable(p);
       if (refused) return refused;
-      if (!sim.canKeepCode(p)) return fail("unsupported_on_platform", "Update the Tappet Keyboard to 0.3.5 to lock this phone from here.");
+      if (!sim.canKeepCode(p)) return fail("unsupported_on_platform", "Update the Phonepilot Keyboard to 0.3.5 to lock this phone from here.");
       sim.setPower(p.id, "locked");
       return summary(p);
     }),
@@ -237,7 +237,7 @@ export function createMock(db: MockDb = createMockDb(), opts: HandlerOptions = {
       if (b instanceof Response) return b;
       if (!p.clickerId) return fail("needs_clicker", NEEDS_CLICKER);
       const c = db.clickers.find((x) => x.id === p.clickerId);
-      if (!sim.canKeepCode(p)) return fail("unsupported_on_platform", "Update the Tappet Keyboard to 0.3.5 to unlock this phone by itself.");
+      if (!sim.canKeepCode(p)) return fail("unsupported_on_platform", "Update the Phonepilot Keyboard to 0.3.5 to unlock this phone by itself.");
       if (!c?.online) return fail("bridge_offline", CLICKER_OFFLINE);
       // Kept by the simulated Clicker only; the code is never in a status, a summary or an event.
       p.passcode = b.passcode || undefined;
@@ -254,7 +254,7 @@ export function createMock(db: MockDb = createMockDb(), opts: HandlerOptions = {
       if (p.platform !== "ios") return fail("unsupported_on_platform", "Only an iPhone needs this.");
       const refused = drivable(p);
       if (refused) return refused;
-      if (!showsScreen(p)) return fail("phone_offline", `Start sharing on ${p.name} first: open Tappet and tap Show screen to the AI.`);
+      if (!showsScreen(p)) return fail("phone_offline", `Start sharing on ${p.name} first: open Phonepilot and tap Show screen to the AI.`);
       if (b.x === undefined || b.y === undefined) {
         await new Promise((r) => setTimeout(r, db.bringUpStepMs));
         if (p.teachFails) return fail("not_found", "Couldn't find Start Sharing on the screen. If you can see it, show where it is instead.");
@@ -326,7 +326,7 @@ export function createMock(db: MockDb = createMockDb(), opts: HandlerOptions = {
       const b = await body(request, AttachClickerRequest);
       if (b instanceof Response) return b;
       const c = db.clickers.find((x) => x.id === b.clickerId);
-      if (!c) return fail("not_found", "Tappet Keyboard");
+      if (!c) return fail("not_found", "Phonepilot Keyboard");
       if (busyRun(c.id)) return refuse("busy", BUSY);
       const from = hubIdOf(p);
       const again = p.clickerId === c.id && p.attachState === "attached";
@@ -346,7 +346,7 @@ export function createMock(db: MockDb = createMockDb(), opts: HandlerOptions = {
       const servedNow = db.phones.find((x) => x.id === c.activePhoneId);
       if (servedNow && servedNow.id !== p.id && servedNow.platform === p.platform && !clickerFeatures(c.fw).selectPhone) {
         const kind = p.platform === "ios" ? "iPhones" : "Android phones";
-        return refuse("conflict", `Update the Tappet Keyboard to 0.3.0 to switch between two ${kind}.`);
+        return refuse("conflict", `Update the Phonepilot Keyboard to 0.3.0 to switch between two ${kind}.`);
       }
       c.activePhoneId = p.id;
       hubs.pushStatus(c.id);
@@ -375,7 +375,7 @@ export function createMock(db: MockDb = createMockDb(), opts: HandlerOptions = {
       const mine = db.clickers.find((c) => c.id === p.clickerId);
       const reuse = mine && mine.lastSeen === null && !db.phones.some((x) => x.id !== p.id && x.clickerId === mine.id) ? mine : null;
       if (!reuse && p.clickerId && busyRun(p.clickerId)) return refuse("busy", BUSY);
-      const c = reuse ?? { id: nextId(db, "clk"), name: "Tappet Keyboard", fw: "0.3.4", online: false, activePhoneId: null, lastSeen: null };
+      const c = reuse ?? { id: nextId(db, "clk"), name: "Phonepilot Keyboard", fw: "0.3.4", online: false, activePhoneId: null, lastSeen: null };
       if (!reuse) db.clickers.push(c);
       c.bridgeToken = `bt${crypto.randomUUID().replaceAll("-", "")}`;
       p.clickerId = c.id;

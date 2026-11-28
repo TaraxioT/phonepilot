@@ -83,7 +83,7 @@ bool BleHid::begin(PointerMode m) {
   server_->advertiseOnDisconnect(false);  // ServerCallbacks restarts advertising
 
   auto* dev = new NimBLEHIDDevice(server_);
-  dev->setManufacturer("esp-auto");
+  dev->setManufacturer("Phonepilot");
   dev->setPnp(0x01, kVendorEspressifBt, 0x0100 + (uint16_t)m, 0x0100);
   dev->setHidInfo(0x00, 0x02);  // country 0, normally connectable
   const uint8_t* map;

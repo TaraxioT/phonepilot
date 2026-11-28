@@ -77,8 +77,8 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const FAILURE_TEXT: Record<string, string> = {
   text_not_found: "The AI couldn't find the text on the screen.",
   expect_timeout: "The screen never showed what the routine expected.",
-  phone_offline: "The phone isn't connected. Open Tappet on it.",
-  bridge_offline: "The Tappet Keyboard is offline. Check that it is plugged in and on Wi-Fi.",
+  phone_offline: "The phone isn't connected. Open Phonepilot on it.",
+  bridge_offline: "The Phonepilot Keyboard is offline. Check that it is plugged in and on Wi-Fi.",
   paused: "The AI was stopped on this phone.",
   approval_denied: "You declined this step.",
   approval_required: "This step needs your approval.",

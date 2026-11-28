@@ -15,10 +15,10 @@ if (!existsSync(index)) {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Tappet</title>
+    <title>Phonepilot</title>
   </head>
   <body>
-    <p>Tappet: the website isn't built yet. Run <code>pnpm --filter @phonepilot/web build</code>.</p>
+    <p>Phonepilot: the website isn't built yet. Run <code>pnpm --filter @phonepilot/web build</code>.</p>
   </body>
 </html>
 `);

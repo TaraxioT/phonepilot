@@ -103,7 +103,7 @@ describe("tasks", () => {
     db.clickers[0]!.activePhoneId = "ph_iphone";
     await user.type(box, "Check the battery");
     await user.click(screen.getByRole("button", { name: "Send" }));
-    await waitFor(() => expect(screen.getByRole("region", { name: "Composer" })).toHaveTextContent("Tappet Keyboard on iPhone"));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Composer" })).toHaveTextContent("Phonepilot Keyboard on iPhone"));
     const composer = screen.getByRole("region", { name: "Composer" });
     expect(within(composer).getByRole("button", { name: "Use it here" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();

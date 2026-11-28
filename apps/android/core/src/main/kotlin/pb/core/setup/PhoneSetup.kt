@@ -8,27 +8,27 @@ import kotlinx.coroutines.launch
 /** Step words, shared by the phone's step lists and its reports to the computer (design/system.md "Setup step list"). */
 object StepWords {
     fun title(step: SetupStep): String = when (step) {
-        SetupStep.LINKED -> "Linked to Tappet"
+        SetupStep.LINKED -> "Linked to Phonepilot"
         SetupStep.SCREEN -> "AI can see the screen"
         SetupStep.PERMISSIONS -> "Notifications on"
-        SetupStep.CLICKER_FOUND -> "Tappet Keyboard found"
-        SetupStep.CLICKER_CONNECTED -> "Tappet Keyboard connected"
-        SetupStep.CLICKER_WIFI -> "Tappet Keyboard on Wi-Fi"
-        SetupStep.CLICKER_ONLINE -> "Tappet Keyboard online"
+        SetupStep.CLICKER_FOUND -> "Phonepilot Keyboard found"
+        SetupStep.CLICKER_CONNECTED -> "Phonepilot Keyboard connected"
+        SetupStep.CLICKER_WIFI -> "Phonepilot Keyboard on Wi-Fi"
+        SetupStep.CLICKER_ONLINE -> "Phonepilot Keyboard online"
         SetupStep.TEST_TAP -> "Test tap"
         SetupStep.READY -> "Ready"
     }
 
     const val NOT_NEEDED = "Not needed"
-    const val NO_CLICKER = "No Tappet Keyboard nearby. Plug it in and keep it close."
+    const val NO_CLICKER = "No Phonepilot Keyboard nearby. Plug it in and keep it close."
     const val BLUETOOTH_OFF = "Bluetooth is off. Turn it on, then try again."
     const val PAIRING_FAILED = "Bluetooth pairing didn't finish. Try again."
-    const val WRONG_CLICKER = "That's a different Tappet Keyboard. Keep yours close to this phone and try again."
-    const val CANT_REACH = "The Tappet Keyboard can't reach Tappet. Check the Wi-Fi."
+    const val WRONG_CLICKER = "That's a different Phonepilot Keyboard. Keep yours close to this phone and try again."
+    const val CANT_REACH = "The Phonepilot Keyboard can't reach Phonepilot. Check the Wi-Fi."
     const val TAP_MISSED = "The test tap didn't land. Try again."
-    const val NOT_HERE = "The Tappet Keyboard didn't connect to this phone. Keep it close and try again."
-    const val BUSY = "A task is using this Tappet Keyboard. Stop it or wait for it to finish."
-    const val STOPPED = "Stopped on the phone. Start again from Tappet."
+    const val NOT_HERE = "The Phonepilot Keyboard didn't connect to this phone. Keep it close and try again."
+    const val BUSY = "A task is using this Phonepilot Keyboard. Stop it or wait for it to finish."
+    const val STOPPED = "Stopped on the phone. Start again from Phonepilot."
 }
 
 /**

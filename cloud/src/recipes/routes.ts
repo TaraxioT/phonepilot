@@ -36,7 +36,7 @@ async function schedulePhone(env: Env, s: { phoneId?: string | undefined; rigId?
   if (s.phoneId) return phoneOr404(env, s.phoneId);
   const clicker = (await getClicker(env.DB, s.rigId ?? "")) ?? notFound(`rig ${s.rigId}`);
   const phone = clicker.activePhoneId ? await getPhone(env.DB, clicker.activePhoneId) : null;
-  if (!phone) throw new HubError("needs_clicker", "No phone is using this Tappet Keyboard. Pick the phone the routine runs on.");
+  if (!phone) throw new HubError("needs_clicker", "No phone is using this Phonepilot Keyboard. Pick the phone the routine runs on.");
   return phone;
 }
 

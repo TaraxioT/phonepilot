@@ -72,7 +72,7 @@ export const LAUNCH_MS = 10_000;
 /** The cached roster is reloaded from D1 at least this often. */
 export const ROSTER_TTL_MS = 30_000;
 /** "Use it here" between two phones of the same kind needs select_phone (fw ≥ 0.3.0). */
-export const SAME_KIND_TEXT = "Update the Tappet Keyboard to 0.3.0 to switch between two iPhones (or two Android phones).";
+export const SAME_KIND_TEXT = "Update the Phonepilot Keyboard to 0.3.0 to switch between two iPhones (or two Android phones).";
 
 /** WaitRequest without the envelope: what waitText accepts (plus runId), with the contract defaults. */
 export const WaitOptions = WaitRequest.omit({ t: true, id: true });
@@ -768,22 +768,22 @@ export class DeviceHub extends DurableObject<Env> {
    * `attach` (a phone being attached right now) skips the last two: the phone is setting up Bluetooth anyway.
    */
   async useClicker(phoneId: string, opts: { attach?: boolean } = {}): Promise<{ ok: true; status: RigStatus } | { ok: false; conflict: string }> {
-    if (!this.isClickerHub()) throw new HubError("needs_clicker", "Attach a Tappet Keyboard so the AI can work on this phone.");
+    if (!this.isClickerHub()) throw new HubError("needs_clicker", "Attach a Phonepilot Keyboard so the AI can work on this phone.");
     const s = await this.ensureRoster(true);
     const phone = s.roster?.find((p) => p.id === phoneId);
     if (!phone) throw new HubError("not_found", "That phone isn't in your account any more.");
-    if (await this.runHolds()) throw new HubError("busy", "A task is using this Tappet Keyboard. Stop it or wait for it to finish.");
+    if (await this.runHolds()) throw new HubError("busy", "A task is using this Phonepilot Keyboard. Stop it or wait for it to finish.");
     const current = s.roster?.find((p) => p.id === s.activePhoneId) ?? null;
     if (!opts.attach && current?.id !== phone.id) {
       if (!s.phones[phone.id]) {
-        throw new HubError("bad_request", `${phone.name} hasn't connected yet. Open Tappet on it (on an iPhone, start `
+        throw new HubError("bad_request", `${phone.name} hasn't connected yet. Open Phonepilot on it (on an iPhone, start `
           + "sharing the screen), then try again.");
       }
       if (current && current.platform === phone.platform && !clickerFeatures(this.fw(s)).selectPhone) {
         return { ok: false, conflict: SAME_KIND_TEXT };
       }
     }
-    if (!(await setActivePhoneRow(this.env.DB, this.rigId(), phone.id, phone.platform))) throw new HubError("not_found", "Tappet Keyboard");
+    if (!(await setActivePhoneRow(this.env.DB, this.rigId(), phone.id, phone.platform))) throw new HubError("not_found", "Phonepilot Keyboard");
     this.update((st) => { st.activePhoneId = phone.id; st.modeOverride = null; });
     if (await this.syncMode()) await this.syncSelection();
     await this.promoteAttached();
@@ -832,9 +832,9 @@ export class DeviceHub extends DurableObject<Env> {
     const phone = s.roster?.find((p) => p.id === phoneId);
     if (!phone) throw new HubError("not_found", "That phone isn't in your account any more.");
     if (phone.id === this.activeId(s)) {
-      return { ok: false, conflict: `${phone.name} has the Tappet Keyboard. Tap Use it here on another phone first, then remove this one.` };
+      return { ok: false, conflict: `${phone.name} has the Phonepilot Keyboard. Tap Use it here on another phone first, then remove this one.` };
     }
-    if ((s.roster?.length ?? 0) <= 1) return { ok: false, conflict: `${phone.name} is the only phone on this Tappet Keyboard.` };
+    if ((s.roster?.length ?? 0) <= 1) return { ok: false, conflict: `${phone.name} is the only phone on this Phonepilot Keyboard.` };
     // Its legacy rig_phones row goes too (as in db.deletePhoneRow), so a rollback to the previous Worker can't bring its token back.
     await this.env.DB.batch([
       this.env.DB.prepare("DELETE FROM phones WHERE id = ? AND clicker_id = ?").bind(phone.id, this.rigId()),
@@ -918,7 +918,7 @@ export class DeviceHub extends DurableObject<Env> {
 
   private socketGone(ws: WebSocket, role: "bridge" | "phone"): void {
     const code = role === "bridge" ? "bridge_offline" : "phone_offline";
-    this.pending.rejectSocket(ws, () => new HubError(code, role === "phone" ? "The phone isn't connected. Open Tappet on it." : "The Tappet Keyboard is offline. Check that it is plugged in and on Wi-Fi."));
+    this.pending.rejectSocket(ws, () => new HubError(code, role === "phone" ? "The phone isn't connected. Open Phonepilot on it." : "The Phonepilot Keyboard is offline. Check that it is plugged in and on Wi-Fi."));
     if (role === "phone") {
       // Its screen state goes with it: an offline phone's screen is unknown.
       const id = this.phoneIdOf(ws);
@@ -965,7 +965,7 @@ export class DeviceHub extends DurableObject<Env> {
       ws.send(JSON.stringify(env));
       console.log(`clicker ${this.rigId()}: ui ${JSON.stringify(cmd)}`);
     } catch (e) {
-      this.pending.reject(env.id, new HubError("bridge_offline", "The Tappet Keyboard went offline. Check that it is plugged in and on Wi-Fi."));
+      this.pending.reject(env.id, new HubError("bridge_offline", "The Phonepilot Keyboard went offline. Check that it is plugged in and on Wi-Fi."));
       console.warn(`clicker ${this.rigId()}: ui not sent`, e);
     }
   }
@@ -1071,10 +1071,10 @@ export class DeviceHub extends DurableObject<Env> {
     if (source === "ai" && this.state().paused) throw new HubError("paused", TEXT.aiStopped);
     // The person's input never lands in the middle of a bring-up or an unlock (the AI's waits for it, below).
     if (source === "person" && this.op) throw new HubError("busy", TEXT.busyWaking(this.op.phoneName));
-    if (!this.isClickerHub()) throw new HubError("bridge_offline", "Attach a Tappet Keyboard so the AI can work on this phone.");
+    if (!this.isClickerHub()) throw new HubError("bridge_offline", "Attach a Phonepilot Keyboard so the AI can work on this phone.");
     const fwNeeded = cmd.op === "select_phone" || cmd.op === "ui" || cmd.op === "set_hw";
     if (fwNeeded && !clickerFeatures(this.fw()).selectPhone) {
-      throw new HubError("unsupported_on_platform", "Update the Tappet Keyboard to use this.");
+      throw new HubError("unsupported_on_platform", "Update the Phonepilot Keyboard to use this.");
     }
     const unlockNeeded = isSecretCommand(cmd) || (cmd.op === "consumer" && cmd.usage === "POWER");
     if (unlockNeeded && !fwAtLeast(this.fw(), UNLOCK_FW)) throw new HubError("unsupported_on_platform", TEXT.updateForUnlock);
@@ -1096,7 +1096,7 @@ export class DeviceHub extends DurableObject<Env> {
   private async sendToClicker(cmd: DeviceCommand, runId: string | undefined, source: CommandSource, sync: boolean): Promise<DeviceAck> {
     const internal = source === "hub" || sync;
     const ws = this.socket("bridge");
-    if (!ws) throw new HubError("bridge_offline", "The Tappet Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again.");
+    if (!ws) throw new HubError("bridge_offline", "The Phonepilot Keyboard is offline. Check that it is plugged in and on Wi-Fi, then try again.");
     const env = CmdEnvelope.parse({ t: "cmd", id: ulid(), cmd });
     const reply = this.pending.wait<DeviceAck>(env.id, ws, ackTimeoutMs(env.cmd, this.ackBaseMs), "timeout", `no ack for ${env.cmd.op}`,
       () => this.dropSocket(ws, "bridge", CLOSE_NO_REPLY, "ack timeout"));
@@ -1199,14 +1199,14 @@ export class DeviceHub extends DurableObject<Env> {
     if (runId) await this.prepareForTask(runId);
     return this.enqueue(async () => {
       const ws = (await this.activePhoneSocket(phoneId))?.ws;
-      if (!ws) throw new HubError("phone_offline", "The phone isn't connected. Open Tappet on it.");
+      if (!ws) throw new HubError("phone_offline", "The phone isn't connected. Open Phonepilot on it.");
       const req = FrameRequest.parse({ ...opts, t: "frame_req", id: ulid() });
       const reply = this.pending.wait<FrameResponse | FrameError>(req.id, ws, this.frameBaseMs + opts.settleMs, "phone_offline",
         `no frame within ${this.frameBaseMs + opts.settleMs} ms`, () => this.dropSocket(ws, "phone", CLOSE_NO_REPLY, "frame timeout"));
       ws.send(JSON.stringify(req));
       const msg = await reply;
       if (msg.t === "frame_err") {
-        throw msg.err === "not_broadcasting" ? new HubError("phone_offline", "The phone isn't sharing its screen. Open Tappet and tap Show screen to the AI.") : new HubError("internal", `frame_err ${msg.err}`);
+        throw msg.err === "not_broadcasting" ? new HubError("phone_offline", "The phone isn't sharing its screen. Open Phonepilot and tap Show screen to the AI.") : new HubError("internal", `frame_err ${msg.err}`);
       }
       const frame = await storeFrame(this.env.FRAMES, this.rigId(), msg);
       if (runId) await this.appendRunEvent(runId, { type: "frame", frameKey: frame.frameKey, w: frame.w, h: frame.h });
@@ -1221,7 +1221,7 @@ export class DeviceHub extends DurableObject<Env> {
     if ((await this.platform()) === "ios") throw new HubError("unsupported_on_platform", "Only Android phones can do this.");
     return this.enqueue(async () => {
       const ws = (await this.activePhoneSocket())?.ws;
-      if (!ws) throw new HubError("phone_offline", "The phone isn't connected. Open Tappet on it.");
+      if (!ws) throw new HubError("phone_offline", "The phone isn't connected. Open Phonepilot on it.");
       const msg = ClipboardSet.parse({ t: "clipboard_set", id: ulid(), text: parsed.data.text });
       const reply = this.pending.wait<PhoneAck>(msg.id, ws, this.frameBaseMs, "timeout", "no clipboard ack");
       ws.send(JSON.stringify(msg));
@@ -1234,13 +1234,13 @@ export class DeviceHub extends DurableObject<Env> {
   /** The active phone's open socket, or phone_offline; unsupported_on_platform when it lacks `cap` (iOS, older apps). */
   private async phoneWith(cap: keyof PhoneCaps, why: string): Promise<WebSocket> {
     const phone = await this.activePhoneSocket();
-    if (!phone) throw new HubError("phone_offline", "The phone isn't connected. Open Tappet on it.");
+    if (!phone) throw new HubError("phone_offline", "The phone isn't connected. Open Phonepilot on it.");
     if (!phone.info?.caps?.[cap]) throw new HubError("unsupported_on_platform", why);
     return phone.ws;
   }
 
   private static treeFailure(err: TreeError["err"]): HubError {
-    return err === "no_tree" ? new HubError("unsupported_on_platform", "Tappet can't see this screen. Turn on Let the AI see the screen in Tappet.")
+    return err === "no_tree" ? new HubError("unsupported_on_platform", "Phonepilot can't see this screen. Turn on Let the AI see the screen in Phonepilot.")
       : new HubError("internal", `tree_err ${err}`);
   }
 
@@ -1311,7 +1311,7 @@ export class DeviceHub extends DurableObject<Env> {
       ws.send(JSON.stringify(req));
       const msg = await reply;
       if (!msg.ok) {
-        throw msg.err === "not_broadcasting" ? new HubError("phone_offline", "The phone isn't sharing its screen. Open Tappet and tap Show screen to the AI.")
+        throw msg.err === "not_broadcasting" ? new HubError("phone_offline", "The phone isn't sharing its screen. Open Phonepilot and tap Show screen to the AI.")
           : new HubError("internal", `save_image failed${msg.err ? `: ${msg.err}` : ""}`);
       }
       return { name: msg.name ?? "screenshot" };
@@ -1493,7 +1493,7 @@ export class DeviceHub extends DurableObject<Env> {
     const ack = await this.command({ cmd }, "hub");
     if (ack.ok) return;
     if (ack.err === "ble_disconnected") throw new HubError("bridge_offline", TEXT.notConnected(phoneName));
-    throw new HubError("internal", "The Tappet Keyboard couldn't do that. Try again.");
+    throw new HubError("internal", "The Phonepilot Keyboard couldn't do that. Try again.");
   }
 
   private runSeq(seq: Sequence, phoneName: string): Promise<void> {
@@ -1522,7 +1522,7 @@ export class DeviceHub extends DurableObject<Env> {
       throw new HubError("phone_locked", this.codeSaved(phone.id) ? TEXT.keyboardOnOtherPhone(phone.name) : TEXT.noCode(phone.name));
     }
     if (ack.err === "ble_disconnected") throw new HubError("bridge_offline", TEXT.notConnected(phone.name));
-    throw new HubError("internal", "The Tappet Keyboard couldn't type the unlock code. Try again.");
+    throw new HubError("internal", "The Phonepilot Keyboard couldn't type the unlock code. Try again.");
   }
 
   /** The stop after failures holds for this phone: UNLOCK_STOP_AFTER tries in a row without evidence it opened. */
@@ -1581,7 +1581,7 @@ export class DeviceHub extends DurableObject<Env> {
     if (source === "ai" && this.state().paused) throw new HubError("paused", TEXT.aiStopped);
     const s = await this.ensureRoster().catch(() => this.state());
     const id = phoneId ?? this.activeId(s);
-    if (!id) throw new HubError("needs_clicker", "No phone is using this Tappet Keyboard. Tap Use it here on a phone first.");
+    if (!id) throw new HubError("needs_clicker", "No phone is using this Phonepilot Keyboard. Tap Use it here on a phone first.");
     await this.exclusive("unlock", id, null, async (op) => {
       const phone = await this.readyClicker(id);
       if (!fwAtLeast(this.fw(), UNLOCK_FW)) throw new HubError("unsupported_on_platform", TEXT.updateForUnlock);
@@ -1604,7 +1604,7 @@ export class DeviceHub extends DurableObject<Env> {
    */
   async lockPhone(phoneId: string): Promise<RigStatus> {
     const phone = await this.readyClicker(phoneId);
-    if (!fwAtLeast(this.fw(), UNLOCK_FW)) throw new HubError("unsupported_on_platform", "Update the Tappet Keyboard to 0.3.5 so it can lock this phone.");
+    if (!fwAtLeast(this.fw(), UNLOCK_FW)) throw new HubError("unsupported_on_platform", "Update the Phonepilot Keyboard to 0.3.5 so it can lock this phone.");
     if (this.op) throw new HubError("busy", TEXT.busyWaking(this.op.phoneName));
     this.update((s) => { s.keepAwakeOff[phoneId] = { runId: s.activeRunId }; }, false);
     const ws = this.phoneWs(phoneId);
@@ -1623,7 +1623,7 @@ export class DeviceHub extends DurableObject<Env> {
   async wakePhone(phoneId?: string, input?: { unlock?: boolean }, source: "ai" | "person" = "person"): Promise<RigStatus> {
     if (source === "ai" && this.state().paused) throw new HubError("paused", TEXT.aiStopped);
     const id = phoneId ?? this.activeId(await this.ensureRoster().catch(() => this.state()));
-    if (!id) throw new HubError("needs_clicker", "No phone is using this Tappet Keyboard. Tap Use it here on a phone first.");
+    if (!id) throw new HubError("needs_clicker", "No phone is using this Phonepilot Keyboard. Tap Use it here on a phone first.");
     this.keepAwakeOn(id);
     await this.bringUp(id, { unlock: input?.unlock ?? true });
     return this.currentStatus();

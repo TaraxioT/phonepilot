@@ -12,8 +12,8 @@ export type PhoneRow = {
   clickerId: string | null; attachState: "pending" | "attached" | null; setup: SetupProgress;
 };
 
-/** "Tappet Keyboard" (cloud clickerDisplayName without a name or MAC). */
-const FALLBACK_CLICKER_NAME = "Tappet Keyboard";
+/** "Phonepilot Keyboard" (cloud clickerDisplayName without a name or MAC). */
+const FALLBACK_CLICKER_NAME = "Phonepilot Keyboard";
 
 const maxOf = (a: number | null | undefined, b: number | null | undefined): number | null =>
   a == null ? (b ?? null) : b == null ? a : Math.max(a, b);
@@ -69,7 +69,7 @@ export function applyStatus(phone: PhoneSummary, st: RigStatus): PhoneSummary {
 export type DotState = "offline" | "ready" | "working" | "attaching" | "connecting" | "switching" | "needsYou" | "error";
 
 export const DOT_LABEL: Record<DotState, string> = {
-  offline: "Offline", ready: "Ready", working: "AI is working…", attaching: "Attaching the Tappet Keyboard", connecting: "Connecting",
+  offline: "Offline", ready: "Ready", working: "AI is working…", attaching: "Attaching the Phonepilot Keyboard", connecting: "Connecting",
   switching: "Switching phone", needsYou: "Needs you", error: "Something went wrong",
 };
 
@@ -89,10 +89,10 @@ export function clockTime(ts: number): string {
 /** "Clicker on iQOO", "No Clicker", "Clicker F429" … */
 export function clickerLine(p: PhoneSummary): string {
   switch (p.clicker.state) {
-    case "none": return "No Tappet Keyboard";
+    case "none": return "No Phonepilot Keyboard";
     case "pending": return "Finish attaching on the phone";
-    case "elsewhere": return `Tappet Keyboard on ${p.clicker.onPhone?.name ?? "another phone"}`;
-    case "here": return p.clicker.online ? (p.clicker.name ?? "Tappet Keyboard") : "Tappet Keyboard offline";
+    case "elsewhere": return `Phonepilot Keyboard on ${p.clicker.onPhone?.name ?? "another phone"}`;
+    case "here": return p.clicker.online ? (p.clicker.name ?? "Phonepilot Keyboard") : "Phonepilot Keyboard offline";
   }
 }
 
@@ -101,7 +101,7 @@ export function bringUpWords(step: BringUpStep, name: string): string {
   switch (step) {
     case "waking": return `Waking ${name}…`;
     case "unlocking": return "Unlocking…";
-    case "opening_app": return "Opening Tappet…";
+    case "opening_app": return "Opening Phonepilot…";
     case "starting_share": return "Starting screen sharing…";
     case "checking": return "Checking the screen…";
   }
@@ -121,7 +121,7 @@ export function rowLine(p: PhoneSummary): { text: string; tone: "working" | "dan
   if (p.activeRunId) return { text: "AI is working…", tone: "working" };
   if (p.bringUp) return { text: "Waking…", tone: "working" };
   if (!p.online && p.lastSeen !== null && p.clicker.state !== "none") return { text: `Offline · seen ${clockTime(p.lastSeen)}`, tone: "muted" };
-  if (p.clicker.state === "here" && !p.clicker.online) return { text: "Tappet Keyboard offline", tone: "danger" };
+  if (p.clicker.state === "here" && !p.clicker.online) return { text: "Phonepilot Keyboard offline", tone: "danger" };
   const asleep = screenWord(p);
   if (asleep && p.clicker.state === "here") return { text: asleep, tone: "muted" };
   if (p.lastActivity && p.clicker.state === "here") return { text: p.lastActivity.text, tone: "muted" };
@@ -140,7 +140,7 @@ export function headerLine(p: PhoneSummary): string {
 
 /** What to do on the phone to finish attaching (the one Bluetooth step only the phone can do). */
 export const finishOnPhone = (platform: PhoneSummary["platform"]): string => platform === "ios"
-  ? "Finish on the iPhone: Settings → Bluetooth, then tap the Tappet Keyboard (listed as Tappet Keyboard…, or Clicker-… if it isn't updated yet)."
+  ? "Finish on the iPhone: Settings → Bluetooth, then tap the Phonepilot Keyboard (listed as Phonepilot Keyboard…, or Tappet Keyboard… or Clicker-… if it isn't updated yet)."
   : "Finish on the phone: tap Pair.";
 
 export const platformName = (p: Pick<PhoneSummary, "platform">) => (p.platform === "ios" ? "iPhone" : "Android");
@@ -151,13 +151,13 @@ export const SETUP_STEPS: SetupStep[] = ["linked", "screen", "permissions", "cli
 
 export function stepTitle(step: SetupStep, platform: PhoneSummary["platform"]): string {
   switch (step) {
-    case "linked": return "Linked to Tappet";
+    case "linked": return "Linked to Phonepilot";
     case "screen": return "AI can see the screen";
     case "permissions": return platform === "ios" ? "AssistiveTouch on" : "Notifications on";
-    case "clicker_found": return "Tappet Keyboard found";
-    case "clicker_connected": return "Tappet Keyboard connected";
-    case "clicker_wifi": return "Tappet Keyboard on Wi-Fi";
-    case "clicker_online": return "Tappet Keyboard online";
+    case "clicker_found": return "Phonepilot Keyboard found";
+    case "clicker_connected": return "Phonepilot Keyboard connected";
+    case "clicker_wifi": return "Phonepilot Keyboard on Wi-Fi";
+    case "clicker_online": return "Phonepilot Keyboard online";
     case "test_tap": return "Test tap";
     case "ready": return "Ready";
   }
@@ -168,7 +168,7 @@ export function stepHint(step: SetupStep, platform: PhoneSummary["platform"]): s
   switch (step) {
     case "linked": return "Scan the code with the phone's camera.";
     case "screen": return platform === "ios" ? "On the iPhone, tap Show screen to the AI." : "On the phone, tap Let the AI see the screen.";
-    case "permissions": return platform === "ios" ? "Turn on AssistiveTouch when Tappet asks." : "Allow notifications when Tappet asks.";
+    case "permissions": return platform === "ios" ? "Turn on AssistiveTouch when Phonepilot asks." : "Allow notifications when Phonepilot asks.";
     default: return "";
   }
 }

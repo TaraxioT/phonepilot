@@ -235,7 +235,7 @@ function Conversation({ phone, allPhones }: { phone: PhoneSummary; allPhones: Ph
         <div className="messages" ref={scroller} onScroll={onScroll}>
           <div className="messages-col" aria-live="off">
             {items.length === 0 ? (
-              <p className="convo-empty">Tell the AI what to do on {phone.name}. It taps and types through the Tappet Keyboard, and you watch it here.</p>
+              <p className="convo-empty">Tell the AI what to do on {phone.name}. It taps and types through the Phonepilot Keyboard, and you watch it here.</p>
             ) : null}
             {items.map((item) => {
               const live = isNew(item.key);

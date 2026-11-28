@@ -23,10 +23,10 @@ const ops = (r: Rig) => clickerCmds(r.bridge).filter((c) => c.op !== "set_secret
   : c.op === "consumer" ? `consumer:${String(c.usage)}` : String(c.op)));
 const typed = (r: Rig) => clickerCmds(r.bridge).filter((c) => c.op === "type_secret").length;
 const wakeReqs = (bot: PhoneBot) => bot.socket.all((m) => m.t === "wake_req" && m.wake === true).length;
-const stoppedTrying = (name: string) => `Tappet tried to unlock ${name} twice and it stayed locked, so it has stopped trying: more wrong `
+const stoppedTrying = (name: string) => `Phonepilot tried to unlock ${name} twice and it stayed locked, so it has stopped trying: more wrong `
   + "tries could lock the phone for a long time. Unlock it by hand, or save its unlock code again on the website.";
-const stoppedOpening = (name: string) => `Tappet tried to open the Tappet app on ${name} twice and it didn't start showing its screen, so `
-  + "it has stopped trying: if the phone is locked, more tries could lock it for a long time. Unlock it and open Tappet on it by hand, "
+const stoppedOpening = (name: string) => `Phonepilot tried to open the Phonepilot app on ${name} twice and it didn't start showing its screen, so `
+  + "it has stopped trying: if the phone is locked, more tries could lock it for a long time. Unlock it and open Phonepilot on it by hand, "
   + "or save its unlock code on the website.";
 
 /** The stored count (the hub's durable storage, as a new instance after an eviction would read it). */
@@ -59,8 +59,8 @@ async function offlineIphone(opts: { code?: string } = {}): Promise<{ r: Rig; na
   await apiPost(`/api/phones/${r.phoneId}/learn-share`, { x: 0.5, y: 0.86 });
   return { r, name: (await phoneStatus(r)).name };
 }
-const sharePromptMissing = (name: string) => `${name} didn't offer to start showing its screen. In the Tappet app on it, check that `
-  + "Start sharing when Tappet opens is on, or open Tappet on it once by hand.";
+const sharePromptMissing = (name: string) => `${name} didn't offer to start showing its screen. In the Phonepilot app on it, check that `
+  + "Start sharing when Phonepilot opens is on, or open Phonepilot on it once by hand.";
 
 describe("the stop after failures: a phone that reports state", () => {
   it("two failed tries → the next bring-up (automatic, the owner's, the AI's) sends no code, still wakes, and says why", async () => {
@@ -217,7 +217,7 @@ describe("the stop after failures: blind paths", () => {
     await put(`/api/phones/${r.phoneId}/passcode`, { passcode: "1234" });
     const name = (await phoneStatus(r)).name;
     for (let i = 0; i < UNLOCK_STOP_AFTER; i++) {
-      await expectError(await apiPost(`/api/phones/${r.phoneId}/wake`), 503, "phone_offline", "The phone isn't connected. Open Tappet on it.");
+      await expectError(await apiPost(`/api/phones/${r.phoneId}/wake`), 503, "phone_offline", "The phone isn't connected. Open Phonepilot on it.");
     }
     expect(typed(r)).toBe(2);
     const n = ops(r).length;

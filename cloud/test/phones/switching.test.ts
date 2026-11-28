@@ -47,8 +47,8 @@ describe("Use it here", () => {
     const res = await use(a.phoneId);
     expect(res.status).toBe(409);
     expect(ApiError.parse(await res.json())).toEqual({ error: "conflict",
-      detail: "Update the Tappet Keyboard to 0.3.0 to switch between two iPhones (or two Android phones)." });
-    expect(SAME_KIND_TEXT).toBe("Update the Tappet Keyboard to 0.3.0 to switch between two iPhones (or two Android phones).");
+      detail: "Update the Phonepilot Keyboard to 0.3.0 to switch between two iPhones (or two Android phones)." });
+    expect(SAME_KIND_TEXT).toBe("Update the Phonepilot Keyboard to 0.3.0 to switch between two iPhones (or two Android phones).");
     expect((await getClicker(env.DB, c.clickerId))!.activePhoneId).toBe(b.phoneId);
     // The phone app and the legacy route get the same answer.
     expect((await appPost("/app/use-clicker", a.phoneToken)).status).toBe(409);

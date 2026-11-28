@@ -1,6 +1,6 @@
-# Tappet brand
+# Phonepilot brand
 
-The Tappet app icon: a phone being tapped (cyan ripple) by the Tappet Keyboard, drawn as a small chip, over a
+The Phonepilot app icon: a phone being tapped (cyan ripple) by the Phonepilot Keyboard, drawn as a small chip, over a
 wireless link.
 
 | File | Use |

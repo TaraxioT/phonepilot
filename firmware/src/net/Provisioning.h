@@ -1,4 +1,4 @@
-// Wi-Fi provisioning through the WiFiManager captive portal "Tappet-Setup" (was "PhoneBridge-Setup" before 2026-11-25) (non-blocking, BLE keeps running).
+// Wi-Fi provisioning through the WiFiManager captive portal "Phonepilot-Setup" (was "Tappet-Setup", and "PhoneBridge-Setup" before 2026-11-25) (non-blocking, BLE keeps running).
 // Custom fields: server origin, rigId, bridge token (saved to Settings). The B button (BOOT, GPIO0) held 10 s erases
 // Wi-Fi and server settings and restarts into the portal (main.cpp, ui::ButtonLogic; 5 s before fw 0.3.0, F-38).
 // The Bluetooth setup service (src/setup) is the primary path; the portal is the fallback. Device only.

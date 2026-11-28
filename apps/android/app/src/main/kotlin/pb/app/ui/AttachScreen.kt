@@ -88,7 +88,7 @@ fun AttachScreen(c: PhoneController, host: Host, modifier: Modifier) {
             Row(Modifier.fillMaxWidth().height(Neo.Size.topBar).padding(horizontal = Neo.Space.s4), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { c.leaveAttach() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
                 Spacer(Modifier.width(Neo.Space.s4))
-                Text(if (finishing) "Finish attaching" else "Attach Tappet Keyboard", style = NeoType.title, color = colors.ink)
+                Text(if (finishing) "Finish attaching" else "Attach Phonepilot Keyboard", style = NeoType.title, color = colors.ink)
             }
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Neo.Space.s16, vertical = Neo.Space.s16),
                 verticalArrangement = Arrangement.spacedBy(Neo.Space.s20)) {
@@ -96,7 +96,7 @@ fun AttachScreen(c: PhoneController, host: Host, modifier: Modifier) {
                     ClickerGlyph(if (s.finished) GlyphState.ATTACHED else GlyphState.BASE, size = Neo.Size.glyphHero)
                     Spacer(Modifier.width(Neo.Space.s16))
                     Column(Modifier.weight(1f)) {
-                        Text(s.clickerName ?: "Your Tappet Keyboard", style = NeoType.heading, color = colors.ink)
+                        Text(s.clickerName ?: "Your Phonepilot Keyboard", style = NeoType.heading, color = colors.ink)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             StatusDot(when {
                                 s.finished -> DotState.READY
@@ -141,11 +141,11 @@ private fun attachRow(c: PhoneController, host: Host, s: AttachFlow.State, row: 
         row.detail != null && row.state != StepState.ACTIVE -> row.detail
         !active && !asking -> null
         else -> when (row.step) {
-            SetupStep.CLICKER_FOUND -> "Looking for a Tappet Keyboard nearby…"
-            SetupStep.CLICKER_CONNECTED -> "Tap Pair when Android asks. Leave contacts and call history off: the Tappet Keyboard doesn't need them."
-            SetupStep.CLICKER_WIFI -> s.joining?.let { "Joining $it…" } ?: "Choose the Wi-Fi network for the Tappet Keyboard"
-            SetupStep.CLICKER_ONLINE -> "The Tappet Keyboard is connecting to Tappet…"
-            SetupStep.TEST_TAP -> if (s.tapping) "Don't touch the screen. The Tappet Keyboard taps the target." else "Waiting for the Tappet Keyboard to connect to this phone…"
+            SetupStep.CLICKER_FOUND -> "Looking for a Phonepilot Keyboard nearby…"
+            SetupStep.CLICKER_CONNECTED -> "Tap Pair when Android asks. Leave contacts and call history off: the Phonepilot Keyboard doesn't need them."
+            SetupStep.CLICKER_WIFI -> s.joining?.let { "Joining $it…" } ?: "Choose the Wi-Fi network for the Phonepilot Keyboard"
+            SetupStep.CLICKER_ONLINE -> "The Phonepilot Keyboard is connecting to Phonepilot…"
+            SetupStep.TEST_TAP -> if (s.tapping) "Don't touch the screen. The Phonepilot Keyboard taps the target." else "Waiting for the Phonepilot Keyboard to connect to this phone…"
             else -> null
         }
     }
@@ -191,7 +191,7 @@ private fun OnComputer() = Muted(stringResource(pb.app.R.string.attach_on_comput
 private fun NetworkList(nets: List<WifiNetwork>, onPick: (WifiNetwork) -> Unit, onOther: () -> Unit, onRescan: () -> Unit) {
     val colors = Neo.colors
     Column(Modifier.fillMaxWidth().background(colors.surface, Neo.shapeSm).border(Neo.Border.default, colors.border, Neo.shapeSm)) {
-        if (nets.isEmpty()) Muted("The Tappet Keyboard didn't find any networks. Scan again.", Modifier.padding(Neo.Space.s12))
+        if (nets.isEmpty()) Muted("The Phonepilot Keyboard didn't find any networks. Scan again.", Modifier.padding(Neo.Space.s12))
         nets.forEachIndexed { i, n ->
             if (i > 0) Rule()
             Row(Modifier.fillMaxWidth().heightIn(min = Neo.Size.touchTarget).clickable { onPick(n) }.padding(horizontal = Neo.Space.s12, vertical = Neo.Space.s12)
@@ -240,9 +240,9 @@ private fun JoinFields(net: WifiNetwork?, onJoin: (String, String) -> Unit, onBa
         modifier = Modifier.fillMaxWidth().then(if (typed) Modifier else Modifier.focusRequester(focus)))
     NeoButton("Join", onClick = { onJoin(ssid.trim(), pw) }, enabled = ok)
     if (onBack != null) GhostButton("Back to the list", onClick = onBack)
-    Muted("The password goes to the Tappet Keyboard over the encrypted Bluetooth link. Tappet doesn't keep it.", style = NeoType.caption)
+    Muted("The password goes to the Phonepilot Keyboard over the encrypted Bluetooth link. Phonepilot doesn't keep it.", style = NeoType.caption)
     // The bonded Clicker is a Bluetooth keyboard, so the phone may show only a slim bar instead of the keys.
-    Muted("On-screen keyboard not showing? The Tappet Keyboard counts as a physical keyboard, so your phone may show only a slim bar. Tap its keyboard icon, or:", style = NeoType.caption)
+    Muted("On-screen keyboard not showing? The Phonepilot Keyboard counts as a physical keyboard, so your phone may show only a slim bar. Tap its keyboard icon, or:", style = NeoType.caption)
     Row(horizontalArrangement = Arrangement.spacedBy(Neo.Space.s8)) {
         NeoButton("Show keyboard", kind = ButtonKind.SECONDARY, large = false, onClick = {
             runCatching { focus.requestFocus() }

@@ -37,7 +37,7 @@ struct Deps {
   std::function<void(const std::string& phoneId, const bonds::Addr& peer)> claim;
   /** fw 0.3.0: the phone id of the current link for SetupStatus.phoneId ("" when unknown). */
   std::function<std::string()> peerPhone;
-  /** fw 0.3.4 serial setup: the hello name ("Tappet Keyboard F429"), whether pairing mode is on, and the serial `pair` op
+  /** fw 0.3.4 serial setup: the hello name ("Phonepilot Keyboard F429"), whether pairing mode is on, and the serial `pair` op
    *  (pairing mode on as a single B click does; nothing when it is already on). All run in loop context. */
   std::function<std::string()> name;
   std::function<bool()> pairing;

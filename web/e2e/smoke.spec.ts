@@ -10,12 +10,12 @@ test("onboarding to a first task, then a second phone and Use it here", async ({
   await page.getByRole("main").getByRole("button", { name: "Add phone" }).click();
   const sheet = page.getByRole("dialog", { name: "Add phone" });
   await expect(sheet.getByRole("img", { name: "Code for the phone's camera" })).toBeVisible();
-  await expect(sheet.getByRole("listitem", { name: "Linked to Tappet: done" })).toBeVisible({ timeout: 10_000 });
+  await expect(sheet.getByRole("listitem", { name: "Linked to Phonepilot: done" })).toBeVisible({ timeout: 10_000 });
   // Linked: the sheet goes straight on to the Clicker.
-  await sheet.getByRole("button", { name: "Attach Tappet Keyboard" }).click({ timeout: 10_000 });
+  await sheet.getByRole("button", { name: "Attach Phonepilot Keyboard" }).click({ timeout: 10_000 });
   await expect(sheet).toBeHidden();
-  await page.getByRole("dialog", { name: "Attach Tappet Keyboard" }).getByRole("button", { name: /Tappet Keyboard F429/ }).click();
-  await expect(page.getByText("Tappet Keyboard F429 attached")).toBeVisible({ timeout: 10_000 });
+  await page.getByRole("dialog", { name: "Attach Phonepilot Keyboard" }).getByRole("button", { name: /Phonepilot Keyboard F429/ }).click();
+  await expect(page.getByText("Phonepilot Keyboard F429 attached")).toBeVisible({ timeout: 10_000 });
 
   await page.getByRole("textbox", { name: "Tell the AI what to do on iQOO" }).fill("Check the battery");
   await page.getByRole("button", { name: "Send" }).click();
@@ -24,12 +24,12 @@ test("onboarding to a first task, then a second phone and Use it here", async ({
 
   // A second phone: the simulator scans it as an iPhone; attach the same Clicker, then hand it back to the iQOO.
   await page.getByRole("complementary", { name: "Phones" }).getByRole("button", { name: "Add phone" }).click();
-  await page.getByRole("dialog", { name: "Add phone" }).getByRole("button", { name: "Attach Tappet Keyboard" }).click({ timeout: 15_000 });
-  await page.getByRole("dialog", { name: "Attach Tappet Keyboard" }).getByRole("button", { name: /Tappet Keyboard F429/ }).click();
-  await expect(page.getByRole("link", { name: /^iQOO, .*Tappet Keyboard on iPhone/ })).toBeVisible({ timeout: 10_000 });
+  await page.getByRole("dialog", { name: "Add phone" }).getByRole("button", { name: "Attach Phonepilot Keyboard" }).click({ timeout: 15_000 });
+  await page.getByRole("dialog", { name: "Attach Phonepilot Keyboard" }).getByRole("button", { name: /Phonepilot Keyboard F429/ }).click();
+  await expect(page.getByRole("link", { name: /^iQOO, .*Phonepilot Keyboard on iPhone/ })).toBeVisible({ timeout: 10_000 });
   await page.getByRole("link", { name: /^iQOO/ }).click();
   await page.getByRole("region", { name: "Composer" }).getByRole("button", { name: "Use it here" }).click();
-  await expect(page.getByRole("link", { name: /^iPhone, .*Tappet Keyboard on iQOO/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^iPhone, .*Phonepilot Keyboard on iQOO/ })).toBeVisible();
 });
 
 test("phone width: the list, a conversation, back", async ({ page }) => {
@@ -37,7 +37,7 @@ test("phone width: the list, a conversation, back", async ({ page }) => {
   await page.goto("/?sim=two-phones");
   await page.getByRole("link", { name: /^iPhone/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: "iPhone" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Composer" })).toContainText("Tappet Keyboard on iQOO");
+  await expect(page.getByRole("region", { name: "Composer" })).toContainText("Phonepilot Keyboard on iQOO");
   await page.getByRole("button", { name: "All phones" }).click();
   await expect(page.getByRole("navigation", { name: "Your phones" })).toBeVisible();
 });
@@ -50,10 +50,10 @@ test("a brand-new Clicker set up over USB (the simulated one), finished on the p
   // The simulator's own button sits over the sheet's footer at this width; it isn't part of the app.
   await page.addStyleTag({ content: "#sim-root { display: none !important; }" });
   await page.getByRole("main").getByRole("button", { name: "Add phone" }).click();
-  await page.getByRole("dialog", { name: "Add phone" }).getByRole("button", { name: "Attach Tappet Keyboard" }).click({ timeout: 15_000 });
-  const sheet = page.getByRole("dialog", { name: "Attach Tappet Keyboard" });
+  await page.getByRole("dialog", { name: "Add phone" }).getByRole("button", { name: "Attach Phonepilot Keyboard" }).click({ timeout: 15_000 });
+  const sheet = page.getByRole("dialog", { name: "Attach Phonepilot Keyboard" });
   await sheet.getByRole("button", { name: "Set up over USB" }).click();
-  const wifi = sheet.getByRole("form", { name: "Wi-Fi for the Tappet Keyboard" });
+  const wifi = sheet.getByRole("form", { name: "Wi-Fi for the Phonepilot Keyboard" });
   await wifi.getByLabel("Wi-Fi password").fill("password1");
   await wifi.getByRole("button", { name: "Join" }).click();
   await expect(sheet.getByText("Finish on the phone: tap Pair.").first()).toBeVisible({ timeout: 15_000 });

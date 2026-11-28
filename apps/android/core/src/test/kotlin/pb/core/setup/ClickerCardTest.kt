@@ -54,11 +54,11 @@ class ClickerCardTest {
 
     @Test fun `old firmware with two phones of the same kind says to update, only then`() {
         val card = ClickerCard.of(hub(active = "ph_b", otherPlatform = "android", fw = "0.2.0")) as ClickerCard.Elsewhere
-        assertEquals("Update the Tappet Keyboard to 0.3.0 to switch between two Android phones", card.update)
+        assertEquals("Update the Phonepilot Keyboard to 0.3.0 to switch between two Android phones", card.update)
         assertNull((ClickerCard.of(hub(active = "ph_b", otherPlatform = "ios", fw = "0.2.0")) as ClickerCard.Elsewhere).update)
         assertNull((ClickerCard.of(hub(active = "ph_b", otherPlatform = "android", fw = "0.3.0")) as ClickerCard.Elsewhere).update)
         assertNull(ClickerCard.updateNote(hub(fw = "0.2.0")))
-        assertEquals("Update the Tappet Keyboard to 0.3.0 to switch between two Android phones", ClickerCard.updateNote(hub(otherPlatform = "android", fw = "0.2.0")))
+        assertEquals("Update the Phonepilot Keyboard to 0.3.0 to switch between two Android phones", ClickerCard.updateNote(hub(otherPlatform = "android", fw = "0.2.0")))
     }
 
     @Test fun `offline and not connected`() {
@@ -78,12 +78,12 @@ class ClickerCardTest {
 
     @Test fun `a nameless Clicker is just the Clicker, a nameless phone is described`() {
         val r = hub(active = "ph_b").let { it.copy(clicker = it.clicker!!.copy(name = ""), phones = it.phones!!.map { p -> if (p.id == "ph_b") p.copy(name = "") else p }) }
-        assertEquals(ClickerCard.Elsewhere("Tappet Keyboard", "the iPhone", null), ClickerCard.of(r))
+        assertEquals(ClickerCard.Elsewhere("Phonepilot Keyboard", "the iPhone", null), ClickerCard.of(r))
     }
 
     @Test fun `use-it-here errors read plainly`() {
-        assertEquals("A task is using this Tappet Keyboard. Stop it or wait for it to finish.", ClickerCard.explainUseError("busy", "a task is running"))
+        assertEquals("A task is using this Phonepilot Keyboard. Stop it or wait for it to finish.", ClickerCard.explainUseError("busy", "a task is running"))
         assertEquals("Update the Clicker to 0.3.0 to switch between two iPhones", ClickerCard.explainUseError("conflict", "Update the Clicker to 0.3.0 to switch between two iPhones"))
-        assertEquals("The Tappet Keyboard couldn't switch to this phone. Try again.", ClickerCard.explainUseError("http_500", null))
+        assertEquals("The Phonepilot Keyboard couldn't switch to this phone. Try again.", ClickerCard.explainUseError("http_500", null))
     }
 }

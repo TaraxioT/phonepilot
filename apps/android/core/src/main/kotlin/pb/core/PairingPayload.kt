@@ -7,7 +7,7 @@ import java.net.URLDecoder
 class PairingException(message: String) : IllegalArgumentException(message)
 
 /**
- * A phone's link to esp-auto (contracts/src/api.ts "Pairing link"), parsed from any of these forms:
+ * A phone's link to Phonepilot (contracts/src/api.ts "Pairing link"), parsed from any of these forms:
  *  - `https://<origin>/pair#p=<phoneId>&t=<phoneToken>`: the computer's QR, opened from the camera app as an App Link.
  *    The origin is the link's own; p and t sit in the fragment, so the token never reaches a server.
  *  - `phonebridge://pair?u=<urlencoded origin>&p=<phoneId>&t=<phoneToken>`: the custom-scheme form.

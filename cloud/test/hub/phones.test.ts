@@ -397,7 +397,7 @@ describe("taking the board from a phone or the Mac", () => {
       method: "POST", body: JSON.stringify({ phoneId: second.phoneId }),
       headers: { Authorization: `Bearer ${env.INTERNAL_TOKEN}`, "Content-Type": "application/json" } });
     expect(res.status).toBe(409);
-    expect(ApiError.parse(await res.json())).toEqual({ error: "busy", detail: "A task is using this Tappet Keyboard. Stop it or wait for it to finish." });
+    expect(ApiError.parse(await res.json())).toEqual({ error: "busy", detail: "A task is using this Phonepilot Keyboard. Stop it or wait for it to finish." });
     expect((await hub.status()).phones!.find((p) => p.active)!.id).toBe(firstId);
     await hub.releaseRun("run_internal_switch_busy");
   });

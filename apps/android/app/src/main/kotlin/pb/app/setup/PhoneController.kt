@@ -224,7 +224,7 @@ class PhoneController(private val app: PhoneBridgeApp) {
         scope.launch {
             try {
                 _status.value = api.detach()
-                notice.value = "Tappet Keyboard detached. It stays paired with this phone, so attaching it again is quick."
+                notice.value = "Phonepilot Keyboard detached. It stays paired with this phone, so attaching it again is quick."
             } catch (e: AppApiException) {
                 notice.value = e.message
             } finally {

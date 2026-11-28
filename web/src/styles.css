@@ -1,4 +1,4 @@
-/* Neo, the esp-auto design system, for the computer app (design/system.md, design/tokens.json).
+/* Neo, the Phonepilot design system, for the computer app (design/system.md, design/tokens.json).
    Colour roles are copied from tokens.json color.light / color.dark (test/tokens.test.ts keeps them in sync).
    The one loud idea: the status dot is the Clicker's light, the stamp is its ✓/✗, the tap marker is its tap echo.
    Everything else is quiet: white and near-black surfaces, ink outlines, hard shadows, one blue for actions. */

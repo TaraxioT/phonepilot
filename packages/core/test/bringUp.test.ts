@@ -61,13 +61,13 @@ describe("bring-up sequences", () => {
     expect(canTypeBlind(undefined)).toBe(false);
   });
 
-  test("iPhone open app: GUI+H, ESC, ESC (GUI+SPACE toggles: Spotlight must be closed first), GUI+SPACE, type Tappet, ENTER", () => {
-    expect(IOS_APP_NAME).toBe("Tappet");
+  test("iPhone open app: GUI+H, ESC, ESC (GUI+SPACE toggles: Spotlight must be closed first), GUI+SPACE, type Phonepilot, ENTER", () => {
+    expect(IOS_APP_NAME).toBe("Phonepilot");
     expect(openAppSequence()).toEqual([
       { cmd: { op: "key", key: "h", mods: ["GUI"] } }, { waitMs: 600 },
       { cmd: { op: "key", key: "ESC", mods: [] } }, { waitMs: 300 }, { cmd: { op: "key", key: "ESC", mods: [] } }, { waitMs: 400 },
       { cmd: { op: "key", key: " ", mods: ["GUI"] } }, { waitMs: 600 },
-      { cmd: { op: "type", text: "Tappet", charDelayMs: 25 } }, { waitMs: 800 },
+      { cmd: { op: "type", text: "Phonepilot", charDelayMs: 25 } }, { waitMs: 800 },
       { cmd: { op: "key", key: "ENTER", mods: [] } },
     ]);
   });

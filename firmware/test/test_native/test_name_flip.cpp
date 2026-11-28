@@ -1,6 +1,6 @@
-// fw 0.3.6 (LEDGER F-57): the Bluetooth name `Tappet Keyboard XXXX-<M>` and what is derived from it (hello name,
-// screen suffix, mDNS host, the shortened advertised name), and the stored screen flip (set_hw flip, hello
-// hw.screen.flip, default flipped).
+// The Bluetooth name `Phonepilot Keyboard XXXX-<M>` (fw 0.3.7, LEDGER F-59; `Tappet Keyboard XXXX-<M>` on 0.3.6, F-57)
+// and what is derived from it (hello name, screen suffix, mDNS host, the shortened advertised name), and the stored
+// screen flip (fw 0.3.6, F-57: set_hw flip, hello hw.screen.flip, default flipped).
 #include <ArduinoJson.h>
 #include <unity.h>
 #include <cstring>
@@ -46,15 +46,15 @@ std::vector<uint8_t> withoutName(const std::vector<uint8_t>& p) {
 // ── the name ──────────────────────────────────────────────────────────────────────────────────────────────────────
 static void test_f57_names() {
   const uint8_t mac[6] = {0x80, 0x65, 0x99, 0xa7, 0xf4, 0x29};
-  TEST_ASSERT_EQUAL_STRING("Tappet Keyboard", kBleNamePrefix);  // contract BLE_NAME_PREFIX
-  TEST_ASSERT_EQUAL_STRING("Tappet Keyboard F429", bleBaseName(mac).c_str());
-  TEST_ASSERT_EQUAL_STRING("Tappet Keyboard F429-T", bleName(mac, PointerMode::Touch).c_str());
-  TEST_ASSERT_EQUAL_STRING("Tappet Keyboard F429-A", bleName(mac, PointerMode::AbsMouse).c_str());
-  TEST_ASSERT_EQUAL_STRING("Tappet Keyboard F429-R", bleName(mac, PointerMode::RelMouse).c_str());
+  TEST_ASSERT_EQUAL_STRING("Phonepilot Keyboard", kBleNamePrefix);  // contract BLE_NAME_PREFIX
+  TEST_ASSERT_EQUAL_STRING("Phonepilot Keyboard F429", bleBaseName(mac).c_str());
+  TEST_ASSERT_EQUAL_STRING("Phonepilot Keyboard F429-T", bleName(mac, PointerMode::Touch).c_str());
+  TEST_ASSERT_EQUAL_STRING("Phonepilot Keyboard F429-A", bleName(mac, PointerMode::AbsMouse).c_str());
+  TEST_ASSERT_EQUAL_STRING("Phonepilot Keyboard F429-R", bleName(mac, PointerMode::RelMouse).c_str());
   for (PointerMode m : kModes) {
     const std::string n = bleName(mac, m);
-    TEST_ASSERT_EQUAL_STRING("Tappet Keyboard F429", bleHelloName(n).c_str());
-    TEST_ASSERT_EQUAL_STRING("tappet-f429", bleHostName(n).c_str());
+    TEST_ASSERT_EQUAL_STRING("Phonepilot Keyboard F429", bleHelloName(n).c_str());
+    TEST_ASSERT_EQUAL_STRING("phonepilot-f429", bleHostName(n).c_str());
     const std::string self = bleSelfName(n);
     TEST_ASSERT_EQUAL_STRING((std::string("F429-") + modeSuffix(m)).c_str(), self.c_str());
     TEST_ASSERT_TRUE(self.size() <= 8);  // one line of the 72 px screen
@@ -63,11 +63,13 @@ static void test_f57_names() {
   TEST_ASSERT_EQUAL_STRING("3B9D-T", bleSelfName("Clicker-3B9D-T").c_str());
   TEST_ASSERT_EQUAL_STRING("Clicker-3B9D", bleHelloName("Clicker-3B9D-T").c_str());
   TEST_ASSERT_EQUAL_STRING("clicker-3b9d", bleHostName("Clicker-3B9D-A").c_str());
-  TEST_ASSERT_EQUAL_STRING("Tappet Keyboard F429", bleHelloName("Tappet Keyboard F429").c_str());
+  TEST_ASSERT_EQUAL_STRING("Phonepilot Keyboard F429", bleHelloName("Phonepilot Keyboard F429").c_str());
+  TEST_ASSERT_EQUAL_STRING("Tappet Keyboard 3B9D", bleHelloName("Tappet Keyboard 3B9D-T").c_str());
 }
 
-// The advertisement: the full name cannot fit next to flags, appearance and the HID UUID, so it is the shortened name
-// (AD type 0x08) that is exactly the prefix; every other byte is what 0.3.5 sent, in every mode and state (F-46).
+// The advertisement: the full name cannot fit next to flags, appearance and the HID UUID (18 bytes are left), and
+// neither can the 19-character prefix, so it is the shortened name (AD type 0x08) cut at the last space that fits:
+// exactly "Phonepilot" (contract BLE_ADV_NAME, F-59). Every other byte is what 0.3.5 sent, in every mode and state (F-46).
 static void test_f57_advert_shortened_name() {
   const uint8_t mac[6] = {0xdc, 0x54, 0x75, 0xdf, 0x3b, 0x9d};
   for (PointerMode m : kModes) {
@@ -79,8 +81,8 @@ static void test_f57_advert_shortened_name() {
       const uint8_t* d; size_t n;
       TEST_ASSERT_FALSE(findAd(p.adv, 0x09, d, n));
       TEST_ASSERT_TRUE(findAd(p.adv, 0x08, d, n));
-      TEST_ASSERT_EQUAL_UINT32(15, n);
-      TEST_ASSERT_EQUAL_INT(0, memcmp("Tappet Keyboard", d, n));
+      TEST_ASSERT_EQUAL_UINT32(10, n);
+      TEST_ASSERT_EQUAL_INT(0, memcmp("Phonepilot", d, n));
       TEST_ASSERT_TRUE(withoutName(p.adv) == withoutName(before.adv));  // flags, appearance, HID UUID unchanged
       TEST_ASSERT_TRUE(p.scan == before.scan);                          // setup UUID in the scan response unchanged
       TEST_ASSERT_EQUAL_UINT32(18, p.scan.size());
@@ -89,10 +91,19 @@ static void test_f57_advert_shortened_name() {
   // The exact bytes in abs_mouse (the Keyboard's mode on the owner's board).
   const advert::Payload p = advert::build(PointerMode::AbsMouse, bleName(mac, PointerMode::AbsMouse), blesetup::kServiceUuid,
                                           advert::State::Open);
-  const uint8_t want[] = {0x02, 0x01, 0x02, 0x03, 0x19, 0xC2, 0x03, 0x03, 0x03, 0x12, 0x18, 0x10, 0x08,
-                          'T', 'a', 'p', 'p', 'e', 't', ' ', 'K', 'e', 'y', 'b', 'o', 'a', 'r', 'd'};
+  const uint8_t want[] = {0x02, 0x01, 0x02, 0x03, 0x19, 0xC2, 0x03, 0x03, 0x03, 0x12, 0x18, 0x0B, 0x08,
+                          'P', 'h', 'o', 'n', 'e', 'p', 'i', 'l', 'o', 't'};
   TEST_ASSERT_EQUAL_UINT32(sizeof want, p.adv.size());
   TEST_ASSERT_EQUAL_HEX8_ARRAY(want, p.adv.data(), sizeof want);
+  // The same rule gave 0.3.6's "Tappet Keyboard" (15 B fit), which phones still see from Keyboards not updated yet.
+  const advert::Payload v036 = advert::build(PointerMode::AbsMouse, "Tappet Keyboard 3B9D-A", blesetup::kServiceUuid,
+                                             advert::State::Open);
+  {
+    const uint8_t* d; size_t n;
+    TEST_ASSERT_TRUE(findAd(v036.adv, 0x08, d, n));
+    TEST_ASSERT_EQUAL_UINT32(15, n);
+    TEST_ASSERT_EQUAL_INT(0, memcmp("Tappet Keyboard", d, n));
+  }
   // A name that fits is still sent complete; a name with no space that does not fit is cut at the room left.
   const advert::Payload old = advert::build(PointerMode::Touch, "Clicker-3B9D-T", "", advert::State::Open);
   const uint8_t* d; size_t n;
@@ -103,10 +114,10 @@ static void test_f57_advert_shortened_name() {
   TEST_ASSERT_EQUAL_UINT32(18, n);
 }
 
-// The hello and the serial setup status carry the name without the mode suffix (contract fixtures v036).
+// The hello and the serial setup status carry the name without the mode suffix (contract fixtures v037).
 static void test_f57_hello_and_serial_status_fixtures() {
   Hello h;
-  h.fw = "0.3.6"; h.rigId = "rig_01"; h.mac = "80:65:99:a7:f4:28"; h.mode = PointerMode::AbsMouse; h.bleConnected = true;
+  h.fw = "0.3.7"; h.rigId = "rig_01"; h.mac = "80:65:99:a7:f4:28"; h.mode = PointerMode::AbsMouse; h.bleConnected = true;
   h.freeHeap = 171000;
   const uint8_t mac[6] = {0x80, 0x65, 0x99, 0xa7, 0xf4, 0x29};
   h.name = bleHelloName(bleName(mac, PointerMode::AbsMouse));
@@ -114,15 +125,15 @@ static void test_f57_hello_and_serial_status_fixtures() {
   h.phones = {"ph_01", "ph_02"};
   h.hasActivePhone = true; h.activePhone = "ph_02"; h.peerPhone = "ph_02";
   h.hasSecrets = true; h.secrets = {"ph_01JPHONE00000000000000000"};
-  TEST_ASSERT_TRUE_MESSAGE(sameJson(readFixture("BridgeHello.v036.json"), helloJson(h)), helloJson(h).c_str());
+  TEST_ASSERT_TRUE_MESSAGE(sameJson(readFixture("BridgeHello.v037.json"), helloJson(h)), helloJson(h).c_str());
 
   bridgesetup::Status s;
-  s.fw = "0.3.6"; s.mode = PointerMode::Touch; s.wifi = bridgesetup::WifiState::Connected; s.ssid = "Home 2.4";
+  s.fw = "0.3.7"; s.mode = PointerMode::Touch; s.wifi = bridgesetup::WifiState::Connected; s.ssid = "Home 2.4";
   s.ip = "192.168.1.42"; s.hasRssi = true; s.rssi = -51; s.server = bridgesetup::ServerState::Online;
   s.rigId = "01JCLICKER0000000000000000"; s.bleConnected = false;
   const std::string line = bridgesetup::serialStatusLine(s, bleHelloName(bleName(mac, PointerMode::Touch)), true);
   TEST_ASSERT_EQUAL_STRING("setup-status ", line.substr(0, 13).c_str());
-  TEST_ASSERT_TRUE_MESSAGE(sameJson(readFixture("SerialSetupStatus.v036.json"), line.substr(13)), line.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(sameJson(readFixture("SerialSetupStatus.v037.json"), line.substr(13)), line.c_str());
 }
 
 // ── the flip ──────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -285,7 +285,7 @@ describe("summarize: the unattended fields", () => {
     const locked = { ...base, screen: "locked" as const };
     expect(rowLine(locked).text).toBe("Locked");
     expect(rowLine({ ...locked, activeRunId: "run_1" }).text).toBe("AI is working…");
-    expect(rowLine({ ...locked, clicker: { ...locked.clicker, online: false } })).toEqual({ text: "Tappet Keyboard offline", tone: "danger" });
+    expect(rowLine({ ...locked, clicker: { ...locked.clicker, online: false } })).toEqual({ text: "Phonepilot Keyboard offline", tone: "danger" });
     const waking = { ...base, bringUp: { phoneId: "ph_a", step: "waking" as const, startedAt: 1 } };
     expect(rowLine(waking)).toEqual({ text: "Waking…", tone: "working" });
     expect(headerLine(waking)).toBe("Waking iQOO… · Clicker F429");
@@ -340,7 +340,7 @@ describe("overlays", () => {
   it("bring-up first, then offline, asleep, locked, not sharing", () => {
     expect(overlayOf(phone, live, false)).toBeNull();
     expect(overlayOf({ ...phone, bringUp: { phoneId: "ph_a", step: "opening_app", startedAt: 1 } }, live, false))
-      .toEqual({ kind: "bringing", text: "Opening Tappet…" });
+      .toEqual({ kind: "bringing", text: "Opening Phonepilot…" });
     expect(overlayOf(phone, live, true)).toEqual({ kind: "bringing", text: "Waking iQOO…" });
     expect(overlayOf({ ...phone, online: false }, live, false)).toEqual({ kind: "offline" });
     expect(overlayOf({ ...phone, screen: "off" }, live, false)).toEqual({ kind: "asleep" });
