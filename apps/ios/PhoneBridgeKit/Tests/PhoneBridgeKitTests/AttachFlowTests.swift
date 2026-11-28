@@ -130,6 +130,16 @@ final class FakeServer: AttachServer, @unchecked Sendable {
     func showTestTarget() async { targetsShown += 1 }
     func tapLanded(within timeout: Duration) async -> Bool { landed.count > 1 ? landed.removeFirst() : landed[0] }
     func phoneSSID() async -> String? { ssid }
+    var assistiveOn = true
+    /// What waitForAssistiveTouch answers (false: the sheet was closed while waiting).
+    var assistiveTurnsOn = true
+    private(set) var assistiveWaits = 0
+    var assistiveTouchOn: Bool { assistiveOn }
+    func waitForAssistiveTouch() async -> Bool {
+        assistiveWaits += 1
+        if assistiveTurnsOn { assistiveOn = true }
+        return assistiveTurnsOn
+    }
 }
 
 /// Virtual time: sleeping only moves the clock.
@@ -491,6 +501,30 @@ final class FakeClock: AttachClock, @unchecked Sendable {
 
         f.skipTestTap()
         XCTAssertEqual(reports.last, SetupReport(.testTap, .skipped, detail: "Not needed"))
+    }
+
+    func testTestTapWaitsForAssistiveTouch() async {
+        let server = FakeServer([Status.hub(attach: "pending", connected: true)])
+        let prompts = FakePrompts()
+        prompts.assistiveOn = false
+        let f = flow(server, FakePicker([]), prompts)
+        await f.run(.finish, phoneId: "ph_i", accessorySetupAvailable: true)
+        XCTAssertEqual(f.phase, .done)
+        XCTAssertEqual(prompts.assistiveWaits, 1)
+        XCTAssertEqual(server.calls, ["status", "test-tap 0.5,0.5"])
+        XCTAssertEqual(reports.filter { $0.step == .testTap }.map(\.detail), ["Waiting for AssistiveTouch", nil, "Tapped"])
+    }
+
+    func testTestTapNotTriedWhenTheSheetClosesWaitingForAssistiveTouch() async {
+        let server = FakeServer([Status.hub(attach: "pending", connected: true)])
+        let prompts = FakePrompts()
+        prompts.assistiveOn = false
+        prompts.assistiveTurnsOn = false
+        let f = flow(server, FakePicker([]), prompts)
+        await f.run(.finish, phoneId: "ph_i", accessorySetupAvailable: true)
+        XCTAssertEqual(f.phase, .failed(AttachFailure(message: "Turn on AssistiveTouch, then try the tap again.", atTestTap: true)))
+        XCTAssertEqual(server.calls, ["status"])
+        XCTAssertEqual(prompts.targetsShown, 0)
     }
 
     func testTestTapRefusedByServer() async {

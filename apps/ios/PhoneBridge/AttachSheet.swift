@@ -27,9 +27,12 @@ final class AttachController: AttachPrompts {
     /// Armed when the target appears, before the tap is asked for: the Keyboard's tap lands before its ack comes back.
     @ObservationIgnored private let tapLatch = TestTapLatch()
     @ObservationIgnored private let picker = ClickerPicker()
+    /// The app model of the running attach: where AssistiveTouch's state lives (SetupProbe).
+    @ObservationIgnored private weak var model: AppModel?
 
     func start(_ entry: AttachEntry, model: AppModel) {
         let log = Log.attach
+        self.model = model
         guard run == nil else {
             log.notice("start(\(String(describing: entry), privacy: .public)) ignored: an attach is already running")
             return
@@ -155,6 +158,17 @@ final class AttachController: AttachPrompts {
     }
 
     func phoneSSID() async -> String? { await PhoneWifi.currentSSID() }
+
+    var assistiveTouchOn: Bool { model?.probe.assistiveReady ?? true }
+
+    /// Checks twice a second: iOS reports AssistiveTouch itself, or the person taps "It's on" on this sheet.
+    func waitForAssistiveTouch() async -> Bool {
+        while !(model?.probe.assistiveReady ?? true) {
+            if Task.isCancelled { return false }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        return !Task.isCancelled
+    }
 }
 
 // MARK: - The sheet
@@ -222,6 +236,7 @@ struct AttachSheet: View {
         switch controller.phase {
         case .idle, .preparing, .connecting, .joiningWifi, .goingOnline, .waitingConnected, .picking, .wifi, .testTap: "waiting"
         case .pickMouse: "pickMouse"
+        case .needsAssistiveTouch: "assistive"
         case .settings: "settings"
         case .waitingOnline: "online"
         case .done: "done"
@@ -260,6 +275,15 @@ struct AttachSheet: View {
             Card(label: "One more pick", tone: .needs, icon: "hand.tap.fill") {
                 Text("The Phonepilot Keyboard restarted for this iPhone. Pick it once more so iOS connects it.")
                     .neo(.body).foregroundStyle(Neo.ink).fixedSize(horizontal: false, vertical: true)
+            }
+        case .needsAssistiveTouch:
+            Card(label: "Turn on AssistiveTouch", tone: .needs, icon: "hand.point.up.left.fill") {
+                VStack(alignment: .leading, spacing: Space.s3) {
+                    Text("The Phonepilot Keyboard is connected, but iOS only follows its taps with AssistiveTouch on. Settings → Accessibility → Touch → AssistiveTouch → On, then turn off Always Show Menu so the round button stays hidden.")
+                        .neo(.body).foregroundStyle(Neo.ink).fixedSize(horizontal: false, vertical: true)
+                    Text("Then come back. The test tap starts by itself.")
+                        .neo(.small).foregroundStyle(Neo.inkMuted).fixedSize(horizontal: false, vertical: true)
+                }
             }
         case .settings(let bt):
             Card(label: "In Settings", tone: .screen, icon: "gearshape.fill") {
@@ -363,6 +387,10 @@ struct AttachSheet: View {
                 Button("Continue") { Haptics.primary(); controller.answerMouse(true) }.buttonStyle(NeoButtonStyle.tone(.keyboard))
             case .settings:
                 Button("Open Settings") { Haptics.primary(); SystemSettings.open() }.buttonStyle(NeoButtonStyle.tone(.screen))
+            case .needsAssistiveTouch:
+                Button("Open Settings") { Haptics.primary(); SystemSettings.open() }.buttonStyle(NeoButtonStyle.tone(.keyboard))
+                // iOS doesn't always tell apps that AssistiveTouch is on.
+                Button("It's on") { model.probe.assistiveConfirmed = true }.buttonStyle(.ghost)
             case .done:
                 Button("Done") { close() }.buttonStyle(.primary)
             case .failed(let f) where f.atTestTap:
@@ -389,7 +417,7 @@ struct AttachSheet: View {
     private var hasBottomAction: Bool {
         switch controller.phase {
         case .pickMouse: controller.askingMouse
-        case .settings, .done, .failed, .notFound, .unavailable: true
+        case .settings, .needsAssistiveTouch, .done, .failed, .notFound, .unavailable: true
         default: false
         }
     }

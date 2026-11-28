@@ -38,6 +38,9 @@ public enum AttachPhase: Equatable, Sendable {
     /// The guided step with a Clicker that isn't online: this iPhone can't give it Wi-Fi, so the message says to set it up
     /// on the computer. Moves on by itself once Phonepilot sees the Clicker online.
     case waitingOnline(String)
+    /// Waiting for AssistiveTouch before the test tap: without it iOS ignores the Keyboard's pointer, so the tap could
+    /// only fail. Moves on by itself once the app sees it on (or the person says it is).
+    case needsAssistiveTouch
     /// The test-tap target is on screen.
     case testTap
     case done
@@ -175,6 +178,15 @@ public enum WifiAnswer: Equatable, Sendable {
     func tapLanded(within timeout: Duration) async -> Bool
     /// This iPhone's Wi-Fi network, when iOS tells the app.
     func phoneSSID() async -> String?
+    /// Whether AssistiveTouch is on, as far as the app knows (detected, or the person said so).
+    var assistiveTouchOn: Bool { get }
+    /// Resolves true once AssistiveTouch is on; false when the attach was closed first.
+    func waitForAssistiveTouch() async -> Bool
+}
+
+public extension AttachPrompts {
+    var assistiveTouchOn: Bool { true }
+    func waitForAssistiveTouch() async -> Bool { true }
 }
 
 public protocol AttachClock: Sendable {
@@ -673,6 +685,15 @@ public struct SystemAttachClock: AttachClock {
     // MARK: Test tap
 
     private func testTap() async throws {
+        if !prompts.assistiveTouchOn {
+            log.notice("test tap waits for AssistiveTouch")
+            say(.testTap, .active, "Waiting for AssistiveTouch")
+            phase = .needsAssistiveTouch
+            guard await prompts.waitForAssistiveTouch() else {
+                try failTap("Turn on AssistiveTouch, then try the tap again.")
+            }
+            log.notice("AssistiveTouch on: test tap")
+        }
         say(.testTap, .active)
         phase = .testTap
         await prompts.showTestTarget()
