@@ -5,6 +5,7 @@ packages:
   - agent
   - web
   - tools/*
+  - cli
 
 allowBuilds:
   esbuild: true

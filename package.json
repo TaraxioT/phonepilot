@@ -4,10 +4,16 @@
   "type": "module",
   "packageManager": "pnpm@12.3.4",
   "scripts": {
+    "phonepilot": "node cli/src/index.ts",
     "test": "pnpm -r --if-present test",
     "typecheck": "pnpm -r --if-present typecheck"
   },
   "devDependencies": {
     "typescript": "^7.0.2"
-  }
+  },
+  "description": "Phonepilot: leave your phones at home and use them from anywhere, by hand or with AI.",
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT"
 }

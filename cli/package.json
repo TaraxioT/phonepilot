@@ -1,0 +1,29 @@
+{
+  "name": "phonepilot",
+  "version": "0.1.0",
+  "description": "Leave your phones at home and use them from anywhere, by hand or with AI. Sets up your own Phonepilot: a Cloudflare hub, Claude on your computer, an ESP32-S3 Bluetooth keyboard and the phone apps.",
+  "type": "module",
+  "bin": { "phonepilot": "dist/phonepilot.mjs" },
+  "files": ["dist", "README.md"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node src/index.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json",
+    "prepublishOnly": "node scripts/build.mjs"
+  },
+  "devDependencies": {
+    "@clack/prompts": "1.9.0",
+    "@types/node": "^24.19.2",
+    "esbuild": "^0.28.2",
+    "jsonc-parser": "3.3.1",
+    "picocolors": "1.1.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1"
+  },
+  "keywords": ["phone", "automation", "ai-agent", "claude", "esp32", "bluetooth-hid", "cloudflare-workers", "remote-control"],
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/0xgeorgemathew/phonepilot.git", "directory": "cli" },
+  "homepage": "https://github.com/0xgeorgemathew/phonepilot#readme"
+}

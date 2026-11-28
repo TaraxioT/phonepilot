@@ -1,0 +1,50 @@
+# On a version tag (v0.2.0): build the Keyboard firmware images and attach them to the GitHub release, and publish the
+# CLI to npm with provenance. npm publishing uses trusted publishing (OIDC): add this repository and workflow as a
+# trusted publisher of the `phonepilot` package on npmjs.com first; no token is stored here.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install platformio
+      - run: pio run -e s3_4mb -e s3
+        working-directory: firmware
+      - name: Collect images
+        run: |
+          mkdir -p out
+          for env in s3_4mb s3; do
+            cp firmware/.pio/build/$env/firmware.bin out/phonepilot-keyboard-$env-app.bin
+            [ -f firmware/.pio/build/$env/firmware.factory.bin ] && cp firmware/.pio/build/$env/firmware.factory.bin out/phonepilot-keyboard-$env-factory.bin || true
+          done
+          (cd out && sha256sum * > SHA256SUMS)
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: out/*
+          generate_release_notes: true
+
+  npm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter phonepilot test
+      - run: npm publish --provenance --access public
+        working-directory: cli
