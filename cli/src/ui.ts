@@ -36,7 +36,7 @@ export function banner(version: string): void {
   console.log();
   for (const line of WORDMARK) console.log("  " + gradient(line, from, to));
   console.log();
-  console.log(`  ${pc.bold("Leave your phones at home. Use them from anywhere.")} ${pc.dim(`v${version}`)}`);
+  console.log(`  ${pc.bold("Leave your phones at home. Use them from anywhere.")} ${pc.dim(version === "dev" ? "(from source)" : `v${version}`)}`);
   console.log();
 }
 
