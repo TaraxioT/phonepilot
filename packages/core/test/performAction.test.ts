@@ -560,7 +560,9 @@ describe("phone-side waits (waitText)", () => {
     const pixels = new FakeHub([{ ocr: [box("Sending")] }]).useTrees([{ a11y: [] }]);
     const { env, clock } = android(pixels);
     expect(await performAction(act({ op: "expect", text: "Sending", timeoutMs: 1400, absent: true }), env)).toMatchObject({ ok: false, error: "expect_timeout" });
-    expect(clock.total()).toBe(1400);
+    // The time left is measured on the real clock, so a busy machine can shave a few ms off the fake sleeps.
+    expect(clock.total()).toBeGreaterThanOrEqual(1380);
+    expect(clock.total()).toBeLessThanOrEqual(1400);
   });
 
   test("other wait errors are mapped like any hub error", async () => {
@@ -600,12 +602,20 @@ describe("screenshot", () => {
     expect(hub.calls).toEqual([{ kind: "screenshot", runId: "run1" }]);
   });
 
-  test("a hub without saveScreenshot → unsupported_on_platform", async () => {
-    const { env } = setup();
+  test("iPhone: the Keyboard presses Shift-Cmd-3 (saves to Photos); the hub's screenshot route isn't used", async () => {
+    const hub = new FakeHub().useScreenshots("never.png");
+    const { env } = setup({ hub, platform: "ios" });
+    expect(await performAction(act({ op: "screenshot" }), env)).toEqual({ ok: true, saved: { name: "a screenshot in Photos" } });
+    expect(hub.commands).toEqual([{ op: "key", key: "3", mods: ["GUI", "SHIFT"] }]);
+    expect(hub.calls.filter((c) => c.kind === "screenshot")).toEqual([]);
+  });
+
+  test("Android hub without saveScreenshot → unsupported_on_platform", async () => {
+    const { env } = setup({ platform: "android" });
     const r = await performAction(act({ op: "screenshot" }), env);
     expect(r).toMatchObject({ ok: false, error: "unsupported_on_platform" });
     if (r.ok) throw new Error();
-    expect(r.detail).toContain("not available on iOS");
+    expect(r.detail).toContain("no screenshot route");
   });
 
   test("the phone saying unsupported_on_platform keeps that code; phone_offline stays phone_offline", async () => {

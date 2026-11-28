@@ -134,8 +134,8 @@ describe("buildSystemPrompt", () => {
     expect(android).toContain("call save_screenshot");
     expect(android).toContain("If save_screenshot fails, take it another way, such as the Screenshot tile in Quick Settings");
     const ios = text(agent, status);
-    expect(ios).toContain("save_screenshot cannot save a screenshot on iOS yet");
-    expect(ios).toContain("otherwise take it another way, such as the AssistiveTouch menu's Screenshot item");
+    expect(ios).toContain("It saves the current screen to Photos with the keyboard's screenshot shortcut");
+    expect(ios).not.toContain("cannot save a screenshot");
   });
 
   // The owner's rule (2026-11-25): no invented limits that hand the task back. These sentences were policy, not physics.

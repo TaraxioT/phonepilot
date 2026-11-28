@@ -114,7 +114,7 @@ To send, share or keep a screenshot, call save_screenshot. It saves the current 
 - A Spotlight result list does not mean the app opened; check the next screenshot.
 
 ## Screenshots for the user
-save_screenshot cannot save a screenshot on iOS yet. If the user has a Shortcut that uses the "Take Screenshot" action, run it with run_shortcut; otherwise take it another way, such as the AssistiveTouch menu's Screenshot item (Device, then More).`;
+To send, share or keep a screenshot, call save_screenshot. It saves the current screen to Photos with the keyboard's screenshot shortcut, without changing the screen and without the usual thumbnail; then open the target app, use its attach or photo button and pick the newest image. The side and volume buttons can't be pressed, so don't try them.`;
 }
 
 const SETUP = `## Settings, permissions and sign-in

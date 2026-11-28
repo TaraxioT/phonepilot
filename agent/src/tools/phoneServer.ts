@@ -708,16 +708,17 @@ export function buildPhoneTools(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
       + "screen or a code prompt is on view. Answers with the screen afterwards. Fails with phone_locked when the code failed or none is saved.",
       {}, async () => bringUp("unlock")),
 
-    tool("save_screenshot", "Save what is on the phone's screen right now to the gallery as a screenshot (Android: Pictures/Screenshots), "
-      + "without changing the screen. Then attach it from the gallery (newest image).",
+    tool("save_screenshot", "Save what is on the phone's screen right now to the gallery as a screenshot (Android: Pictures/Screenshots; "
+      + "iPhone: Photos, taken with the keyboard's screenshot shortcut), without changing the screen. Then attach it from the gallery (newest image).",
       {},
       async () => {
         const sent = await perform({ op: "screenshot" });
         if ("failed" in sent) return sent.failed;
         const { res } = sent;
         if (res.ok) {
-          const name = res.saved?.name ?? "the screenshot";
-          return ok(...notes(sent.note), textBlock(`Saved ${name} to the phone's gallery (Pictures/Screenshots). The screen did not change; `
+          const where = input.platform === "ios" ? "Saved a screenshot to Photos (the newest image in Recents)"
+            : `Saved ${res.saved?.name ?? "the screenshot"} to the phone's gallery (Pictures/Screenshots)`;
+          return ok(...notes(sent.note), textBlock(`${where}. The screen did not change; `
             + "to send or share it, open the app, use its attach or gallery button and pick the newest image."));
         }
         if (res.error !== "unsupported_on_platform") return fail(`${res.error}: ${res.detail}`);

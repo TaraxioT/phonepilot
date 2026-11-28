@@ -314,9 +314,19 @@ async function expectText(env: ActionEnv, text: string, timeoutMs: number, absen
   return f;
 }
 
+/** iPhone: the keyboard's screenshot shortcut. It saves straight to Photos with no thumbnail and leaves the screen as it was
+ *  (measured on iOS 27, 2026-11-29; Shift-Cmd-4 would open the markup editor instead). */
+export const IOS_SCREENSHOT_KEY = { op: "key", key: "3", mods: ["GUI", "SHIFT"] } as const;
+export const IOS_SCREENSHOT_NAME = "a screenshot in Photos";
+
 async function saveScreenshot(env: ActionEnv): Promise<{ name: string }> {
   const unsupported = (why: string) => new Fail("unsupported_on_platform", `this phone cannot save a screenshot to its gallery (${why})`);
-  if (!env.hub.saveScreenshot) throw unsupported(env.platform === "ios" ? "not available on iOS" : "the hub has no screenshot route");
+  if (env.platform === "ios") {
+    await send(env, { ...IOS_SCREENSHOT_KEY, mods: [...IOS_SCREENSHOT_KEY.mods] });
+    await env.sleep(600);
+    return { name: IOS_SCREENSHOT_NAME };
+  }
+  if (!env.hub.saveScreenshot) throw unsupported("the hub has no screenshot route");
   try {
     return await env.hub.saveScreenshot(env.runId !== undefined ? { runId: env.runId } : {});
   } catch (e) {

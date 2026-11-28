@@ -537,13 +537,13 @@ describe("save_screenshot", () => {
     expect(hub.calls).toEqual([{ kind: "screenshot", runId: "run_01" }]);
   });
 
-  it("on iOS points at a Take Screenshot Shortcut, else finish and ask the user", async () => {
-    const { call } = setup();
+  it("on iOS the Keyboard presses Shift-Cmd-3, which saves to Photos", async () => {
+    const { call, hub } = setup();
     const r = await call("save_screenshot");
-    expect(r.isError).toBe(true);
-    expect(text(r)).toMatch(/^unsupported_on_platform: /);
-    expect(text(r)).toContain('"Take Screenshot"');
-    expect(text(r)).toContain("run_shortcut");
+    expect(r.isError).toBeFalsy();
+    expect(text(r)).toContain("Saved a screenshot to Photos");
+    expect(hub.commands).toContainEqual({ op: "key", key: "3", mods: ["GUI", "SHIFT"] });
+    expect(hub.calls.filter((c) => c.kind === "screenshot")).toEqual([]);
   });
 
   it("an Android phone that cannot save points at another way to take it, not at giving up", async () => {
