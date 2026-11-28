@@ -107,6 +107,9 @@ struct LoopRing: View {
 
     private var nodes: some View {
         let s = sin(Double.pi / 3) * r, c = r / 2
+        // The ring runs through the bottom nodes, so a label right under one sits on the ring. Drop those labels below
+        // the ring's outer edge (r + band/2), measured from the node's own bottom edge (c + node/2).
+        let drop = r + band / 2 + 26 - (c + node / 2)
         let computerLive = mood != .unreachable
         let keyboardLive = links.hands == .on || links.touch == .on
         return ZStack {
@@ -114,11 +117,11 @@ struct LoopRing: View {
                 Image(systemName: "desktopcomputer").font(.system(size: node * 0.4, weight: .bold))
             }
             .offset(y: -r)
-            LoopNode(tone: .keyboard, live: keyboardLive, size: node, label: keyboardLabel, labelShift: node * 0.3) {
+            LoopNode(tone: .keyboard, live: keyboardLive, size: node, label: keyboardLabel, labelDrop: drop) {
                 ClickerGlyph(state: links.touch == .on ? .attached : .base, size: node * 0.5)
             }
             .offset(x: s, y: c)
-            LoopNode(tone: .screen, live: true, size: node, label: "This iPhone", labelShift: -node * 0.3,
+            LoopNode(tone: .screen, live: true, size: node, label: "This iPhone", labelDrop: drop,
                      ripple: mood == .working && !reduceMotion) {
                 Image(systemName: "iphone").font(.system(size: node * 0.42, weight: .bold))
             }
@@ -185,6 +188,8 @@ private struct LoopNode<Icon: View>: View {
     var label: String
     var labelAbove = false
     var labelShift: CGFloat = 0
+    /// How far below the tile a bottom label sits (24 by default).
+    var labelDrop: CGFloat = 24
     var ripple = false
     @ViewBuilder var icon: Icon
 
@@ -201,7 +206,7 @@ private struct LoopNode<Icon: View>: View {
             }
             .overlay(alignment: labelAbove ? .top : .bottom) {
                 Text(label).neo(.label).foregroundStyle(Neo.inkMuted).fixedSize()
-                    .offset(x: labelShift, y: labelAbove ? -22 : 24)
+                    .offset(x: labelShift, y: labelAbove ? -22 : labelDrop)
             }
             .animation(Motion.standard, value: live)
     }
