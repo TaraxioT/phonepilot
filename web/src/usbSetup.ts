@@ -15,6 +15,7 @@ import type {
 import { clickerIdFromName } from "@phonepilot/contracts";
 import { errorCode } from "./api";
 import { errorText } from "./errors";
+import { FirmwareError, type FlashPhase, type FlashProgress, olderThan, type UsbFirmware } from "./flash";
 import { SerialLinkError, type SetupLink, UsbCancelled } from "./serial";
 
 export type UsbApi = {
@@ -37,6 +38,8 @@ export type UsbDeps = {
   origin?: string;
   /** Something changed on the server (attached, new Clicker): refetch phones and Clickers. */
   onChanged?: () => void;
+  /** The firmware the hub has, and how to install it over this USB port. Without it the flow never offers an update. */
+  firmware?: UsbFirmware | null;
   timing?: Partial<UsbTiming>;
   now?: () => number;
 };
@@ -49,10 +52,12 @@ export type UsbTiming = {
   settleMs: number;
   /** set_server is the longest line; the Clicker reads it between other work, so it gets longer than the default. */
   sendServerMs: number;
+  /** How long to wait for the hub to say which firmware it has before carrying on without an update. */
+  latestMs: number;
 };
 export const USB_TIMING: UsbTiming = {
   helloEveryMs: 1_000, helloMs: 10_000, scanMs: 15_000, wifiJoinMs: 45_000, onlineMs: 45_000, serverSeesMs: 20_000, pollMs: 1_000,
-  settleMs: 30_000, sendServerMs: 15_000,
+  settleMs: 30_000, sendServerMs: 15_000, latestMs: 8_000,
 };
 
 /** Pairing mode lasts this long after `pair` (firmware F-50). */
@@ -67,8 +72,14 @@ export type UsbStage =
   | { k: "working"; line: string }
   | { k: "wifi"; ask: WifiAsk }
   | { k: "phone" }
-  | { k: "no_answer" }
-  | { k: "lost" }
+  /** The Keyboard runs older firmware than the hub has: update it first, or carry on as it is. */
+  | { k: "update_offer"; from: string; to: string }
+  /** Installing the firmware; `pct` is 0–100 over the whole install. */
+  | { k: "flashing"; phase: FlashPhase; pct: number }
+  /** Nothing answered on the port. `firmware` is the version this page can install, when the hub has one. */
+  | { k: "no_answer"; firmware: string | null }
+  /** The link went: unplugged, or (`restarted`) it didn't come back after a firmware install. */
+  | { k: "lost"; restarted?: boolean }
   | { k: "failed"; message: string };
 
 export type LocalStep = { state: SetupStepState; detail?: string; at: number };
@@ -96,6 +107,16 @@ export const WORDS = {
   connecting: "The Phonepilot Keyboard is connecting to Phonepilot…",
   needsUpdate: (phone: string) =>
     `The Phonepilot Keyboard didn't answer. If it has two USB sockets, try the other one. If it still doesn't answer, it needs an update before a computer can set it up: finish on the phone instead. Open Phonepilot on ${phone} and tap Attach Phonepilot Keyboard.`,
+  /** No answer, and this page can install the firmware. */
+  noFirmware: "The Phonepilot Keyboard didn't answer. If it has two USB sockets, try the other one. If it still doesn't answer, it has no Phonepilot firmware yet, or a version too old to set up here. Install the firmware to carry on.",
+  updateOffer: (from: string, to: string) => `Update the Phonepilot Keyboard (${from} → ${to})?`,
+  updateKeeps: "It keeps its Wi-Fi, its unlock codes and the phones it knows. It takes about a minute.",
+  flashing: { connecting: "Getting the Phonepilot Keyboard ready…", writing: "Installing the firmware…", restarting: "The Phonepilot Keyboard is restarting…" } as Record<FlashPhase, string>,
+  keepPlugged: "Keep it plugged in and keep this page open.",
+  installFailed: "The firmware couldn't be installed. Unplug the Phonepilot Keyboard, hold its BOOT button while you plug it back in, then try again.",
+  notS3: "This isn't a Phonepilot Keyboard: Phonepilot firmware needs an ESP32-S3. Check what's plugged in, then try again.",
+  badDownload: "The firmware didn't download properly. Try again.",
+  restarted: "The Phonepilot Keyboard restarted but didn't come back. Plug it in again if it's unplugged, then connect again.",
   starting: "The Phonepilot Keyboard is starting…",
   unplugged: "The Phonepilot Keyboard was unplugged. Plug it in again, then connect again.",
   cantOpen: "Couldn't connect to the Phonepilot Keyboard over USB. Close other tabs or apps that use it, then try again.",
@@ -165,6 +186,7 @@ export class UsbSetup {
   private offLost: (() => void) | null = null;
   private offStatus: (() => void) | null = null;
   private wifiAnswer: ((a: WifiAnswer) => void) | null = null;
+  private updateAnswer: ((yes: boolean) => void) | null = null;
   private stopWaits = new Set<(e: Error) => void>();
   private closed = false;
   private runId = 0;
@@ -203,6 +225,15 @@ export class UsbSetup {
       void link.close();
       return;
     }
+    await this.begin(run, link, true);
+  }
+
+  /**
+   * The port is open: watch it, wait for the Keyboard's first status, offer a firmware update when it runs an older
+   * one (only the first time: not straight after installing), then walk the steps. start() and the end of an install
+   * both come here.
+   */
+  private async begin(run: number, link: SetupLink, offerUpdate: boolean) {
     this.link = link;
     this.offLost = link.onLost(() => {
       if (this.link !== link) return;
@@ -213,15 +244,83 @@ export class UsbSetup {
       if (s.pairing !== undefined && s.pairing !== this.state.pairing) this.set({ pairing: s.pairing });
     });
     this.set({ stage: { k: "connecting" } });
+    let install = false;
     await this.guard(run, async () => {
       const st = await this.hello(link);
       if (!st) {
-        this.set({ stage: { k: "no_answer" } });
         await this.dropLink();
+        const firmware = await this.latest();
+        if (run === this.runId && !this.closed) this.set({ stage: { k: "no_answer", firmware } });
+        return;
+      }
+      if (offerUpdate && (await this.wantsUpdate(st))) {
+        install = true;
         return;
       }
       await this.walk(link, st);
     });
+    if (install && run === this.runId && !this.closed) await this.install(run);
+  }
+
+  /** Asks whether to update when the hub has newer firmware than the Keyboard; true when the person said yes. */
+  private async wantsUpdate(st: SerialSetupStatus): Promise<boolean> {
+    if (!this.deps.firmware || !st.fw) return false;
+    const to = await this.latest();
+    if (!to || !olderThan(st.fw, to)) return false;
+    this.set({ name: clickerNameFrom(st.name) ?? this.state.name, stage: { k: "update_offer", from: st.fw, to } });
+    return this.askUpdate();
+  }
+
+  /** "Update now" on the update offer. */
+  acceptUpdate() {
+    this.updateAnswer?.(true);
+  }
+  /** "Not now": carry on with the firmware it has. */
+  declineUpdate() {
+    this.updateAnswer?.(false);
+  }
+
+  /** "Install Phonepilot firmware" after the Keyboard didn't answer. */
+  async installFirmware(): Promise<void> {
+    if (this.closed || !this.deps.firmware) return;
+    await this.dropLink();
+    await this.install(++this.runId);
+  }
+
+  /**
+   * Closes the setup link (the installer needs the port), installs, and opens the port again once the Keyboard has
+   * restarted; then carries on exactly as after connecting.
+   */
+  private async install(run: number) {
+    const fw = this.deps.firmware;
+    if (!fw) return;
+    const live = () => run === this.runId && !this.closed;
+    await this.dropLink();
+    this.set({ stage: { k: "flashing", phase: "connecting", pct: 0 } });
+    try {
+      await fw.install((p: FlashProgress) => {
+        if (live()) this.set({ stage: { k: "flashing", phase: p.phase, pct: Math.max(0, Math.min(100, Math.round(p.pct))) } });
+      });
+    } catch (e) {
+      if (!live()) return;
+      const kind = e instanceof FirmwareError ? e.kind : "failed";
+      this.set({ stage: { k: "failed", message: kind === "not_s3" ? WORDS.notS3 : kind === "bad_image" ? WORDS.badDownload : WORDS.installFailed } });
+      return;
+    }
+    if (!live()) return;
+    this.set({ stage: { k: "flashing", phase: "restarting", pct: 100 } });
+    let link: SetupLink;
+    try {
+      link = await fw.reopen();
+    } catch {
+      if (live()) this.set({ stage: { k: "lost", restarted: true } });
+      return;
+    }
+    if (!live()) {
+      void link.close();
+      return;
+    }
+    await this.begin(run, link, false);
   }
 
   /** "Try again" after a failed step: read the Clicker's status again and carry on from there. */
@@ -259,7 +358,7 @@ export class UsbSetup {
     }
   }
 
-  /** The sheet closed: stop waiting, release the port. */
+  /** The sheet closed: stop waiting, release the port. An install already writing carries on to the end by itself. */
   async close(): Promise<void> {
     this.closed = true;
     this.runId++;
@@ -407,6 +506,39 @@ export class UsbSetup {
       error = s ? explainWifi(s.err) : WORDS.joinTimeout(Math.round(this.t.wifiJoinMs / 1000));
       this.report("clicker_wifi", "failed", error);
     }
+  }
+
+  private askUpdate(): Promise<boolean> {
+    return new Promise<boolean>((resolve, reject) => {
+      const stop = (e: Error) => {
+        this.updateAnswer = null;
+        reject(e);
+      };
+      this.stopWaits.add(stop);
+      this.updateAnswer = (yes) => {
+        this.stopWaits.delete(stop);
+        this.updateAnswer = null;
+        resolve(yes);
+      };
+    });
+  }
+
+  /** The version the hub has, or null (none, it didn't say in time, or it failed). Stops with the sheet or the link. */
+  private latest(): Promise<string | null> {
+    const fw = this.deps.firmware;
+    if (!fw) return Promise.resolve(null);
+    const stopWaits = this.stopWaits;
+    return new Promise<string | null>((resolve, reject) => {
+      const finish = (fn: () => void) => {
+        clearTimeout(timer);
+        stopWaits.delete(stop);
+        fn();
+      };
+      const stop = (e: Error) => finish(() => reject(e));
+      const timer = setTimeout(() => finish(() => resolve(null)), this.t.latestMs);
+      stopWaits.add(stop);
+      fw.latest().then((v) => finish(() => resolve(v?.version ?? null)), () => finish(() => resolve(null)));
+    });
   }
 
   private askWifi(): Promise<WifiAnswer> {

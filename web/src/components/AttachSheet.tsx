@@ -7,9 +7,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, keys, useAttach, useClickers, usePhones } from "../api";
 import { errorText } from "../errors";
+import { usbFirmware } from "../flash";
 import { finishOnPhone } from "../phones";
-import { openClickerLink, usbSupported } from "../serial";
-import { canJoin, PAIRING_MS, type UsbSetup as UsbSetupFlow, UsbSetup, type UsbState } from "../usbSetup";
+import { openClickerLink, usbOpenerTiming, usbSupported } from "../serial";
+import { canJoin, PAIRING_MS, type UsbSetup as UsbSetupFlow, UsbSetup, type UsbState, WORDS } from "../usbSetup";
 import { SetupSteps } from "./SetupSteps";
 import { Sheet } from "./Sheet";
 import { Button, ClickerGlyph, type StampState } from "./ui";
@@ -150,10 +151,15 @@ function useUsbSetup(phone: PhoneSummary) {
   }, []);
   const flow = () => {
     if (!ref.current) {
+      // One firmware source per sheet: it fetches the hub's manifest once, starting now, while the port list is open.
+      const firmware = usbFirmware();
+      void firmware?.latest().catch(() => null);
       const f = new UsbSetup({
         phoneId: phone.id,
         api,
         open: openClickerLink,
+        firmware,
+        timing: usbOpenerTiming(),
         livePhone: () => live.current,
         onChanged: () => {
           void qc.invalidateQueries({ queryKey: keys.phones });
@@ -204,17 +210,41 @@ function UsbPanel({ phone, state, flow, ready }: { phone: PhoneSummary; state: U
       {stage.k === "choosing" ? <p className="muted" role="status">Choose the Phonepilot Keyboard in the list your browser shows.</p> : null}
       {stage.k === "connecting" ? <p className="muted" role="status">Connecting to the Phonepilot Keyboard…</p> : null}
       {stage.k === "working" ? <p className="muted" role="status">{stage.line}</p> : null}
+      {stage.k === "update_offer" ? (
+        <div className="usb-step">
+          <p><strong>{WORDS.updateOffer(stage.from, stage.to)}</strong></p>
+          <p className="muted">{WORDS.updateKeeps}</p>
+          <div className="card-actions">
+            <Button kind="primary" onClick={() => flow().acceptUpdate()}>Update now</Button>
+            <Button kind="secondary" onClick={() => flow().declineUpdate()}>Not now</Button>
+          </div>
+        </div>
+      ) : null}
+      {stage.k === "flashing" ? (
+        <div className="usb-step usb-flash">
+          <p role="status">{WORDS.flashing[stage.phase]}</p>
+          <div className="flash-bar" role="progressbar" aria-label="Installing the firmware" aria-valuemin={0} aria-valuemax={100} aria-valuenow={stage.pct}>
+            <span style={{ width: `${stage.pct}%` }} />
+          </div>
+          <p className="muted"><span className="flash-pct">{stage.pct}%</span> · {WORDS.keepPlugged}</p>
+        </div>
+      ) : null}
       {stage.k === "no_answer" ? (
         <div className="usb-step">
-          <p className="inline-error" role="alert">
-            The Phonepilot Keyboard didn't answer. If it has two USB sockets, try the other one. If it still doesn't answer, it needs an update before a computer can set it up: finish on the phone instead. Open Phonepilot on {phone.name} and tap Attach Phonepilot Keyboard.
-          </p>
-          <Button kind="secondary" onClick={() => void flow().start()}>Try again</Button>
+          <p className="inline-error" role="alert">{stage.firmware ? WORDS.noFirmware : WORDS.needsUpdate(phone.name)}</p>
+          {stage.firmware ? (
+            <div className="card-actions">
+              <Button kind="primary" onClick={() => void flow().installFirmware()}>Install Phonepilot firmware</Button>
+              <Button kind="secondary" onClick={() => void flow().start()}>Try again</Button>
+            </div>
+          ) : (
+            <Button kind="secondary" onClick={() => void flow().start()}>Try again</Button>
+          )}
         </div>
       ) : null}
       {stage.k === "lost" ? (
         <div className="usb-step">
-          <p className="inline-error" role="alert">The Phonepilot Keyboard was unplugged. Plug it in again, then connect again.</p>
+          <p className="inline-error" role="alert">{stage.restarted ? WORDS.restarted : WORDS.unplugged}</p>
           <Button kind="primary" onClick={() => void flow().start()}>Connect again</Button>
         </div>
       ) : null}

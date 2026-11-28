@@ -631,6 +631,11 @@ code, kbd, .mono { font-family: var(--font-mono); font-size: 12px; line-height: 
 .usb-setup { display: flex; flex-direction: column; gap: var(--space-5); outline: none; }
 .usb-name { display: flex; align-items: center; gap: var(--space-3); font-weight: 700; font-size: 17px; line-height: 22px; }
 .usb-step { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+.usb-step .card-actions { margin-top: 0; }
+.usb-flash { align-items: stretch; }
+.flash-bar { height: 14px; border: var(--border-default) solid var(--border); border-radius: var(--radius-pill); background: var(--surface-sunken); overflow: hidden; }
+.flash-bar > span { display: block; height: 100%; background: var(--accent); transition: width var(--dur-base) linear; }
+.flash-pct { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 700; }
 .wifi-form { display: flex; flex-direction: column; gap: var(--space-4); }
 .wifi-list { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; border: 0; padding: 0; margin: 0; }
 .wifi-list legend { margin-bottom: var(--space-3); }

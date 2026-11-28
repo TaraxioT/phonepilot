@@ -51,7 +51,7 @@ export async function enableMocks() {
   network.configure({ handlers: mock.handlers });
   await network.enable();
   // "Set up over USB" talks to the simulated Clicker (the dev panel picks which), not to a real port.
-  setUsbOpener(mock.usb.open);
+  setUsbOpener(mock.usb.opener);
   const el = document.createElement("div");
   el.id = "sim-root";
   document.body.appendChild(el);

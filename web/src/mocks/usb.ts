@@ -2,7 +2,8 @@
 // firmware 0.3.4 and later do, and comes online in the mock backend when it gets its server settings. So the whole "Set up
 // over USB" flow can be clicked through with no hardware. The dev panel picks what gets plugged in next.
 import type { SerialSetupStatus, WifiNetwork } from "@phonepilot/contracts";
-import { SerialLinkError, type SetupCmd, type SetupLink } from "../serial";
+import { FirmwareError, type FlashProgress, type UsbFirmware } from "../flash";
+import { SerialLinkError, type SetupCmd, type SetupLink, type UsbOpener } from "../serial";
 import { clickerNameFrom } from "../usbSetup";
 import type { MockDb } from "./db";
 import type { MockHubs } from "./handlers";
@@ -10,6 +11,11 @@ import type { Simulator } from "./sim";
 
 /** What is plugged in: a brand-new Clicker, one of the account's (offline), or one too old to answer. */
 export type UsbPlug = "new" | "known" | "old";
+
+/** The firmware the simulated hub has (what /firmware/manifest.json would say). */
+export const SIM_LATEST_FW = "0.3.7";
+/** How long a simulated install takes, before `speed`. */
+export const SIM_INSTALL_MS = 3_000;
 
 export const SIM_NETWORKS: WifiNetwork[] = [
   { ssid: "Home", rssi: -48, secure: true },
@@ -29,13 +35,17 @@ export class SimUsbClicker implements SetupLink {
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private gone = false;
   private pairOff: ReturnType<typeof setTimeout> | null = null;
+  /** Too old to speak the setup protocol: it never answers. */
+  private readonly silent: boolean;
 
+  /** `installed`: the firmware the simulator put on it (it answers like that version from then on). */
   constructor(private readonly db: MockDb, private readonly hubs: MockHubs, private readonly sim: Simulator,
-    readonly plug: UsbPlug, private readonly speed = 1) {
+    readonly plug: UsbPlug, private readonly speed = 1, installed: string | null = null) {
     const known = plug === "known" ? db.clickers[0] : undefined;
     const hex = known?.name.match(/([0-9A-F]{4})$/)?.[1] ?? "7E09";
     // A new Keyboard runs fw 0.3.7 and calls itself "Phonepilot Keyboard XXXX"; a known one is still on 0.3.4 ("Clicker-XXXX").
-    const fw = plug === "old" ? "0.3.0" : known ? "0.3.4" : "0.3.7";
+    const fw = installed ?? (plug === "old" ? "0.3.0" : known ? "0.3.4" : "0.3.7");
+    this.silent = plug === "old" && !installed;
     this.st = { fw, mode: "touch", wifi: known ? "failed" : "unset", server: known ? "unreachable" : "unset",
       bleConnected: false, name: fw === "0.3.7" ? `Phonepilot Keyboard ${hex}` : `Clicker-${hex}`, pairing: false,
       ...(known ? { rigId: known.id, ssid: "Old network", err: "no_ap" } : {}) };
@@ -68,7 +78,7 @@ export class SimUsbClicker implements SetupLink {
 
   async send(cmd: SetupCmd): Promise<void> {
     if (this.gone) throw new SerialLinkError("lost");
-    if (this.plug === "old") return new Promise<void>((_, reject) => this.later(1_500, () => reject(new SerialLinkError("timeout"))));
+    if (this.silent) return new Promise<void>((_, reject) => this.later(1_500, () => reject(new SerialLinkError("timeout"))));
     switch (cmd.op) {
       case "status":
         this.later(80, () => this.emit({}));
@@ -121,7 +131,7 @@ export class SimUsbClicker implements SetupLink {
 
   scanWifi(timeoutMs: number): Promise<WifiNetwork[]> {
     if (this.gone) return Promise.reject(new SerialLinkError("lost"));
-    if (this.plug === "old") return new Promise((_, reject) => this.later(Math.min(timeoutMs, 1_500), () => reject(new SerialLinkError("timeout"))));
+    if (this.silent) return new Promise((_, reject) => this.later(Math.min(timeoutMs, 1_500), () => reject(new SerialLinkError("timeout"))));
     return new Promise((resolve) => this.later(700, () => resolve(SIM_NETWORKS)));
   }
 
@@ -136,6 +146,11 @@ export class SimUsbClicker implements SetupLink {
     this.gone = true;
     this.stopTimers();
     for (const fn of [...this.lostFns]) fn();
+  }
+
+  /** Closed or unplugged: the port is free (the firmware installer needs that). */
+  get released() {
+    return this.gone;
   }
 
   async close() {
@@ -156,16 +171,63 @@ export class SimUsbClicker implements SetupLink {
 export class SimUsbPort {
   plug: UsbPlug = "new";
   current: SimUsbClicker | null = null;
+  /** The firmware a simulated install put on the Keyboard now plugged in (null: what it came with). */
+  installed: string | null = null;
+  /** The next install fails (the panel's "make the next install fail"). */
+  failNextInstall = false;
+  /** Installs so far, and whether the setup link was closed when each began (tests). */
+  installs: Array<{ linkClosed: boolean }> = [];
   constructor(private readonly db: MockDb, private readonly hubs: MockHubs, private readonly sim: Simulator, private readonly speed = 1) {}
 
   open = async (): Promise<SetupLink> => {
-    this.current = new SimUsbClicker(this.db, this.hubs, this.sim, this.plug, this.speed);
+    this.current = new SimUsbClicker(this.db, this.hubs, this.sim, this.plug, this.speed, this.installed);
     this.sim.changed();
     return this.current;
   };
 
+  /** Installs SIM_LATEST_FW over ~3 seconds, the way the real installer reports it; the port must be free. */
+  private install = async (onProgress: (p: FlashProgress) => void): Promise<void> => {
+    const linkClosed = !this.current || this.current.released;
+    this.installs.push({ linkClosed });
+    if (!linkClosed) throw new FirmwareError("failed", new Error("port busy"));
+    const plugged = this.current;
+    const tick = (ms: number) => new Promise((r) => setTimeout(r, ms * this.speed));
+    onProgress({ phase: "connecting", pct: 0 });
+    await tick(400);
+    if (this.failNextInstall) {
+      this.failNextInstall = false;
+      throw new FirmwareError("failed", new Error("simulated"));
+    }
+    const steps = 20;
+    for (let i = 0; i <= steps; i++) {
+      if (this.current !== plugged) throw new FirmwareError("failed", new Error("unplugged"));
+      onProgress({ phase: "writing", pct: Math.min(99, Math.round((i / steps) * 100)) });
+      await tick((SIM_INSTALL_MS - 800) / steps);
+    }
+    onProgress({ phase: "restarting", pct: 100 });
+    this.installed = SIM_LATEST_FW;
+    this.sim.changed();
+  };
+
+  /** The Keyboard is back after its restart: the same port, opened again. */
+  private reopen = async (): Promise<SetupLink> => {
+    await new Promise((r) => setTimeout(r, 400 * this.speed));
+    return this.open();
+  };
+
+  /** What the hub has and how to install it, like flash.ts webFirmware. */
+  readonly firmware: UsbFirmware = {
+    latest: async () => ({ version: SIM_LATEST_FW }),
+    install: (onProgress) => this.install(onProgress),
+    reopen: () => this.reopen(),
+  };
+
+  /** For setUsbOpener: the simulated port and its firmware. */
+  readonly opener: UsbOpener = { open: () => this.open(), firmware: this.firmware };
+
   setPlug(p: UsbPlug) {
     this.plug = p;
+    this.installed = null;
     this.sim.changed();
   }
 

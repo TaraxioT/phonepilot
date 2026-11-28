@@ -3,11 +3,12 @@ import type { ClickerSummary, PhoneSummary, SerialSetupStatus, WebSetupProgressR
 import statusV036 from "@phonepilot/contracts/fixtures/SerialSetupStatus.v036.json";
 import statusV037 from "@phonepilot/contracts/fixtures/SerialSetupStatus.v037.json";
 import { describe, expect, it, vi } from "vitest";
+import { FirmwareError, type FlashProgress, type UsbFirmware } from "../src/flash";
 import { type SetupCmd, type SetupLink, SerialLinkError, UsbCancelled } from "../src/serial";
-import { canJoin, clickerNameFrom, explainWifi, tidyNetworks, UsbSetup, type UsbStage } from "../src/usbSetup";
+import { canJoin, clickerNameFrom, explainWifi, tidyNetworks, type UsbDeps, UsbSetup, type UsbStage, WORDS } from "../src/usbSetup";
 
 const ORIGIN = "https://esp.example";
-const T = { helloEveryMs: 5, helloMs: 60, scanMs: 60, wifiJoinMs: 80, onlineMs: 80, serverSeesMs: 80, pollMs: 5, settleMs: 80, sendServerMs: 80 };
+const T = { helloEveryMs: 5, helloMs: 60, scanMs: 60, wifiJoinMs: 80, onlineMs: 80, serverSeesMs: 80, pollMs: 5, settleMs: 80, sendServerMs: 80, latestMs: 80 };
 const NETS: WifiNetwork[] = [{ ssid: "Cafe", rssi: -70, secure: false }, { ssid: "Home", rssi: -48, secure: true }, { ssid: "Home", rssi: -60, secure: true }];
 
 /** A scriptable Clicker: `on` answers each command (emit statuses, refuse); statuses go out like the real link's. */
@@ -117,8 +118,8 @@ function behave(link: FakeLink, o: { goodPassword?: string; goodKeys?: string[] 
   };
 }
 
-function setup(link: FakeLink | (() => Promise<SetupLink>), api: ReturnType<typeof fakeApi>["api"]) {
-  const s = new UsbSetup({ phoneId: "ph_1", api, open: typeof link === "function" ? link : async () => link, origin: ORIGIN, timing: T });
+function setup(link: FakeLink | (() => Promise<SetupLink>), api: ReturnType<typeof fakeApi>["api"], extra: Partial<UsbDeps> = {}) {
+  const s = new UsbSetup({ phoneId: "ph_1", api, open: typeof link === "function" ? link : async () => link, origin: ORIGIN, timing: T, ...extra });
   const stages: UsbStage["k"][] = [];
   s.subscribe(() => {
     const k = s.get().stage.k;
@@ -381,5 +382,165 @@ describe("Wi-Fi words and rules (the phone's own)", () => {
     expect(clickerNameFrom("Phonepilot Keyboard")).toBe("Phonepilot Keyboard");
     expect(clickerNameFrom("Desk")).toBe("Desk");
     expect(clickerNameFrom(undefined)).toBeNull();
+  });
+});
+
+/** The hub's firmware and an installer that does nothing but report progress; `reopen` gives the restarted Keyboard. */
+function fakeFirmware(o: { latest?: string | null; fail?: Error; reopen?: () => Promise<SetupLink>; onInstall?: () => void } = {}) {
+  const log: string[] = [];
+  const seen: FlashProgress[] = [];
+  const fw: UsbFirmware = {
+    latest: vi.fn(async () => (o.latest === null ? null : { version: o.latest ?? "0.3.7" })),
+    install: vi.fn(async (onProgress: (p: FlashProgress) => void) => {
+      log.push("install");
+      o.onInstall?.();
+      for (const p of [{ phase: "connecting", pct: 0 }, { phase: "writing", pct: 0 }, { phase: "writing", pct: 50 }] as FlashProgress[]) {
+        seen.push(p);
+        onProgress(p);
+      }
+      await new Promise((r) => setTimeout(r, 5));
+      if (o.fail) throw o.fail;
+      onProgress({ phase: "writing", pct: 99 });
+    }),
+    reopen: vi.fn(async () => {
+      log.push("reopen");
+      if (!o.reopen) throw new Error("never came back");
+      return o.reopen();
+    }),
+  };
+  return { fw, log, seen };
+}
+
+describe("updating the firmware over USB", () => {
+  it("older firmware: offers the update; Update now closes the link, installs, reopens and carries on with the walk", async () => {
+    const link = new FakeLink({ fw: "0.3.4" });
+    behave(link);
+    const after = new FakeLink({ fw: "0.3.7", name: "Phonepilot Keyboard F429", wifi: "connected", ssid: "Home" });
+    behave(after);
+    let closedAtInstall: boolean | null = null;
+    const firmware = fakeFirmware({ reopen: async () => after, onInstall: () => (closedAtInstall = link.closed) });
+    const f = fakeApi();
+    const { s, stages, until } = setup(link, f.api, { firmware: firmware.fw });
+    void s.start();
+    await until("update_offer");
+    expect(s.get().stage).toEqual({ k: "update_offer", from: "0.3.4", to: "0.3.7" });
+    expect(s.get().name).toBe("Phonepilot Keyboard F429");
+    expect(link.closed).toBe(false);
+    expect(f.api.clickers).not.toHaveBeenCalled();
+    const pcts: number[] = [];
+    s.subscribe(() => {
+      const st = s.get().stage;
+      if (st.k === "flashing") pcts.push(st.pct);
+    });
+
+    s.acceptUpdate();
+    await until("phone");
+    expect(closedAtInstall).toBe(true);
+    expect(firmware.log).toEqual(["install", "reopen"]);
+    expect(pcts).toContain(50);
+    expect(pcts.at(-1)).toBe(100);
+    // After the restart: hello on the new link, no second offer, the walk as usual (Wi-Fi kept, so straight online).
+    expect(stages).toEqual(["choosing", "connecting", "update_offer", "flashing", "connecting", "working", "phone"]);
+    expect(after.sent.some((c) => c.op === "status")).toBe(true);
+    expect(after.ops()).toEqual(["set_server", "pair"]);
+    expect(link.ops()).toEqual([]);
+    await s.close();
+    expect(after.closed).toBe(true);
+  });
+
+  it("Not now carries on with the firmware it has, on the same link", async () => {
+    const link = new FakeLink({ fw: "0.3.6" });
+    behave(link);
+    const firmware = fakeFirmware();
+    const f = fakeApi();
+    const { s, until } = setup(link, f.api, { firmware: firmware.fw });
+    void s.start();
+    await until("update_offer");
+    s.declineUpdate();
+    await until("wifi");
+    expect(firmware.fw.install).not.toHaveBeenCalled();
+    expect(link.closed).toBe(false);
+  });
+
+  it("the same or newer firmware, or no firmware on the hub: no offer", async () => {
+    for (const [fw, latest] of [["0.3.7", "0.3.7"], ["0.3.8", "0.3.7"], ["0.3.4", null]] as const) {
+      const link = new FakeLink({ fw });
+      behave(link);
+      const { s, stages, until } = setup(link, fakeApi().api, { firmware: fakeFirmware({ latest }).fw });
+      void s.start();
+      await until("wifi");
+      expect(stages).not.toContain("update_offer");
+      await s.close();
+    }
+  });
+
+  it("closing the sheet at the offer stops there: nothing installed, the port let go", async () => {
+    const link = new FakeLink({ fw: "0.3.4" });
+    behave(link);
+    const firmware = fakeFirmware();
+    const { s, until } = setup(link, fakeApi().api, { firmware: firmware.fw });
+    void s.start();
+    await until("update_offer");
+    await s.close();
+    s.acceptUpdate();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(firmware.fw.install).not.toHaveBeenCalled();
+    expect(link.closed).toBe(true);
+  });
+
+  it("no answer, firmware on the hub: offers the install; it installs, reopens and carries on", async () => {
+    const link = new FakeLink();
+    link.silent = true;
+    const after = new FakeLink({ fw: "0.3.7", name: "Phonepilot Keyboard 7E09" });
+    behave(after);
+    const firmware = fakeFirmware({ reopen: async () => after });
+    const { s, until } = setup(link, fakeApi().api, { firmware: firmware.fw });
+    void s.start();
+    await until("no_answer");
+    expect(s.get().stage).toEqual({ k: "no_answer", firmware: "0.3.7" });
+    expect(link.closed).toBe(true);
+    void s.installFirmware();
+    await until("wifi");
+    expect(firmware.log).toEqual(["install", "reopen"]);
+    expect(s.get().name).toBe("Phonepilot Keyboard 7E09");
+  });
+
+  it("no answer and no firmware on the hub: today's message, nothing to install", async () => {
+    const link = new FakeLink();
+    link.silent = true;
+    const firmware = fakeFirmware({ latest: null });
+    const { s, until } = setup(link, fakeApi().api, { firmware: firmware.fw });
+    void s.start();
+    await until("no_answer");
+    expect(s.get().stage).toEqual({ k: "no_answer", firmware: null });
+  });
+
+  it("an install that fails says how to put the Keyboard in its bootloader by hand; a non-ESP32-S3 says so", async () => {
+    for (const [err, words] of [[new FirmwareError("failed"), WORDS.installFailed], [new Error("odd"), WORDS.installFailed],
+      [new FirmwareError("not_s3"), WORDS.notS3], [new FirmwareError("bad_image"), WORDS.badDownload]] as const) {
+      const link = new FakeLink();
+      link.silent = true;
+      const firmware = fakeFirmware({ fail: err, reopen: async () => new FakeLink() });
+      const { s, until } = setup(link, fakeApi().api, { firmware: firmware.fw });
+      void s.start();
+      await until("no_answer");
+      await s.installFirmware();
+      expect(s.get().stage).toEqual({ k: "failed", message: words });
+      expect(firmware.fw.reopen).not.toHaveBeenCalled();
+    }
+    expect(WORDS.installFailed).toBe("The firmware couldn't be installed. Unplug the Phonepilot Keyboard, hold its BOOT button while you plug it back in, then try again.");
+  });
+
+  it("the Keyboard doesn't come back after the restart: Connect again", async () => {
+    const link = new FakeLink({ fw: "0.3.4" });
+    behave(link);
+    const firmware = fakeFirmware();
+    const { s, until } = setup(link, fakeApi().api, { firmware: firmware.fw });
+    void s.start();
+    await until("update_offer");
+    s.acceptUpdate();
+    await until("lost");
+    expect(s.get().stage).toEqual({ k: "lost", restarted: true });
+    expect(firmware.log).toEqual(["install", "reopen"]);
   });
 });

@@ -132,10 +132,15 @@ export function DevPanel({ mock, scenario, onScenario }: { mock: Mock; scenario:
       <p style={small}>USB (Set up over USB)</p>
       {(["new", "known", "old"] as const).map((k) => (
         <button key={k} type="button" style={{ ...btn, borderColor: usb.plug === k ? "#2BD576" : "#8AB4FF" }} onClick={() => usb.setPlug(k)}>
-          Plug in: {k === "new" ? "a brand-new Phonepilot Keyboard" : k === "known" ? "your Phonepilot Keyboard (offline)" : "an old Phonepilot Keyboard (no answer)"}
+          Plug in: {k === "new" ? "a brand-new Phonepilot Keyboard" : k === "known" ? "your Phonepilot Keyboard (offline, firmware 0.3.4: offers an update)" : "a Keyboard on old firmware (no answer: install firmware)"}
         </button>
       ))}
       {usb.current ? <button type="button" style={btn} onClick={() => usb.unplug()}>Pull the USB cable</button> : null}
+      <button type="button" style={{ ...btn, borderColor: usb.failNextInstall ? "#2BD576" : "#8AB4FF" }} onClick={() => {
+        usb.failNextInstall = !usb.failNextInstall;
+        sim.changed();
+      }}>Next firmware install: {usb.failNextInstall ? "fails (make it work)" : "works (make it fail)"}</button>
+      {usb.installed ? <p style={{ margin: "4px 0", color: "#AAB2C3" }}>Installed on the plugged-in Keyboard: firmware {usb.installed}.</p> : null}
       <p style={{ margin: "4px 0", color: "#AAB2C3" }}>Wi-Fi: any password of 8+ characters works, except “wrongpassword”.</p>
 
       <p style={small}>AI</p>

@@ -1,7 +1,9 @@
 // Attach Clicker over USB in the app: the sheet against the mock backend and the simulated USB Clicker.
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { SimUsbPort } from "../src/mocks/usb";
 import { setUsbOpener } from "../src/serial";
+import { WORDS } from "../src/usbSetup";
 import { BANNED, mock, renderApp, setWidth } from "./util";
 
 /** first-run plus one linked phone with no Clicker (as the Add phone sheet leaves it). */
@@ -150,6 +152,68 @@ describe("Attach Clicker over USB", () => {
     renderApp("/phones/ph_new");
     await waitFor(() => expect(clickerCard()).toHaveTextContent("Finish on the phone: tap Pair."));
     expect(within(clickerCard()).queryByRole("button", { name: "Set up over USB" })).not.toBeInTheDocument();
+  });
+
+  it("a Keyboard on old firmware doesn't answer: Install Phonepilot firmware, a progress bar, then the setup carries on", async () => {
+    const m = linkedPhone();
+    // A slower port than the tests' default, so the progress can be seen; and a short wait for the first answer.
+    const port = new SimUsbPort(m.db, m.hubs, m.sim, 0.2);
+    port.setPlug("old");
+    setUsbOpener({ ...port.opener, timing: { helloMs: 400, helloEveryMs: 100 } });
+    const { user } = renderApp("/phones/ph_new");
+    const sheet = await openAttach(user);
+    await user.click(await within(sheet).findByRole("button", { name: "Set up over USB" }));
+
+    expect(await within(sheet).findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent(WORDS.noFirmware);
+    expect(sheet).not.toHaveTextContent("finish on the phone instead");
+    expect(within(sheet).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    await user.click(within(sheet).getByRole("button", { name: "Install Phonepilot firmware" }));
+
+    const bar = await within(sheet).findByRole("progressbar", { name: "Installing the firmware" });
+    expect(sheet).toHaveTextContent("Keep it plugged in and keep this page open.");
+    await waitFor(() => expect(Number(bar.getAttribute("aria-valuenow"))).toBeGreaterThan(0));
+    expect(sheet).toHaveTextContent(/\d+% · Keep it plugged in/);
+    expect(sheet.textContent).not.toMatch(BANNED);
+
+    // Restarted on the new firmware, it answers: the walk goes on to Wi-Fi.
+    expect(await within(sheet).findByRole("form", { name: "Wi-Fi for the Phonepilot Keyboard" }, { timeout: 5000 })).toBeInTheDocument();
+    expect(within(sheet).queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(within(sheet).getByText("Phonepilot Keyboard 7E09")).toBeInTheDocument();
+    expect(port.installs).toEqual([{ linkClosed: true }]);
+    expect(port.current?.status?.fw).toBe("0.3.7");
+  });
+
+  it("no firmware to install: the old message, and only Try again", async () => {
+    const m = linkedPhone();
+    m.usb.setPlug("old");
+    setUsbOpener({ open: m.usb.open, timing: { helloMs: 200, helloEveryMs: 50 } });
+    const { user } = renderApp("/phones/ph_new");
+    const sheet = await openAttach(user);
+    await user.click(await within(sheet).findByRole("button", { name: "Set up over USB" }));
+    expect(await within(sheet).findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent(WORDS.needsUpdate("iQOO"));
+    expect(within(sheet).queryByRole("button", { name: "Install Phonepilot firmware" })).not.toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("your Keyboard on older firmware: offers the update, and Update now installs it and carries on", async () => {
+    const m = linkedPhone();
+    const port = new SimUsbPort(m.db, m.hubs, m.sim, 0.2);
+    port.setPlug("known");
+    setUsbOpener(port.opener);
+    const { user } = renderApp("/phones/ph_new");
+    const sheet = await openAttach(user);
+    await user.click(await within(sheet).findByRole("button", { name: "Set up over USB" }));
+
+    expect(await within(sheet).findByText("Update the Phonepilot Keyboard (0.3.4 → 0.3.7)?", {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(sheet).toHaveTextContent(WORDS.updateKeeps);
+    expect(within(sheet).getByRole("button", { name: "Not now" })).toBeInTheDocument();
+    await user.click(within(sheet).getByRole("button", { name: "Update now" }));
+    expect(await within(sheet).findByRole("progressbar", { name: "Installing the firmware" })).toBeInTheDocument();
+
+    expect(await within(sheet).findByRole("form", { name: "Wi-Fi for the Phonepilot Keyboard" }, { timeout: 5000 })).toBeInTheDocument();
+    expect(within(sheet).queryByText(/Update the Phonepilot Keyboard/)).not.toBeInTheDocument();
+    expect(port.installs).toEqual([{ linkClosed: true }]);
+    expect(port.current?.status).toMatchObject({ fw: "0.3.7", rigId: "clk_f429" });
   });
 
   it("works at 390 px: the sheet and the Wi-Fi form", async () => {

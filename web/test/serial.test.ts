@@ -1,6 +1,6 @@
 // The USB transport: lines split anywhere, log noise, answers matched to commands, timeouts, a pulled cable.
-import { describe, expect, it, vi } from "vitest";
-import { LineLink, openSerialLink, type SerialLike, type SerialPortLike, SerialLinkError } from "../src/serial";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { forgetUsbPort, LineLink, openSerialLink, openUsb, reopenUsb, type SerialLike, type SerialPortLike, SerialLinkError, usbPort } from "../src/serial";
 
 const STATUS = { fw: "0.3.4", mode: "touch", wifi: "unset", server: "unset", bleConnected: false, name: "Clicker-F429" };
 
@@ -129,5 +129,78 @@ describe("Web Serial", () => {
     f.fail();
     await vi.waitFor(() => expect(lost).toHaveBeenCalledTimes(1));
     await vi.waitFor(() => expect(f.port.closed).toBe(true));
+  });
+});
+
+describe("finding the Keyboard again after it restarts", () => {
+  const BUILT_IN = { usbVendorId: 0x303a, usbProductId: 0x1001 };
+  function port(info: { usbVendorId?: number; usbProductId?: number }, opts: { failOpens?: number } = {}) {
+    let fails = opts.failOpens ?? 0;
+    const p = {
+      opened: 0,
+      getInfo: () => info,
+      open: vi.fn(async () => {
+        if (fails > 0) {
+          fails--;
+          throw new DOMException("The device has been lost.", "NetworkError");
+        }
+        p.opened++;
+      }),
+      close: vi.fn(async () => undefined),
+      setSignals: vi.fn(async () => undefined),
+      get readable() {
+        return new ReadableStream<Uint8Array>();
+      },
+      get writable() {
+        return new WritableStream<Uint8Array>();
+      },
+    };
+    return p;
+  }
+  function webSerialWith(first: SerialPortLike, getPorts: () => SerialPortLike[]) {
+    const serial = Object.assign(new EventTarget(), {
+      requestPort: vi.fn(async () => first),
+      getPorts: vi.fn(async () => getPorts()),
+    });
+    Object.defineProperty(navigator, "serial", { configurable: true, value: serial });
+    return serial;
+  }
+  afterEach(() => {
+    delete (navigator as { serial?: unknown }).serial;
+    forgetUsbPort();
+  });
+
+  it("remembers the picked port for the installer, and reopens the same one when it is still there", async () => {
+    const a = port(BUILT_IN, { failOpens: 0 });
+    webSerialWith(a, () => [a]);
+    const first = await openUsb();
+    expect(usbPort()).toBe(a);
+    await first.close();
+    const again = await reopenUsb(2_000, { everyMs: 5, firstMs: 0 });
+    expect(a.opened).toBe(2);
+    expect(usbPort()).toBe(a);
+    await again.close();
+  });
+
+  it("finds it as a new port with the same USB ids after it came back, retrying until it does", async () => {
+    const a = port(BUILT_IN);
+    const other = port({ usbVendorId: 0x1a86, usbProductId: 0x55d3 });
+    const b = port(BUILT_IN, { failOpens: 1 });
+    let calls = 0;
+    const serial = webSerialWith(a, () => (++calls < 3 ? [other] : [other, b]));
+    await (await openUsb()).close();
+    const link = await reopenUsb(2_000, { everyMs: 5, firstMs: 0 });
+    expect(b.opened).toBe(1);
+    expect(other.open).not.toHaveBeenCalled();
+    expect(usbPort()).toBe(b);
+    expect(serial.getPorts.mock.calls.length).toBeGreaterThanOrEqual(4);
+    await link.close();
+  });
+
+  it("gives up after the timeout when it never comes back", async () => {
+    const a = port(BUILT_IN);
+    webSerialWith(a, () => []);
+    await (await openUsb()).close();
+    await expect(reopenUsb(40, { everyMs: 5, firstMs: 0 })).rejects.toThrow();
   });
 });

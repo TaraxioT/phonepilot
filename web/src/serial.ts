@@ -12,6 +12,8 @@ import {
   type WifiNetwork,
 } from "@phonepilot/contracts";
 import type { z } from "zod";
+import type { UsbFirmware } from "./flash";
+import type { UsbTiming } from "./usbSetup";
 
 /** A command as written (password may be left out for an open network). */
 export type SetupCmd = z.input<typeof SerialSetupCommand>;
@@ -226,9 +228,13 @@ export interface SerialPortLike {
   setSignals?(signals: { dataTerminalReady?: boolean; requestToSend?: boolean }): Promise<void>;
   readonly readable: ReadableStream<Uint8Array> | null;
   readonly writable: WritableStream<Uint8Array> | null;
+  getInfo?(): UsbPortInfo;
 }
+export type UsbPortInfo = { usbVendorId?: number; usbProductId?: number };
 export interface SerialLike extends EventTarget {
   requestPort(options?: { filters?: Array<{ usbVendorId?: number; usbProductId?: number }> }): Promise<SerialPortLike>;
+  /** The ports this page may already use (picked before). After a restart the Keyboard comes back here. */
+  getPorts?(): Promise<SerialPortLike[]>;
 }
 
 /** USB vendors of the Clicker's boards: Espressif (native USB), WCH (CH340/CH343), Silicon Labs (CP210x), FTDI. */
@@ -295,6 +301,9 @@ export async function openSerialLink(port: SerialPortLike, serial: SerialLike | 
   return link;
 }
 
+/** The port openUsb picked last, and what it said it is: the firmware installer uses it, and reopenUsb finds it again. */
+let picked: { port: SerialPortLike; info: UsbPortInfo } | null = null;
+
 /** Asks the person to pick the Clicker's port, then opens it. Call it straight from a click (the browser needs that). */
 export async function openUsb(): Promise<SetupLink> {
   const serial = webSerial();
@@ -306,20 +315,87 @@ export async function openUsb(): Promise<SetupLink> {
     if (e instanceof DOMException && (e.name === "NotFoundError" || e.name === "AbortError")) throw new UsbCancelled();
     throw e;
   }
+  picked = { port, info: portInfo(port) };
   return openSerialLink(port, serial);
 }
 
-// ── Which opener the page uses ────────────────────────────────────────────────────────────────────────────────────
-// Web Serial by default; the dev simulator (and tests) put a simulated Clicker here instead.
-let opener: (() => Promise<SetupLink>) | null = null;
+function portInfo(port: SerialPortLike): UsbPortInfo {
+  try {
+    return port.getInfo?.() ?? {};
+  } catch {
+    return {};
+  }
+}
 
-export function setUsbOpener(fn: (() => Promise<SetupLink>) | null) {
-  opener = fn;
+/**
+ * The port openUsb picked, for the firmware installer. Close the setup link on it first: that releases the port.
+ * Null before anything was picked.
+ */
+export const usbPort = (): SerialPortLike | null => picked?.port ?? null;
+
+/**
+ * Opens the picked Keyboard again after it restarted. Its built-in USB may disconnect and come back as a new port
+ * object, so look among the ports this page may use for the same USB vendor and product (the same object first), and
+ * keep trying every `everyMs` until `timeoutMs`. The first try waits `firstMs`, so a port that is about to drop off the
+ * bus isn't opened just before it goes. Throws when it never comes back.
+ */
+export async function reopenUsb(timeoutMs: number, { everyMs = 500, firstMs = 1_000, serial = webSerial() }:
+  { everyMs?: number; firstMs?: number; serial?: SerialLike | null } = {}): Promise<SetupLink> {
+  if (!serial || !picked) throw new Error("nothing to reopen");
+  const want = picked;
+  const until = Date.now() + timeoutMs;
+  let lastError: unknown = new Error("not back");
+  if (firstMs > 0) await new Promise((r) => setTimeout(r, firstMs));
+  for (;;) {
+    let ports: SerialPortLike[] = [];
+    try {
+      ports = (await serial.getPorts?.()) ?? [want.port];
+    } catch {
+      ports = [want.port];
+    }
+    const same = (p: SerialPortLike) => {
+      const i = portInfo(p);
+      return i.usbVendorId === want.info.usbVendorId && i.usbProductId === want.info.usbProductId;
+    };
+    const candidates = [...ports.filter((p) => p === want.port), ...ports.filter((p) => p !== want.port && same(p))];
+    for (const port of candidates) {
+      try {
+        const link = await openSerialLink(port, serial);
+        picked = { port, info: portInfo(port) };
+        return link;
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    if (Date.now() + everyMs > until) throw lastError instanceof Error ? lastError : new Error("not back");
+    await new Promise((r) => setTimeout(r, everyMs));
+  }
+}
+
+/** Forgets the picked port (tests). */
+export function forgetUsbPort() {
+  picked = null;
+}
+
+// ── Which opener the page uses ────────────────────────────────────────────────────────────────────────────────────
+// Web Serial by default; the dev simulator (and tests) put a simulated Clicker here instead, optionally with its own
+// firmware installer (latest version, install, reopen after the restart) and shorter waits for tests.
+export type UsbOpener = { open: () => Promise<SetupLink>; firmware?: UsbFirmware | null; timing?: Partial<UsbTiming> };
+let opener: UsbOpener | null = null;
+
+export function setUsbOpener(o: UsbOpener | (() => Promise<SetupLink>) | null) {
+  opener = typeof o === "function" ? { open: o } : o;
 }
 
 /** Whether this page can reach a Clicker over USB at all. */
 export const usbSupported = () => !!opener || !!webSerial();
 
-export const openClickerLink = (): Promise<SetupLink> => (opener ? opener() : openUsb());
+export const openClickerLink = (): Promise<SetupLink> => (opener ? opener.open() : openUsb());
+
+/** The opener's waits, when it has its own (tests). */
+export const usbOpenerTiming = (): Partial<UsbTiming> | undefined => opener?.timing;
+
+/** The opener's own firmware source: undefined when the page uses Web Serial (flash.ts then uses the hub's). */
+export const usbFirmwareOverride = (): UsbFirmware | null | undefined => (opener ? (opener.firmware ?? null) : undefined);
 
 export type { SerialSetupStatus };
