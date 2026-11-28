@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Colour That Means Something</title>
+<style>
+  :root {
+    --violet: #6A3DF0; --violet-soft: #8B6CFF; --magenta: #E0359B; --orange: #FF9A3C; --cyan: #22D3EE; --mint: #2EE59D; --amber: #FFC21A; --red: #FF5A6E;
+    --canvas: #FFF5EC; --surface: #FFFFFF; --sunken: #F8F2FF; --ink: #1A1033; --muted: #4E4566; --subtle: #625A7A; --border: #1A1033;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --canvas: #0E0A1F; --surface: #1B1435; --sunken: #140F2A; --ink: #F5F1FF; --muted: #BDB3DD; --subtle: #9D93C2; --border: #D8CCFF; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--canvas); color: var(--ink); font: 16px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  main { max-width: 980px; margin: 0 auto; padding: 56px 24px 96px; }
+  .display { font-family: -apple-system, "SF Pro Display", system-ui; font-weight: 900; letter-spacing: -0.025em; }
+  .kicker { font-size: 12px; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  h1 { font-size: clamp(40px, 7vw, 76px); line-height: .98; margin: 12px 0 18px; }
+  h1 em { font-style: normal; background: linear-gradient(110deg, var(--violet), var(--magenta) 55%, var(--orange)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lede { font-size: 20px; max-width: 760px; color: var(--ink); }
+  h2 { font-size: 30px; line-height: 1.1; margin: 72px 0 8px; }
+  h2 + p { margin-top: 0; color: var(--muted); max-width: 760px; }
+  section p { max-width: 760px; }
+
+  .problems { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 22px; }
+  .problem { border: 2px solid var(--border); border-radius: 18px; padding: 18px; background: var(--surface); }
+  .problem b { display: block; font-size: 17px; margin-bottom: 6px; }
+  .problem span { color: var(--muted); font-size: 14px; }
+
+  .questions { counter-reset: q; display: grid; gap: 10px; margin-top: 22px; padding: 0; list-style: none; }
+  .questions li { counter-increment: q; display: grid; grid-template-columns: 54px 1fr 220px; gap: 18px; align-items: center; padding: 14px 18px; border-radius: 16px; background: var(--surface); border: 2px solid var(--border); }
+  .questions li::before { content: counter(q, decimal-leading-zero); font: 800 14px ui-monospace, "SF Mono", monospace; color: var(--muted); }
+  .questions b { font-size: 18px; }
+  .questions .ans { font-size: 14px; color: var(--muted); }
+
+  table { width: 100%; border-collapse: separate; border-spacing: 0 10px; margin-top: 12px; }
+  td { padding: 16px 18px; background: var(--surface); border-top: 2px solid var(--border); border-bottom: 2px solid var(--border); vertical-align: top; }
+  td:first-child { border-left: 2px solid var(--border); border-radius: 16px 0 0 16px; width: 170px; }
+  td:last-child { border-right: 2px solid var(--border); border-radius: 0 16px 16px 0; width: 230px; }
+  td b { font-size: 18px; } td .job { font-weight: 800; }
+  td small { color: var(--muted); font-size: 14px; }
+  .demo { height: 40px; border-radius: 10px; border: 1.5px solid #1A1033; }
+
+  .palette { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 22px; }
+  .swatch { border: 2px solid var(--border); border-radius: 18px; overflow: hidden; background: var(--surface); }
+  .swatch .c { height: 86px; border-bottom: 2px solid var(--border); position: relative; }
+  .swatch .c span { position: absolute; left: 12px; bottom: 10px; font: 800 12px ui-monospace, monospace; color: #1A1033; background: #ffffffcc; padding: 1px 6px; border-radius: 6px; }
+  .swatch div:last-child { padding: 12px 14px 14px; }
+  .swatch b { display: block; font-size: 16px; }
+  .swatch small { color: var(--muted); font-size: 13px; }
+
+  .rules { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 22px; }
+  .rule { padding: 16px 18px; border-left: 6px solid var(--c); background: var(--surface); border-radius: 0 14px 14px 0; }
+  .rule b { display: block; font-size: 16px; }
+  .rule span { color: var(--muted); font-size: 14px; }
+
+  .protos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 24px; }
+  .proto { display: flex; flex-direction: column; border: 2.5px solid var(--border); border-radius: 22px; background: var(--surface); overflow: hidden; text-decoration: none; color: inherit; box-shadow: 6px 6px 0 var(--c); transition: transform .15s, box-shadow .15s; }
+  .proto:hover { transform: translate(-2px, -2px); box-shadow: 8px 8px 0 var(--c); }
+  .proto .art { height: 170px; display: grid; place-items: center; border-bottom: 2.5px solid var(--border); position: relative; overflow: hidden; }
+  .proto .body { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+  .proto h3 { margin: 0; font-size: 24px; }
+  .proto p { margin: 0; font-size: 14px; color: var(--muted); }
+  .proto dl { margin: 6px 0 0; display: grid; gap: 6px; font-size: 13px; }
+  .proto dt { font-weight: 800; } .proto dd { margin: 0; color: var(--muted); }
+  .proto .go { margin-top: auto; padding-top: 10px; font-weight: 800; color: var(--ink); }
+
+  .ring-art { width: 120px; height: 120px; border-radius: 50%; background: conic-gradient(var(--violet), var(--orange) 120deg, var(--magenta) 240deg, var(--violet));
+    -webkit-mask: radial-gradient(circle, transparent 46px, #000 47px); mask: radial-gradient(circle, transparent 46px, #000 47px); }
+  .night-art { position: absolute; inset: 0; background: radial-gradient(60% 70% at 50% 110%, #2EE59D, #0b2a22 55%, #05040a 80%); }
+  .night-art::after { content: "Ready"; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font: 900 34px -apple-system, system-ui; letter-spacing: -0.02em; }
+  .hands-art { width: 220px; display: flex; align-items: center; justify-content: space-between; position: relative; }
+  .hands-art::before { content: ""; position: absolute; left: 30px; right: 30px; height: 6px; border-radius: 6px; background: linear-gradient(90deg, var(--violet-soft), var(--cyan)); opacity: .5; }
+  .hands-art i { position: relative; width: 52px; height: 52px; border-radius: 50%; border: 2.5px solid #1A1033; display: grid; place-items: center; font: 900 12px system-ui; font-style: normal; color: #1A1033; }
+
+  .verdict { margin-top: 24px; padding: 26px; border-radius: 24px; border: 2.5px solid var(--border); background: var(--surface); position: relative; overflow: hidden; }
+  .verdict::before { content: ""; position: absolute; inset: 0 0 auto; height: 6px; background: linear-gradient(90deg, var(--violet), var(--magenta), var(--orange)); }
+  .verdict ol { margin: 10px 0 0; padding-left: 22px; display: grid; gap: 10px; }
+  .verdict .cost { color: var(--muted); font-size: 14px; }
+  @media (max-width: 860px) { .problems, .protos, .palette, .rules { grid-template-columns: 1fr; } .questions li { grid-template-columns: 40px 1fr; } .questions .ans { grid-column: 2; } td:last-child { width: auto; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="kicker">Phonepilot · iPhone app · design exploration</div>
+  <h1 class="display">Colour that <em>means something</em></h1>
+  <p class="lede">The colours are good; what's missing is a reason for each one. Right now violet, orange and cyan are handed out to cards like name tags. This page asks what colour on this phone is <i>for</i>, then tries three different answers as working prototypes.</p>
+
+  <section>
+    <h2 class="display">What's wrong with colour today</h2>
+    <p>These aren't problems of taste. Each one makes the screen harder to read.</p>
+    <div class="problems">
+      <div class="problem"><b>Colour as decoration</b><span>"This phone" is violet and "Keyboard" is orange only because they had to be something. When colours don't mean anything, people learn to stop reading them, and then they miss the red one that matters.</span></div>
+      <div class="problem"><b>Everything shouts equally</b><span>Four cards with four coloured shadows, stacked in one scroll. Whether the phone is ready, needs you or is busy, the screen looks the same: you have to read it top to bottom.</span></div>
+      <div class="problem"><b>Signals compete with decoration</b><span>The green "ready" dot sits on a card with an orange shadow next to a cyan one. The colours that carry state are drowned out by the ones that don't.</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="display">Five questions colour should answer before you read a word</h2>
+    <p>If a colour on screen doesn't help answer one of these, it shouldn't be there.</p>
+    <ol class="questions">
+      <li><b>Can the AI use this phone right now?</b><span class="ans">Yes, no, or almost: one glance</span></li>
+      <li><b>If not, which part is missing?</b><span class="ans">The eyes (screen), the hands (Keyboard) or the link</span></li>
+      <li><b>Who is touching my phone?</b><span class="ans">Me, the AI, or nobody</span></li>
+      <li><b>Does it need me, and how badly?</b><span class="ans">Not at all, soon, or now</span></li>
+      <li><b>How fresh is what I'm seeing?</b><span class="ans">This second, or this morning</span></li>
+    </ol>
+  </section>
+
+  <section>
+    <h2 class="display">Colour has five properties. Give each one job.</h2>
+    <p>Hue is only one dial. Saturation, motion, size and wholeness are dials too, and each can carry its own meaning without stepping on the others.</p>
+    <table>
+      <tr><td><b>Hue</b><br><span class="job">identity</span></td><td><small>Which part, or whose hands. One hue means one thing everywhere: the app, the website, the Keyboard's LED, the Dynamic Island. Never reused for decoration.</small></td><td><div class="demo" style="background:linear-gradient(90deg,var(--violet) 0 25%,var(--magenta) 25% 50%,var(--orange) 50% 75%,var(--cyan) 75%)"></div></td></tr>
+      <tr><td><b>Saturation</b><br><span class="job">liveness and age</span></td><td><small>Live is vivid; stale is washed out; missing is a grey dashed line. A tap from this second is bright cyan, a tap from this morning is pale.</small></td><td><div class="demo" style="background:linear-gradient(90deg,#22D3EE,#9fe7f3 55%,#d9dbe3)"></div></td></tr>
+      <tr><td><b>Motion</b><br><span class="job">real traffic</span></td><td><small>Colour moves only when something actually moves: a dot per tap, a tile per screen frame, a breath while waiting. Still means idle. Animation is never there to decorate.</small></td><td><div class="demo" style="background:repeating-linear-gradient(90deg,var(--cyan) 0 10px,transparent 10px 28px)"></div></td></tr>
+      <tr><td><b>Area</b><br><span class="job">urgency</span></td><td><small>The more something needs you, the more of the screen its colour takes. Ready is a thin ring. Needs you is the whole screen washed in amber.</small></td><td><div class="demo" style="background:linear-gradient(90deg,var(--amber) 0 70%,transparent 70%)"></div></td></tr>
+      <tr><td><b>Wholeness</b><br><span class="job">completeness</span></td><td><small>The brand gradient only appears whole when the loop of eyes, brain and hands is complete. The logo's colours become something the phone earns, not paint.</small></td><td><div class="demo" style="background:linear-gradient(90deg,var(--violet),var(--magenta),var(--orange))"></div></td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2 class="display">The palette, one job per colour</h2>
+    <p>The same colours you liked, each given one meaning.</p>
+    <div class="palette">
+      <div class="swatch"><div class="c" style="background:var(--violet)"><span>#6A3DF0</span></div><div><b>Violet: your side</b><small>You, and your computer that gives the orders. Your buttons.</small></div></div>
+      <div class="swatch"><div class="c" style="background:var(--magenta)"><span>#E0359B</span></div><div><b>Magenta: the eyes</b><small>This iPhone's screen, shared with the AI.</small></div></div>
+      <div class="swatch"><div class="c" style="background:var(--orange)"><span>#FF9A3C</span></div><div><b>Orange: the hands</b><small>The Phonepilot Keyboard: Bluetooth, Wi-Fi, taps arriving.</small></div></div>
+      <div class="swatch"><div class="c" style="background:var(--cyan)"><span>#22D3EE</span></div><div><b>Cyan: the AI acting</b><small>Only while it touches. The same cyan as the Keyboard's tap flash.</small></div></div>
+      <div class="swatch"><div class="c" style="background:var(--mint)"><span>#2EE59D</span></div><div><b>Mint: done</b><small>A step landed, a task finished.</small></div></div>
+      <div class="swatch"><div class="c" style="background:var(--amber)"><span>#FFC21A</span></div><div><b>Amber: needs you</b><small>Grows with time unanswered.</small></div></div>
+      <div class="swatch"><div class="c" style="background:var(--red)"><span>#FF5A6E</span></div><div><b>Red: broken</b><small>Steady, never breathing.</small></div></div>
+      <div class="swatch"><div class="c" style="background:linear-gradient(110deg,var(--violet),var(--magenta),var(--orange))"><span>gradient</span></div><div><b>The gradient: whole</b><small>Only when eyes, brain and hands are all connected.</small></div></div>
+    </div>
+    <div class="rules">
+      <div class="rule" style="--c:var(--orange)"><b>A button takes the colour of what it fixes</b><span>"Attach Keyboard" is orange and "Show screen" is magenta. You know where an action reaches before you read its label.</span></div>
+      <div class="rule" style="--c:var(--mint)"><b>"Fine" gets no colour</b><span>Working plumbing is plain ink. Colour is saved for what's live, what's yours, or what's wrong.</span></div>
+      <div class="rule" style="--c:var(--red)"><b>Alarm and fix are different jobs</b><span>Red says something broke; the fix button carries the hue of the part it repairs.</span></div>
+      <div class="rule" style="--c:var(--ink)"><b>"Stop sharing" stays ink on white</b><span>Your computer finds that button by reading its text on the shared screen, so it never takes a colour or a new name.</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="display">Three answers, as working prototypes</h2>
+    <p>Each takes one idea all the way. Open one, switch between its states on the right, and read what the colours are telling you in each.</p>
+    <div class="protos">
+      <a class="proto" href="1-the-loop.html" style="--c:var(--magenta)">
+        <div class="art" style="background:var(--sunken)"><div class="ring-art"></div></div>
+        <div class="body"><h3 class="display">The Loop</h3><p>Colour means <b>connection</b>. The AI needs a closed loop of eyes, brain and hands; the brand gradient is that loop and breaks exactly where something is missing.</p>
+          <dl><dt>Best at</dt><dd>Readiness and setup at a glance. Setup becomes closing the ring, not a checklist.</dd><dt>Costs</dt><dd>UI only: the app already knows all three links.</dd></dl>
+          <span class="go">Open the prototype →</span></div>
+      </a>
+      <a class="proto" href="2-nightlight.html" style="--c:var(--mint)">
+        <div class="art"><div class="night-art"></div></div>
+        <div class="body"><h3 class="display">Nightlight</h3><p>Colour means <b>light</b>. Mostly nobody looks at this phone, so its screen is the Keyboard's LED at full size, readable from across the room, and brightness carries how long it's been.</p>
+          <dl><dt>Best at</dt><dd>The unattended phone at home, and the AI's presence in the Dynamic Island while another app is open.</dd><dt>Costs</dt><dd>The Dynamic Island and Lock Screen need a Live Activity: a new iOS extension, and most likely server pushes to keep it current.</dd></dl>
+          <span class="go">Open the prototype →</span></div>
+      </a>
+      <a class="proto" href="3-whose-hands.html" style="--c:var(--cyan)">
+        <div class="art" style="background:var(--sunken)"><div class="hands-art"><i style="background:var(--violet-soft);color:#fff">YOU</i><i style="background:var(--cyan)">AI</i></div></div>
+        <div class="body"><h3 class="display">Whose Hands</h3><p>Colour means <b>who</b>. Cyan is the AI, violet is you, ink is iOS. A frame around the screen shows who holds the phone, and age fades the day's history.</p>
+          <dl><dt>Best at</dt><dd>Trust: seeing exactly what the AI did on your phone, and taking it back.</dd><dt>Costs</dt><dd>The day strip and feed need a history of tasks and taps per phone; the app today only gets the latest task.</dd></dl>
+          <span class="go">Open the prototype →</span></div>
+      </a>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="display">Where they agree, and what I'd build</h2>
+    <p>The three disagree about violet: the Loop gives it to your computer, Whose Hands to you. They're the same side, though, because your computer is where your orders come from. So violet means <b>your side</b>, and nothing else changes.</p>
+    <div class="verdict">
+      <b>Recommendation: the Loop as the structure, with the best of the other two layered on</b>
+      <ol>
+        <li><b>Home is the Loop.</b> No scroll of cards: the ring, three lines that say the same thing in words, and one card that changes with the state (next step, live task, needs you). Setup is the same ring closing one arc at a time. <span class="cost">UI only.</span></li>
+        <li><b>From Whose Hands: cyan is the AI's alone.</b> The cyan frame while the AI holds the phone, cyan tap marks, "Take it back" in your violet. <span class="cost">UI only.</span> The day strip waits until the server keeps a per-phone history.</li>
+        <li><b>From Nightlight: time shapes brightness.</b> An idle "ready" dims to an ember after a while; "needs you" grows. <span class="cost">UI only.</span> The Dynamic Island and Lock Screen Live Activity come later, as their own piece of work.</li>
+      </ol>
+    </div>
+  </section>
+</main>
+</body>
+</html>

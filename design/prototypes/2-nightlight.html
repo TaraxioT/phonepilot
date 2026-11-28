@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype 2 · Nightlight</title>
+<style>
+  :root {
+    --violet: #6A3DF0; --violet-soft: #8B6CFF; --magenta: #E0359B; --orange: #FF9A3C;
+    --cyan: #22D3EE; --mint: #2EE59D; --amber: #FFC21A; --red: #FF5A6E;
+    --ink: #F5F1FF; --muted: #BDB3DD; --subtle: #8A80AE; --page: #07050D; --surface: #17112D; --border: #3A3160;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  .wrap { display: grid; grid-template-columns: 430px minmax(0, 560px); gap: 56px; justify-content: center; padding: 40px 24px 64px; align-items: start; }
+  @media (max-width: 1060px) { .wrap { grid-template-columns: 1fr; justify-items: center; } }
+  .display { font-family: -apple-system, "SF Pro Display", system-ui; font-weight: 900; letter-spacing: -0.02em; }
+
+  .device { width: 414px; height: 868px; border-radius: 64px; padding: 12px; background: #000; box-shadow: 0 0 0 2px #221d33, 0 0 120px -20px var(--glow, transparent); position: sticky; top: 24px; transition: box-shadow 1s; }
+  .screen { position: relative; width: 390px; height: 844px; border-radius: 52px; overflow: hidden; background: #000; }
+  .status { position: absolute; top: 0; left: 0; right: 0; height: 54px; display: flex; justify-content: space-between; align-items: center; padding: 6px 34px 0 46px; font-weight: 700; font-size: 16px; z-index: 30; color: #fff; }
+  .status .r { font-size: 13px; }
+
+  /* ── Dynamic Island: the AI's colour where iOS lets it live while another app is open ── */
+  .island { position: absolute; top: 11px; left: 50%; translate: -50% 0; width: 124px; height: 36px; border-radius: 20px; background: #000; z-index: 40;
+    display: flex; align-items: center; justify-content: space-between; padding: 0 12px; color: #fff; transition: width .5s cubic-bezier(.2,.9,.3,1.1), height .5s cubic-bezier(.2,.9,.3,1.1), border-radius .5s; overflow: hidden; }
+  .island .rec { width: 8px; height: 8px; border-radius: 50%; background: #FF3B30; margin-left: auto; }
+  .island.compact { width: 210px; }
+  .island.expanded { width: 370px; height: 168px; border-radius: 46px; padding: 18px 22px; align-items: stretch; flex-direction: column; justify-content: flex-start; }
+  .island .lead { display: none; align-items: center; gap: 8px; font-weight: 800; font-size: 13px; }
+  .island.compact .lead, .island.expanded .lead { display: flex; }
+  .island.compact .rec, .island.expanded .rec { display: none; }
+  .island .trail { display: none; font: 700 13px ui-monospace, "SF Mono", monospace; color: var(--accent-c, var(--cyan)); }
+  .island.compact .trail { display: block; }
+  .island .orb { width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff 0 12%, var(--accent-c, var(--cyan)) 45%); box-shadow: 0 0 10px var(--accent-c, var(--cyan)); flex: none; }
+  .island .orb.flick { animation: flick .45s ease-out; }
+  @keyframes flick { 0% { transform: scale(1.5); box-shadow: 0 0 22px var(--accent-c, var(--cyan)); } }
+  .island .body { display: none; margin-top: 10px; }
+  .island.expanded .body { display: block; }
+  .island .body h4 { margin: 0; font-size: 17px; }
+  .island .body p { margin: 2px 0 0; color: #b9b3cf; font-size: 13px; }
+  .island .body .row { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; }
+  .island .pill { height: 34px; padding: 0 14px; border-radius: 17px; background: #2a2440; color: #fff; font-weight: 800; font-size: 13px; display: inline-flex; align-items: center; }
+  .island .prog { flex: 1; height: 5px; border-radius: 3px; background: #2a2440; margin-right: 14px; overflow: hidden; }
+  .island .prog i { display: block; height: 100%; width: 62%; background: var(--accent-c, var(--cyan)); border-radius: 3px; }
+
+  /* ── Ambient: the screen is the Keyboard's light, scaled up ── */
+  .ambient { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; padding: 120px 28px 44px; transition: opacity .6s; }
+  .pool { position: absolute; left: 50%; bottom: -260px; width: 760px; height: 760px; translate: -50% 0; border-radius: 50%;
+    background: radial-gradient(circle, var(--light) 0%, color-mix(in srgb, var(--light) 40%, transparent) 30%, transparent 62%);
+    opacity: var(--level, 1); transition: opacity 1s, background 1s; filter: blur(8px); }
+  .pool.breathe { animation: breathe 3s ease-in-out infinite; }
+  .pool.pulse { animation: pulse 1s linear infinite; }
+  @keyframes breathe { 0%, 100% { opacity: calc(var(--level, 1) * .35); } 50% { opacity: var(--level, 1); } }
+  @keyframes pulse { 0% { opacity: var(--level, 1); } 40%, 100% { opacity: calc(var(--level, 1) * .35); } }
+  .halo { position: absolute; top: 200px; left: 50%; translate: -50% 0; width: 260px; height: 260px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--light) 50%, transparent); opacity: calc(var(--level, 1) * .8); }
+  .halo::after { content: ""; position: absolute; inset: 40px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--light) 30%, transparent); }
+  .amb-mark { width: 46px; height: 46px; opacity: calc(.4 + var(--level, 1) * .6); }
+  .amb-word { position: relative; margin-top: 150px; font-size: 56px; line-height: .95; text-align: center; color: var(--word, #fff); text-shadow: 0 0 40px color-mix(in srgb, var(--light) 60%, transparent); }
+  .amb-line { position: relative; margin-top: 14px; font-size: 17px; font-weight: 600; color: color-mix(in srgb, var(--muted) calc(35% + var(--level, 1) * 65%), #000); text-align: center; max-width: 300px; }
+  .amb-since { position: relative; margin-top: 10px; font: 600 13px ui-monospace, "SF Mono", monospace; color: var(--subtle); }
+  .amb-foot { position: relative; margin-top: auto; width: 100%; display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 22px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); backdrop-filter: blur(20px); }
+  .led { width: 14px; height: 14px; border-radius: 50%; background: var(--light); box-shadow: 0 0 12px var(--light); flex: none; }
+  .led.breathe { animation: breathe 3s ease-in-out infinite; } .led.pulse { animation: pulse 1s linear infinite; }
+  .amb-foot b { display: block; font-size: 14px; } .amb-foot span { font-size: 12px; color: var(--muted); }
+  .amb-btn { margin-left: auto; height: 38px; padding: 0 14px; border-radius: 12px; border: 0; background: var(--light); color: #1A1033; font: 800 13px/1 inherit; font-family: inherit; }
+
+  /* ── Another app, driven by the AI ── */
+  .other { position: absolute; inset: 0; background: #000; padding: 64px 0 0; display: none; }
+  .other h2 { margin: 18px 20px 14px; font-size: 32px; }
+  .group { margin: 0 16px 22px; border-radius: 14px; background: #1c1c1e; overflow: hidden; }
+  .cell { position: relative; display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 14px; font-size: 16px; color: #fff; border-bottom: 1px solid #2c2c2e; }
+  .cell:last-child { border: 0; }
+  .ico { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; font-size: 15px; }
+  .cell .v { margin-left: auto; color: #8e8e93; }
+  .toggle { margin-left: auto; width: 50px; height: 30px; border-radius: 15px; background: #39393d; position: relative; transition: background .3s; }
+  .toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 26px; height: 26px; border-radius: 50%; background: #fff; transition: translate .3s; }
+  .toggle.on { background: #34C759; } .toggle.on::after { translate: 20px 0; }
+  .tapring { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; border: 3px solid var(--cyan); box-shadow: 0 0 0 1.5px #000, inset 0 0 0 1.5px #000; pointer-events: none; opacity: 0; }
+  .tapring.go { animation: ring 1.1s ease-out; }
+  @keyframes ring { 0% { opacity: 1; transform: scale(.5); } 30% { transform: scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: scale(1.15); } }
+  .tapring::after { content: "AI"; position: absolute; left: 34px; top: -12px; font: 800 10px/14px ui-monospace, monospace; background: var(--cyan); color: #000; padding: 0 4px; border-radius: 4px; }
+
+  /* ── Lock Screen with a Live Activity ── */
+  .lock { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; padding-top: 90px;
+    background: radial-gradient(120% 80% at 50% 100%, color-mix(in srgb, var(--light) calc(var(--level) * 55%), #120c26), #06040c 70%); transition: background 1s; }
+  .lock .date { font-size: 18px; font-weight: 600; color: #ddd; }
+  .lock .time { font-size: 92px; font-weight: 800; line-height: 1; letter-spacing: -0.03em; color: #f1efff; }
+  .live { margin-top: auto; margin-bottom: 120px; width: 360px; border-radius: 26px; padding: 16px 18px; background: rgba(20,16,36,.72); backdrop-filter: blur(24px); border: 1px solid rgba(255,255,255,.12);
+    box-shadow: 0 0 0 calc(var(--level) * 3px) color-mix(in srgb, var(--light) 70%, transparent), 0 0 calc(var(--level) * 60px) color-mix(in srgb, var(--light) 60%, transparent); transition: box-shadow 1s; }
+  .live .h { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 14px; }
+  .live .h small { margin-left: auto; font: 600 12px ui-monospace, monospace; color: var(--light); }
+  .live h4 { margin: 10px 0 2px; font-size: 18px; }
+  .live p { margin: 0; color: #c4bedc; font-size: 14px; }
+  .live .acts { display: flex; gap: 8px; margin-top: 12px; }
+  .live .acts span { flex: 1; text-align: center; height: 38px; line-height: 38px; border-radius: 12px; background: rgba(255,255,255,.1); font-weight: 800; font-size: 14px; }
+  .live .acts span.main { background: var(--light); color: #1A1033; }
+
+  /* ── The explanation side ── */
+  .side h1 { font-size: 40px; line-height: 1.02; margin: 8px 0 14px; }
+  .kicker { font-size: 12px; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  .thesis { font-size: 17px; margin: 0 0 22px; }
+  .legend { display: grid; gap: 12px; margin: 0 0 24px; padding: 18px; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); }
+  .legend div { display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: center; font-size: 14px; }
+  .sw { width: 44px; height: 14px; border-radius: 8px; }
+  .legend b { display: block; } .legend span { color: var(--muted); }
+  .states { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+  .states button { font: 700 14px/1 inherit; font-family: inherit; height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--ink); cursor: pointer; }
+  .states button[aria-pressed="true"] { background: var(--ink); color: #120c26; }
+  .time-ctl { margin: 0 0 22px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+  .time-ctl label { display: flex; justify-content: space-between; font-weight: 700; font-size: 14px; }
+  .time-ctl input { width: 100%; margin-top: 10px; accent-color: var(--violet-soft); }
+  .time-ctl p { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+  .reading { border-left: 5px solid var(--read, var(--violet)); padding: 4px 0 4px 18px; transition: border-color .4s; }
+  .reading h2 { margin: 0 0 8px; font-size: 20px; }
+  .reading ul { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
+  .back { color: var(--muted); font-size: 13px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="device" id="device">
+    <div class="screen">
+      <div class="status"><span>9:41</span><span class="r">5G 100</span></div>
+      <div class="island" id="island">
+        <div class="lead"><span class="orb" id="orb"></span><span id="islandLead">AI</span></div>
+        <span class="trail" id="islandTrail">0:42</span>
+        <span class="rec"></span>
+        <div class="body"><h4 id="ibTitle"></h4><p id="ibSub"></p><div class="row"><span class="prog"><i></i></span><span class="pill">Stop</span></div></div>
+      </div>
+
+      <div class="ambient" id="ambient">
+        <div class="pool" id="pool"></div>
+        <div class="halo"></div>
+        <svg class="amb-mark" viewBox="0 0 108 108" aria-hidden="true"><g transform="translate(1 -3)"><g transform="rotate(-12 50 54)"><rect x="31" y="18" width="38" height="70" rx="11" fill="#fff" stroke="#1A1033" stroke-width="5"/><circle cx="50" cy="52" r="9" fill="none" stroke="#22D3EE" stroke-width="4.5"/><circle cx="50" cy="52" r="4.2" fill="#22D3EE"/></g><g transform="translate(52.5 53)"><path d="M0 0 v27 l7.4 -7 l5.7 11.4 l5.9 -2.9 l-5.7 -11.3 l10.3 -.7 z" fill="#FFD23F" stroke="#1A1033" stroke-width="4" stroke-linejoin="round"/></g></g></svg>
+        <div class="amb-word display" id="ambWord"></div>
+        <div class="amb-line" id="ambLine"></div>
+        <div class="amb-since" id="ambSince"></div>
+        <div class="amb-foot"><span class="led" id="led"></span><div><b>Phonepilot Keyboard 3D89</b><span id="ledLine">Same light as on its board</span></div><button class="amb-btn" id="ambBtn" hidden></button></div>
+      </div>
+
+      <div class="other" id="other">
+        <h2 class="display" style="font-weight:800">Settings</h2>
+        <div class="group">
+          <div class="cell" id="wifiCell"><span class="ico" style="background:#0A84FF">◠</span>Wi-Fi<span class="toggle" id="wifiToggle"></span></div>
+          <div class="cell"><span class="ico" style="background:#0A84FF">ᛒ</span>Bluetooth<span class="v">On</span></div>
+          <div class="cell"><span class="ico" style="background:#34C759">⌁</span>Mobile Service<span class="v"></span></div>
+          <div class="cell"><span class="ico" style="background:#34C759">⊕</span>Personal Hotspot<span class="v">Off</span></div>
+        </div>
+        <div class="group">
+          <div class="cell"><span class="ico" style="background:#FF3B30">♪</span>Notifications</div>
+          <div class="cell"><span class="ico" style="background:#FF2D55">◉</span>Sounds &amp; Haptics</div>
+          <div class="cell"><span class="ico" style="background:#5E5CE6">☾</span>Focus</div>
+          <div class="cell"><span class="ico" style="background:#5E5CE6">⧗</span>Screen Time</div>
+        </div>
+        <div class="tapring" id="tapring" style="left:358px;top:104px"></div>
+      </div>
+
+      <div class="lock" id="lock">
+        <div class="date">Saturday 29 November</div>
+        <div class="time">9:41</div>
+        <div class="live" id="live">
+          <div class="h"><span class="orb" style="width:16px;height:16px;border-radius:50%;background:var(--light);box-shadow:0 0 10px var(--light)"></span>Phonepilot<small id="liveWait">waiting 4 min</small></div>
+          <h4>The AI needs you</h4>
+          <p>It reached the passcode screen while opening Spotify. Unlock this iPhone and it carries on.</p>
+          <div class="acts"><span class="main">Unlock to continue</span><span>Stop task</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="side">
+    <a class="back" href="index.html">← The colour thinking</a>
+    <div class="kicker" style="margin-top:18px">Prototype 2 of 3</div>
+    <h1 class="display">Nightlight</h1>
+    <p class="thesis">Most of the time nobody looks at this phone up close: it sits on a charger at home, or the AI is driving some other app. So colour works as <b>light</b>, the same light as the Keyboard's LED, readable from across the room. <b>Brightness carries time</b>: a calm state dims the longer it lasts, and a state that needs you grows brighter and warmer the longer you leave it.</p>
+    <div class="legend">
+      <div><span class="sw" style="background:var(--violet-soft);box-shadow:0 0 12px var(--violet-soft)"></span><p style="margin:0"><b>Violet, breathing: setting up</b><span>Something is waiting to be attached. The 3 s breath is the Keyboard's own.</span></p></div>
+      <div><span class="sw" style="background:var(--mint);box-shadow:0 0 12px var(--mint)"></span><p style="margin:0"><b>Mint, still: ready</b><span>Fades to a small ember after hours of quiet. Nothing to see, so nothing to look at.</span></p></div>
+      <div><span class="sw" style="background:var(--cyan);box-shadow:0 0 12px var(--cyan)"></span><p style="margin:0"><b>Cyan, flicker: the AI is touching</b><span>One flicker per real tap or keystroke. It lives in the Dynamic Island while another app is open.</span></p></div>
+      <div><span class="sw" style="background:var(--amber);box-shadow:0 0 12px var(--amber)"></span><p style="margin:0"><b>Amber, growing: needs you</b><span>Starts as a pulse, swells as minutes pass. An unanswered question shouldn't stay polite.</span></p></div>
+      <div><span class="sw" style="background:var(--red);box-shadow:0 0 12px var(--red)"></span><p style="margin:0"><b>Red, steady: broken</b><span>Red never breathes. Broken things don't fix themselves, so the light doesn't pretend they're alive.</span></p></div>
+    </div>
+    <div class="states" id="states"></div>
+    <div class="time-ctl" id="timeCtl"><label><span>Time in this state</span><span id="tval"></span></label><input type="range" id="t" min="0" max="100" value="20"><p id="tnote"></p></div>
+    <div class="reading" id="reading"><h2 id="rtitle"></h2><ul id="rlist"></ul></div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const STATES = {
+  setup: { label: "Setting up", view: "ambient", light: "#8B6CFF", motion: "breathe", word: "Attach the<br>Keyboard", line: "Plug in the Phonepilot Keyboard near this iPhone, then tap Attach.", btn: "Attach",
+    level: (t) => 1, since: (m) => `waiting ${fmt(m)}`, note: "Setup doesn't escalate: it's waiting for you to start, not for you to rescue it.",
+    read: ["The whole screen breathes violet at the Keyboard's 3-second rhythm. Its LED on the desk does the same, so the two read as one thing.", "The button sits in the light's colour: the colour of the state is the colour of its way out."] },
+  ready: { label: "Ready, idle", view: "ambient", light: "#2EE59D", motion: "", word: "Ready", line: "Ask from your computer. This iPhone is listening.",
+    level: (t) => Math.max(0.12, 1 - t / 110), since: (m) => `ready since ${clock(m)}`, note: "Ready dims over hours, down to a small ember: an iPhone left on Auto-Lock Never shouldn't glow green all night.",
+    read: ["Mint and still: nothing moves because nothing's happening.", "Drag the time slider: the light sinks to an ember. A dim mint across a dark room still says \"fine\", and it spares the OLED and your eyes.", "\"Stop sharing\" isn't on this view. A tap anywhere brings back the full screen with it."] },
+  working: { label: "AI working", view: "other", light: "#22D3EE", island: "compact",
+    level: () => 1, since: (m) => "", note: "While the AI works, Phonepilot isn't on screen: the Dynamic Island is the only place its colour can live.",
+    read: ["The AI is driving Settings, so the app isn't visible. Its colour moves into the Dynamic Island, the one place iOS allows.", "The orb flickers once per real tap, in step with the cyan ring on the screen and the cyan flash on the Keyboard.", "Expanded: what it's doing, how far along it is, and Stop. Compact: a cyan orb and the elapsed time."] },
+  needs: { label: "Needs you", view: "lock", light: "#FFC21A", motion: "pulse",
+    level: (t) => 0.25 + 0.75 * Math.min(1, t / 70), since: (m) => `waiting ${fmt(m)}`, note: "Drag it: the Lock Screen warms and the Live Activity's halo grows. Waiting makes it louder, not quieter.",
+    read: ["You've walked away and the phone is locked. The Live Activity on the Lock Screen is amber, and so is a glow rising from the bottom.", "Amber starts small and grows with every minute unanswered. A question you haven't answered shouldn't fade into the wallpaper.", "Its main button is amber too: the way out has the state's colour."] },
+  broken: { label: "Broken", view: "ambient", light: "#FF5A6E", motion: "", word: "Keyboard<br>offline", line: "It left the Wi-Fi 4 minutes ago. Check it has power, or set up its Wi-Fi again.", btn: "Fix",
+    level: () => 0.85, since: (m) => `since ${clock(m)}`, note: "Broken stays steady at one level: it won't fix itself, so it neither fades nor flashes.",
+    read: ["Red, steady, no breathing: a broken thing isn't alive, so the light doesn't pretend it is.", "The Keyboard row at the bottom names which part broke. The colour tells you that something broke; the words tell you what."] },
+};
+const ORDER = ["setup", "ready", "working", "needs", "broken"];
+let current = location.hash.slice(1) || "ready", t = 20, tapTimer = null;
+const mins = (v) => Math.round((v / 100) ** 2 * 360);
+const fmt = (m) => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+const clock = (m) => { const d = new Date(2026, 10, 29, 9, 41 - m); return d.toTimeString().slice(0, 5); };
+
+function render() {
+  const s = STATES[current], m = mins(t), level = s.level(t);
+  document.querySelectorAll("#states button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.s === current));
+  document.documentElement.style.setProperty("--light", s.light);
+  document.documentElement.style.setProperty("--level", level);
+  $("device").style.setProperty("--glow", s.view === "other" ? "transparent" : `color-mix(in srgb, ${s.light} ${Math.round(level * 35)}%, transparent)`);
+  $("ambient").style.display = s.view === "ambient" ? "flex" : "none";
+  $("other").style.display = s.view === "other" ? "block" : "none";
+  $("lock").style.display = s.view === "lock" ? "flex" : "none";
+  $("pool").className = "pool " + (s.motion || ""); $("led").className = "led " + (s.motion || "");
+  $("ambWord").innerHTML = s.word || ""; $("ambWord").style.setProperty("--word", current === "ready" ? `color-mix(in srgb, #fff ${Math.round(40 + level * 60)}%, #000)` : "#fff");
+  $("ambLine").textContent = s.line || ""; $("ambSince").textContent = s.since(m);
+  $("ambBtn").hidden = !s.btn; $("ambBtn").textContent = s.btn || "";
+  $("ledLine").textContent = current === "broken" ? "Offline · its light is red too" : current === "setup" ? "Breathing violet on the desk" : "Green on the desk";
+  $("liveWait").textContent = `waiting ${fmt(m)}`;
+  const isl = $("island");
+  isl.className = "island" + (s.island ? " " + s.island : "");
+  isl.style.setProperty("--accent-c", s.light);
+  $("islandLead").textContent = "AI";
+  $("ibTitle").textContent = "Turning on Wi-Fi"; $("ibSub").textContent = "Task: Turn on Wi-Fi and open Spotify · step 3 of ~5";
+  $("timeCtl").style.opacity = s.view === "other" ? .4 : 1;
+  $("tval").textContent = s.view === "other" ? "n/a" : fmt(m); $("tnote").textContent = s.note;
+  $("rtitle").textContent = "What the colours say: " + s.label;
+  $("rlist").innerHTML = s.read.map((r) => `<li>${r}</li>`).join("");
+  $("reading").style.setProperty("--read", s.light);
+  clearInterval(tapTimer);
+  if (current === "working") {
+    let n = 0;
+    tapTimer = setInterval(() => {
+      n++;
+      const r = $("tapring"); r.classList.remove("go"); void r.offsetWidth; r.classList.add("go");
+      const o = $("orb"); o.classList.remove("flick"); void o.offsetWidth; o.classList.add("flick");
+      setTimeout(() => $("wifiToggle").classList.toggle("on"), 250);
+      $("islandTrail").textContent = `0:${String(42 + n * 2).padStart(2, "0")}`;
+      if (n % 3 === 0) isl.className = "island " + (isl.classList.contains("expanded") ? "compact" : "expanded");
+    }, 1800);
+  }
+}
+$("states").innerHTML = ORDER.map((k) => `<button data-s="${k}">${STATES[k].label}</button>`).join("");
+$("states").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { current = b.dataset.s; render(); } });
+$("t").addEventListener("input", (e) => { t = +e.target.value; render(); });
+render();
+</script>
+</body>
+</html>

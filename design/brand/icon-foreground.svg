@@ -1,19 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
-  <!-- Adaptive-icon foreground: all art inside the central 66x66 safe zone (21..87). -->
-  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <!-- ESP chip -->
-    <rect x="25" y="61" width="14" height="14" rx="3" fill="#A78BFA"/>
-    <rect x="29" y="65" width="6" height="6" rx="1.2" fill="#1E1B4B"/>
-    <path d="M27.5 75v3M32 75v3M36.5 75v3M25 64.5h-3M25 71.5h-3" stroke="#A78BFA" stroke-width="1.8"/>
-    <!-- link waves from chip toward phone -->
-    <path d="M34.6 56.6a9 9 0 0 1 7.6 4.4" stroke="#FFFFFF" stroke-width="2.4" opacity="0.9"/>
-    <path d="M35 50.6a14.5 14.5 0 0 1 10.6 5.4" stroke="#FFFFFF" stroke-width="2.4" opacity="0.55"/>
-    <!-- phone -->
-    <rect x="50" y="22" width="32" height="64" rx="7" fill="#FFFFFF" fill-opacity="0.08" stroke="#FFFFFF" stroke-width="4"/>
-    <rect x="61" y="27.5" width="10" height="2.6" rx="1.3" fill="#FFFFFF"/>
-    <!-- tap ripple -->
-    <circle cx="66" cy="54" r="12.5" stroke="#22D3EE" stroke-width="2.2" opacity="0.45"/>
-    <circle cx="66" cy="54" r="8" stroke="#22D3EE" stroke-width="2.4" opacity="0.85"/>
-    <circle cx="66" cy="54" r="4" fill="#22D3EE"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="432" height="432">
+<!-- Adaptive-icon foreground, 108x108 canvas: the mark scaled into the central 66x66 safe zone (21..87). -->
+  <g transform="translate(54 54) scale(0.8) translate(-53 -51)">
+    <g transform="rotate(-12 50 54)">
+      <rect x="31" y="18" width="38" height="70" rx="11" fill="#1A1033" transform="translate(5 5)"/>
+      <rect x="31" y="18" width="38" height="70" rx="11" fill="#FFFFFF" stroke="#1A1033" stroke-width="3.8"/>
+      <rect x="45" y="24" width="10" height="3.4" rx="1.7" fill="#1A1033"/>
+      <circle cx="50" cy="52" r="14.5" fill="none" stroke="#22D3EE" stroke-width="2.6" opacity=".55"/>
+      <circle cx="50" cy="52" r="9" fill="none" stroke="#22D3EE" stroke-width="3.4"/>
+      <circle cx="50" cy="52" r="4.2" fill="#22D3EE"/>
+    </g>
+    <g transform="translate(52.5 53)">
+      <path d="M0 0 v27 l7.4 -7 l5.7 11.4 l5.9 -2.9 l-5.7 -11.3 l10.3 -.7 z" fill="#1A1033" stroke="#1A1033" stroke-width="3.4" stroke-linejoin="round" transform="translate(3.2 3.2)"/>
+      <path d="M0 0 v27 l7.4 -7 l5.7 11.4 l5.9 -2.9 l-5.7 -11.3 l10.3 -.7 z" fill="#FFD23F" stroke="#1A1033" stroke-width="3.4" stroke-linejoin="round"/>
+    </g>
   </g>
 </svg>

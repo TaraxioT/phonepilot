@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype 3 · Whose Hands</title>
+<style>
+  :root {
+    --ai: #22D3EE; --ai-text: #0A6C83; --you: #6A3DF0; --you-soft: #8B6CFF; --you-text: #5A2FE0;
+    --magenta: #E0359B; --orange: #FF9A3C; --amber: #FFC21A; --amber-text: #8A5600; --red: #FF5A6E; --mint: #2EE59D;
+    --canvas: #FFF5EC; --surface: #FFFFFF; --sunken: #F8F2FF; --ink: #1A1033; --muted: #4E4566; --subtle: #625A7A;
+    --border: #1A1033; --shadow: #1A1033; --neutral: #C9C2DA; --page: #EFE9E2;
+  }
+  [data-theme="dark"] {
+    --ai-text: #22D3EE; --you-text: #B9A4FF; --amber-text: #FFC21A;
+    --canvas: #0E0A1F; --surface: #1B1435; --sunken: #140F2A; --ink: #F5F1FF; --muted: #BDB3DD; --subtle: #9D93C2;
+    --border: #D8CCFF; --shadow: #000; --neutral: #3E3660; --page: #08060F;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; -webkit-font-smoothing: antialiased; transition: background .4s; }
+  .wrap { display: grid; grid-template-columns: 430px minmax(0, 560px); gap: 56px; justify-content: center; padding: 40px 24px 64px; align-items: start; }
+  @media (max-width: 1060px) { .wrap { grid-template-columns: 1fr; justify-items: center; } }
+  .display { font-family: -apple-system, "SF Pro Display", system-ui; font-weight: 900; letter-spacing: -0.02em; }
+  .mono { font-family: ui-monospace, "SF Mono", monospace; }
+
+  .device { width: 414px; height: 868px; border-radius: 64px; padding: 12px; background: #0b0910; box-shadow: 0 0 0 2px #2a2638, 0 40px 80px -30px rgba(26,16,51,.45); position: sticky; top: 24px; }
+  .screen { position: relative; width: 390px; height: 844px; border-radius: 52px; overflow: hidden; background: var(--canvas); transition: background .4s; }
+  .island { position: absolute; top: 11px; left: 50%; translate: -50% 0; width: 124px; height: 36px; border-radius: 20px; background: #000; z-index: 20; display: flex; align-items: center; justify-content: flex-end; padding: 0 12px; }
+  .island i { width: 8px; height: 8px; border-radius: 50%; background: #FF3B30; }
+  .status { position: absolute; top: 0; left: 0; right: 0; height: 54px; display: flex; justify-content: space-between; align-items: center; padding: 6px 34px 0 46px; font-weight: 700; font-size: 16px; z-index: 10; }
+  .status .r { font-size: 13px; }
+  /* Whoever holds the phone frames the whole screen in their colour. */
+  .frame { position: absolute; inset: 0; border-radius: 52px; pointer-events: none; z-index: 15; box-shadow: inset 0 0 0 0 transparent; transition: box-shadow .6s; }
+  .frame.ai { box-shadow: inset 0 0 0 4px var(--ai), inset 0 0 40px -6px var(--ai); animation: frame 2.4s ease-in-out infinite; }
+  .frame.you { box-shadow: inset 0 0 0 4px var(--you-soft), inset 0 0 40px -6px var(--you-soft); animation: frame 1.2s ease-in-out infinite; }
+  @keyframes frame { 50% { opacity: .55; } }
+
+  .app { position: absolute; inset: 54px 0 0; padding: 6px 18px 24px; display: flex; flex-direction: column; gap: 12px; }
+  .app > * { flex: none; }
+  .top { display: flex; align-items: center; gap: 10px; height: 40px; }
+  .top .name { font-size: 18px; flex: 1; }
+  .gear { width: 38px; height: 38px; border-radius: 12px; border: 2px solid var(--border); background: var(--surface); display: grid; place-items: center; box-shadow: 2px 2px 0 var(--shadow); }
+
+  /* ── Right now: who holds the phone ── */
+  .hold { border: 2.5px solid var(--border); border-radius: 24px; background: var(--surface); padding: 16px; box-shadow: 5px 5px 0 var(--hold-shadow, var(--shadow)); transition: box-shadow .5s; position: relative; overflow: hidden; }
+  .hold::before { content: ""; position: absolute; inset: 0; background: var(--hold-tint, transparent); opacity: .12; transition: background .5s; }
+  .hold > * { position: relative; }
+  .kick { font-size: 11px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .track { position: relative; display: flex; align-items: center; justify-content: space-between; margin: 14px 2px 12px; height: 56px; }
+  .track .rail { position: absolute; left: 30px; right: 30px; top: 50%; height: 6px; margin-top: -3px; border-radius: 6px; background: linear-gradient(90deg, var(--you-soft), var(--ai)); opacity: .35; }
+  .who { position: relative; z-index: 1; width: 56px; height: 56px; border-radius: 50%; border: 2.5px solid #1A1033; display: grid; place-items: center; color: #1A1033; font-weight: 900; font-size: 13px; }
+  .who.you { background: var(--you-soft); color: #fff; } .who.ai { background: var(--ai); }
+  .who[data-dim="true"] { filter: saturate(.15); opacity: .55; }
+  .who small { position: absolute; top: 60px; font-size: 11px; font-weight: 800; color: var(--muted); white-space: nowrap; }
+  .baton { position: absolute; top: 50%; z-index: 2; width: 34px; height: 52px; margin: -26px 0 0 -17px; border-radius: 9px; border: 2.5px solid #1A1033; background: #fff; box-shadow: 3px 3px 0 #1A1033;
+    left: var(--baton, 50%); transition: left .8s cubic-bezier(.5,1.6,.4,1); display: grid; place-items: center; }
+  .baton::before { content: ""; position: absolute; top: 4px; width: 10px; height: 3px; border-radius: 2px; background: #1A1033; }
+  .baton i { width: 12px; height: 12px; border-radius: 50%; background: var(--baton-c, #1A1033); }
+  .hold h2 { margin: 18px 0 2px; font-size: 22px; line-height: 1.15; }
+  .hold p { margin: 0; font-size: 14px; color: var(--muted); }
+  .hold .now { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; font-weight: 700; color: var(--ai-text); }
+  .hold .now i { width: 10px; height: 10px; border-radius: 50%; background: var(--ai); box-shadow: 0 0 0 0 var(--ai); animation: ping 1.2s ease-out infinite; }
+  @keyframes ping { to { box-shadow: 0 0 0 10px transparent; } }
+  .btn { margin-top: 12px; width: 100%; height: 50px; border-radius: 14px; border: 2px solid #1A1033; font: 800 16px/1 inherit; font-family: inherit; cursor: pointer; box-shadow: 4px 4px 0 #1A1033; }
+  .btn.you { background: var(--you); color: #fff; }
+  .btn.plain { background: var(--surface); color: var(--ink); border-color: var(--border); }
+
+  /* ── Today: who touched this phone, as a strip of time ── */
+  .today { border: 2px solid var(--border); border-radius: 20px; background: var(--surface); padding: 14px 14px 12px; }
+  .today .head { display: flex; justify-content: space-between; align-items: baseline; }
+  .strip { position: relative; height: 34px; margin-top: 10px; border-radius: 10px; background: var(--sunken); border: 1.5px solid color-mix(in srgb, var(--border) 25%, transparent); overflow: hidden; }
+  .strip span { position: absolute; top: 4px; bottom: 4px; border-radius: 5px; }
+  .strip .nowline { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); }
+  .hours { display: flex; justify-content: space-between; margin-top: 4px; font-size: 10px; color: var(--subtle); }
+  .key { display: flex; gap: 14px; margin-top: 8px; font-size: 12px; font-weight: 700; color: var(--muted); }
+  .key b { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+
+  /* ── The feed: each event coloured by who did it, faded by age ── */
+  .feed { display: grid; gap: 8px; }
+  .ev { display: grid; grid-template-columns: 32px 1fr auto; gap: 12px; align-items: center; padding: 6px 10px 6px 8px; border-radius: 14px; background: var(--surface); border: 1.5px solid color-mix(in srgb, var(--border) 20%, transparent); }
+  .thumb { position: relative; width: 32px; height: 46px; border-radius: 8px; border: 2px solid #1A1033; background: linear-gradient(160deg, #241a4a, #0b0816); overflow: hidden; }
+  .thumb::before { content: ""; position: absolute; left: 5px; right: 5px; top: 7px; height: 4px; border-radius: 2px; background: #ffffff33; box-shadow: 0 9px 0 #ffffff22, 0 18px 0 #ffffff22, 0 27px 0 #ffffff22; }
+  .thumb .m { position: absolute; width: 13px; height: 13px; margin: -6.5px; border-radius: 50%; border: 2px solid var(--mk); box-shadow: 0 0 0 1px #000; }
+  .ev .t { font-weight: 700; font-size: 14px; line-height: 1.25; }
+  .ev .by { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 12px; font-weight: 700; }
+  .ev .by i { width: 8px; height: 8px; border-radius: 50%; }
+  .ev .when { font-size: 11px; color: var(--subtle); align-self: start; padding-top: 4px; }
+
+  .caps { margin-top: auto; display: flex; gap: 8px; }
+  .cap { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; height: 36px; border-radius: 12px; border: 1.5px solid color-mix(in srgb, var(--border) 25%, transparent); font-size: 13px; font-weight: 700; color: var(--muted); background: var(--surface); }
+  .cap[data-bad="true"] { background: var(--amber); color: #1A1033; border: 2px solid #1A1033; box-shadow: 2px 2px 0 #1A1033; }
+
+  /* ── The explanation side ── */
+  .side h1 { font-size: 40px; line-height: 1.02; margin: 8px 0 14px; }
+  .side .kicker { font-size: 12px; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  .thesis { font-size: 17px; margin: 0 0 22px; }
+  .legend { display: grid; gap: 10px; margin: 0 0 24px; padding: 18px; border: 2px solid var(--border); border-radius: 18px; background: var(--surface); }
+  .legend div { display: grid; grid-template-columns: 34px 1fr; gap: 12px; align-items: start; font-size: 14px; }
+  .sw { width: 34px; height: 22px; border-radius: 7px; border: 1.5px solid #1A1033; }
+  .legend b { display: block; } .legend span { color: var(--muted); }
+  .states { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+  .states button { font: 700 14px/1 inherit; font-family: inherit; height: 38px; padding: 0 14px; border-radius: 10px; border: 2px solid var(--border); background: var(--surface); color: var(--ink); cursor: pointer; }
+  .states button[aria-pressed="true"] { background: var(--ink); color: var(--canvas); }
+  .reading { border-left: 5px solid var(--read, var(--ai)); padding: 4px 0 4px 18px; }
+  .reading h2 { margin: 0 0 8px; font-size: 20px; }
+  .reading ul { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
+  .theme { margin-top: 26px; display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); }
+  .theme button { font: inherit; border: 2px solid var(--border); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 5px 10px; cursor: pointer; }
+  .back { color: var(--muted); font-size: 13px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="device">
+    <div class="screen">
+      <div class="frame" id="frame"></div>
+      <div class="island"><i></i></div>
+      <div class="status"><span>9:41</span><span class="r">5G 87</span></div>
+      <div class="app">
+        <div class="top">
+          <svg width="30" height="30" viewBox="0 0 108 108" aria-hidden="true"><g transform="translate(1 -3)"><g transform="rotate(-12 50 54)"><rect x="31" y="18" width="38" height="70" rx="11" fill="#1A1033" transform="translate(5 5)"/><rect x="31" y="18" width="38" height="70" rx="11" fill="#fff" stroke="#1A1033" stroke-width="5"/><circle cx="50" cy="52" r="9" fill="none" stroke="#22D3EE" stroke-width="4.5"/><circle cx="50" cy="52" r="4.2" fill="#22D3EE"/></g><g transform="translate(52.5 53)"><path d="M0 0 v27 l7.4 -7 l5.7 11.4 l5.9 -2.9 l-5.7 -11.3 l10.3 -.7 z" fill="#FFD23F" stroke="#1A1033" stroke-width="4" stroke-linejoin="round"/></g></g></svg>
+          <span class="name display">Phonepilot</span>
+          <span class="gear"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></span>
+        </div>
+
+        <section class="hold" id="hold">
+          <div class="kick">Right now</div>
+          <div class="track">
+            <span class="rail"></span>
+            <span class="who you" id="whoYou">YOU<small>You</small></span>
+            <span class="baton" id="baton"><i></i></span>
+            <span class="who ai" id="whoAi">AI<small>The AI</small></span>
+          </div>
+          <h2 class="display" id="holdTitle"></h2>
+          <p id="holdSub"></p>
+          <div id="holdExtra"></div>
+        </section>
+
+        <section class="today">
+          <div class="head"><span class="kick">The last 6 hours</span><span class="kick mono" id="todayCount"></span></div>
+          <div class="strip" id="strip"></div>
+          <div class="hours mono"><span>04:00</span><span>06:00</span><span>08:00</span><span>now</span></div>
+          <div class="key"><span><b style="background:var(--ai)"></b>The AI</span><span><b style="background:var(--you-soft)"></b>You</span><span style="margin-left:auto;font-weight:600">brighter = more recent</span></div>
+        </section>
+
+        <div class="feed" id="feed"></div>
+
+        <div class="caps" id="caps"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="side">
+    <a class="back" href="index.html">← The colour thinking</a>
+    <div class="kicker" style="margin-top:18px">Prototype 3 of 3</div>
+    <h1 class="display">Whose Hands</h1>
+    <p class="thesis">Letting an AI use your phone is a matter of trust, and the question underneath is: <b>who is touching my phone, and what did they do?</b> Here colour means <b>who</b>. Cyan is always the AI, violet is always you, and everything iOS does is ink. Readiness stays plain ink while it's fine, so colour is never spent on "all good". Age fades colour: what happened this minute is vivid, what happened this morning is pale.</p>
+    <div class="legend">
+      <div><span class="sw" style="background:var(--ai)"></span><p style="margin:0"><b>Cyan: the AI</b><span>Its taps, its tasks, its half of the day strip, and a frame around the whole screen while it holds the phone.</span></p></div>
+      <div><span class="sw" style="background:var(--you-soft)"></span><p style="margin:0"><b>Violet: you</b><span>What you did, and every button that acts for you. "Take it back" is violet because it's your hand reaching in.</span></p></div>
+      <div><span class="sw" style="background:#fff"></span><p style="margin:0"><b>Ink: iOS and the plumbing</b><span>Screen sharing, Bluetooth, AssistiveTouch. Shown in ink while they work, amber when one is missing.</span></p></div>
+      <div><span class="sw" style="background:linear-gradient(90deg,var(--ai),color-mix(in srgb,var(--ai) 25%,var(--sunken)))"></span><p style="margin:0"><b>Saturation: time</b><span>Fresh is vivid and old is washed out. The day strip and the feed read like a heat trail of the AI's presence.</span></p></div>
+    </div>
+    <div class="states" id="states"></div>
+    <div class="reading" id="reading"><h2 id="rtitle"></h2><ul id="rlist"></ul></div>
+    <div class="theme">Appearance <button id="themeBtn">Switch to dark</button></div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+// [start hour, end hour, who, minutes ago at end]
+const DAY = [[7.2, 7.5, "ai", 140], [8.1, 8.3, "you", 90], [8.6, 8.9, "ai", 55], [9.15, 9.4, "ai", 18], [9.62, 9.69, "you", 2]];
+const FEED = {
+  ai_now: [["ai", "Opening Spotify", "now", [[24, 30], [16, 44]]], ["ai", "Turned on Wi-Fi", "1 min", [[30, 14]]], ["you", "You unlocked this iPhone", "18 min", []], ["ai", "Checked the weather", "55 min", [[20, 22], [22, 40]]]],
+  idle: [["ai", "Turn on Wi-Fi and open Spotify", "3 min", [[24, 30], [30, 14]]], ["you", "You unlocked this iPhone", "18 min", []], ["ai", "Checked the weather", "55 min", [[20, 22]]], ["ai", "Set an alarm for 7:00", "2 h", [[14, 26]]]],
+};
+const STATES = {
+  ai: { label: "The AI has it", baton: "74%", frame: "ai", hold: "var(--ai)",
+    title: "The AI is using this iPhone", sub: "Task from your computer: Turn on Wi-Fi and open Spotify.",
+    extra: `<div class="now"><i></i>Tapping "Spotify" · step 3 · 0:42</div><button class="btn you">Take it back</button>`, feed: "ai_now", caps: {},
+    read: ["A cyan frame runs round the whole screen while the AI holds the phone, the way iOS rings the screen in red while recording. You know before you read.", "The phone token sits by the AI on the track, and your side is greyed out.", "\"Take it back\" is violet, your colour, because pressing it is your hand reaching in."] },
+  you: { label: "You have it", baton: "26%", frame: "", hold: "var(--you-soft)",
+    title: "You have this iPhone", sub: "The AI is idle. Ask from your computer and it takes over.", extra: `<button class="btn plain">Ask the AI on your computer</button>`, feed: "idle", caps: {},
+    read: ["No frame: when the phone is yours the screen is just a screen.", "The day strip still carries the morning's cyan, faded with age, so you can see how much the AI did without opening anything.", "Readiness at the bottom is plain ink: \"fine\" doesn't get a colour."] },
+  handback: { label: "Your turn", baton: "26%", frame: "you", hold: "var(--you-soft)",
+    title: "Your turn: the AI handed it back", sub: "It reached the passcode screen while opening Spotify. Unlock this iPhone and it carries on.",
+    extra: `<button class="btn you">I've unlocked it, carry on</button>`, feed: "ai_now", caps: {},
+    read: ["Nothing is broken, so there's no amber here. The AI handed you the phone on purpose, so the frame turns violet and pulses faster.", "The token slides back to you along the track: you watch the handover happen.", "The same violet ties together your side, the frame and the button: one colour, one person."] },
+  missing: { label: "Can't tap", baton: "26%", frame: "", hold: "var(--amber)",
+    title: "The AI can see, but can't tap", sub: "The Phonepilot Keyboard isn't connected over Bluetooth. Keep it close to this iPhone, then attach it.",
+    extra: `<button class="btn plain" style="background:var(--amber);color:#1A1033;border-color:#1A1033">Attach the Keyboard</button>`, feed: "idle", caps: { taps: true, types: true },
+    read: ["The plumbing gets colour only when it breaks: \"Taps\" and \"Types\" turn amber at the bottom while \"Sees\" stays ink.", "The top card's shadow turns amber: you have a job to do, but nobody did anything wrong.", "Cyan and violet don't change: whose phone it is and what the AI did today are still true."] },
+};
+const ORDER = ["ai", "you", "handback", "missing"];
+let current = location.hash.slice(1) || "ai";
+
+function render() {
+  const s = STATES[current];
+  document.querySelectorAll("#states button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.s === current));
+  $("baton").style.setProperty("--baton", s.baton);
+  $("baton").style.setProperty("--baton-c", s.baton === "74%" ? "var(--ai)" : "var(--you-soft)");
+  $("whoYou").dataset.dim = s.baton === "74%"; $("whoAi").dataset.dim = s.baton !== "85%";
+  $("frame").className = "frame " + s.frame;
+  $("hold").style.setProperty("--hold-shadow", s.hold); $("hold").style.setProperty("--hold-tint", s.hold);
+  $("holdTitle").textContent = s.title; $("holdSub").textContent = s.sub; $("holdExtra").innerHTML = s.extra;
+  const nowH = 9.69;
+  $("strip").innerHTML = DAY.map(([a, b, who, ago]) => {
+    const fresh = Math.max(0.22, 1 - ago / 160);
+    const col = who === "ai" ? "#22D3EE" : "#8B6CFF";
+    const X = (h) => (h - 3.69) / 6 * 100;
+    return `<span style="left:${X(a)}%;width:${Math.max(1.5, X(b) - X(a))}%;background:${col};opacity:${fresh};${ago < 5 ? "box-shadow:0 0 0 2px #1A1033" : ""}"></span>`;
+  }).join("") + `<i class="nowline" style="left:calc(100% - 2px)"></i>`;
+  $("todayCount").textContent = "4 tasks · 23 taps";
+  const ages = [1, .8, .55, .35];
+  $("feed").innerHTML = FEED[s.feed].slice(0, 3).map(([who, t, when, marks], i) => {
+    const c = who === "ai" ? "var(--ai)" : "var(--you-soft)";
+    const txt = who === "ai" ? "var(--ai-text)" : "var(--you-text)";
+    const m = marks.map(([x, y], k) => `<span class="m" style="left:${x * 0.8}px;top:${y * 0.74}px;--mk:${c}"></span>`).join("");
+    return `<div class="ev" style="opacity:${0.45 + ages[i] * 0.55};filter:saturate(${ages[i]})"><span class="thumb">${m}</span><div><div class="t">${t}</div><div class="by" style="color:${txt}"><i style="background:${c}"></i>${who === "ai" ? "The AI" : "You"}</div></div><span class="when mono">${when}</span></div>`;
+  }).join("");
+  const caps = [["sees", "Sees"], ["taps", "Taps"], ["types", "Types"]];
+  $("caps").innerHTML = caps.map(([k, l]) => `<span class="cap" data-bad="${!!s.caps[k]}">${s.caps[k] ? "!" : "✓"} ${l}</span>`).join("");
+  $("rtitle").textContent = "What the colours say: " + s.label;
+  $("rlist").innerHTML = s.read.map((r) => `<li>${r}</li>`).join("");
+  $("reading").style.setProperty("--read", s.hold);
+}
+$("states").innerHTML = ORDER.map((k) => `<button data-s="${k}">${STATES[k].label}</button>`).join("");
+$("states").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { current = b.dataset.s; render(); } });
+$("themeBtn").addEventListener("click", () => {
+  const d = document.documentElement; d.dataset.theme = d.dataset.theme === "dark" ? "light" : "dark";
+  $("themeBtn").textContent = d.dataset.theme === "dark" ? "Switch to light" : "Switch to dark";
+});
+render();
+</script>
+</body>
+</html>

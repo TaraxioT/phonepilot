@@ -1,9 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#312E81"/>
-      <stop offset="1" stop-color="#0F172A"/>
-    </linearGradient>
-  </defs>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="432" height="432">
+<!-- Adaptive-icon background: the Afterburner gradient. Flat #E0359B is an acceptable fallback. -->
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6A3DF0"/><stop offset=".55" stop-color="#E0359B"/><stop offset="1" stop-color="#FF9A3C"/></linearGradient></defs>
   <rect width="108" height="108" fill="url(#bg)"/>
 </svg>

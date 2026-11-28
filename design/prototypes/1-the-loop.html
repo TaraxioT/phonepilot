@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype 1 · The Loop</title>
+<style>
+  :root {
+    --violet: #6A3DF0; --violet-soft: #8B6CFF; --magenta: #E0359B; --orange: #FF9A3C;
+    --cyan: #22D3EE; --mint: #2EE59D; --amber: #FFC21A; --red: #FF5A6E;
+    --canvas: #FFF5EC; --surface: #FFFFFF; --sunken: #F8F2FF; --ink: #1A1033; --muted: #4E4566; --subtle: #625A7A;
+    --border: #1A1033; --shadow: #1A1033; --neutral: #B9B2CC; --on-hue: #1A1033;
+    --page: #F1ECE6;
+  }
+  [data-theme="dark"] {
+    --canvas: #0E0A1F; --surface: #1B1435; --sunken: #140F2A; --ink: #F5F1FF; --muted: #BDB3DD; --subtle: #9D93C2;
+    --border: #D8CCFF; --shadow: #000000; --neutral: #4A4366; --page: #08060F;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; -webkit-font-smoothing: antialiased; transition: background .4s; }
+  .wrap { display: grid; grid-template-columns: 430px minmax(0, 560px); gap: 56px; justify-content: center; padding: 40px 24px 64px; align-items: start; }
+  @media (max-width: 1060px) { .wrap { grid-template-columns: 1fr; justify-items: center; } }
+  .display { font-family: -apple-system, "SF Pro Display", system-ui; font-weight: 900; letter-spacing: -0.02em; font-stretch: 125%; }
+
+  /* ── The phone frame ── */
+  .device { width: 414px; height: 868px; border-radius: 64px; padding: 12px; background: #0b0910; box-shadow: 0 0 0 2px #2a2638, 0 40px 80px -30px rgba(26,16,51,.45); position: sticky; top: 24px; }
+  .screen { position: relative; width: 390px; height: 844px; border-radius: 52px; overflow: hidden; background: var(--canvas); transition: background .5s; }
+  .island { position: absolute; top: 11px; left: 50%; translate: -50% 0; width: 124px; height: 36px; border-radius: 20px; background: #000; z-index: 20; display: flex; align-items: center; justify-content: flex-end; padding: 0 12px; }
+  .island i { width: 8px; height: 8px; border-radius: 50%; background: #FF3B30; }
+  .status { position: absolute; top: 0; left: 0; right: 0; height: 54px; display: flex; justify-content: space-between; align-items: center; padding: 6px 34px 0 46px; font-weight: 700; font-size: 16px; z-index: 10; }
+  .status .r { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+
+  /* Aurora: the canvas carries the loop's state as a faint wash, strongest where the loop is broken. */
+  .wash { position: absolute; inset: -20%; filter: blur(60px); opacity: .55; transition: background .8s; pointer-events: none; }
+  [data-theme="dark"] .wash { opacity: .5; }
+
+  .app { position: absolute; inset: 54px 0 0; display: flex; flex-direction: column; padding: 8px 20px 28px; }
+  .top { display: flex; align-items: center; gap: 10px; height: 44px; }
+  .top .name { font-size: 20px; flex: 1; }
+  .icon-btn { width: 40px; height: 40px; border-radius: 12px; border: 2px solid var(--border); background: var(--surface); display: grid; place-items: center; box-shadow: 2px 2px 0 var(--shadow); }
+
+  /* ── The loop ── */
+  .loop { position: relative; width: 330px; height: 330px; margin: 16px auto 0; }
+  .ring { position: absolute; inset: 22px; border-radius: 50%;
+    background: conic-gradient(from 0deg, var(--violet) 0deg, var(--orange) 120deg, var(--magenta) 240deg, var(--violet) 360deg);
+    -webkit-mask: radial-gradient(circle, transparent 118px, #000 119px, #000 139px, transparent 140px);
+            mask: radial-gradient(circle, transparent 118px, #000 119px, #000 139px, transparent 140px);
+    transition: filter .6s, opacity .6s; }
+  .ring.spin { animation: hue 6s linear infinite; }
+  @keyframes hue { to { filter: hue-rotate(0deg); } }
+  .ring-outline { position: absolute; inset: 20px; border-radius: 50%; border: 2px solid var(--border); opacity: .9; }
+  .ring-outline.inner { inset: 42px; }
+  svg.overlay { position: absolute; inset: 0; overflow: visible; }
+  .gap { fill: none; stroke: var(--canvas); stroke-width: 23; transition: opacity .6s; }
+  .dash { fill: none; stroke: var(--neutral); stroke-width: 4; stroke-dasharray: 2 10; stroke-linecap: round; transition: opacity .6s; }
+  .arc-hit { fill: none; stroke: transparent; stroke-width: 30; cursor: pointer; }
+
+  .node { position: absolute; width: 74px; height: 74px; margin: -37px 0 0 -37px; border-radius: 24px; display: grid; place-items: center;
+    border: 2.5px solid var(--border); background: var(--surface); box-shadow: 4px 4px 0 var(--node, var(--shadow)); transition: box-shadow .5s, background .5s, transform .3s; z-index: 2; }
+  .node svg { width: 36px; height: 36px; }
+  .node .lbl { position: absolute; top: 80px; white-space: nowrap; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .node[data-live="false"] { --node: var(--neutral); }
+  .node[data-live="false"] svg { opacity: .45; }
+  .node.tap { animation: tap .5s ease-out; }
+  @keyframes tap { 30% { transform: scale(.9); } }
+  .node .ripple { position: absolute; inset: -4px; border-radius: 26px; border: 3px solid var(--cyan); opacity: 0; }
+  .node.tap .ripple { animation: ripple .7s ease-out; }
+  @keyframes ripple { from { opacity: 1; transform: scale(.9); } to { opacity: 0; transform: scale(1.6); } }
+
+  .center { position: absolute; inset: 60px; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 22px; }
+  .center .word { font-size: 34px; line-height: 1; transition: color .4s; }
+  .center .sub { margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .center .word.grad { background: linear-gradient(120deg, var(--violet), var(--magenta) 55%, var(--orange)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .center .word.cyan { color: #0A6C83; }
+  [data-theme="dark"] .center .word.cyan { color: var(--cyan); }
+
+  /* The ring in words: each arc as one line, so colour is never the only signal. */
+  .links { list-style: none; margin: 20px 4px 14px; padding: 0; display: grid; gap: 7px; }
+  .links li { display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; }
+  .links .seg { height: 8px; border-radius: 9px; border: 1.5px solid #1A1033; }
+  .links li[data-on="false"] .seg { background: none !important; border: 2px dashed var(--neutral); }
+  .links li[data-on="false"] { color: var(--subtle); }
+  .links .st { font-size: 12px; font-weight: 700; color: var(--muted); }
+  .links li[data-on="false"] .st { color: var(--subtle); }
+
+  /* ── The one card under the loop ── */
+  .card { margin-top: auto; border: 2.5px solid var(--border); border-radius: 22px; background: var(--surface); padding: 18px; box-shadow: 5px 5px 0 var(--card-shadow, var(--shadow));
+    position: relative; overflow: hidden; animation: rise .5s cubic-bezier(.2,.9,.3,1.2); }
+  @keyframes rise { from { transform: translateY(24px); opacity: 0; } }
+  .card::before { content: ""; position: absolute; inset: 0; background: var(--card-tint, transparent); opacity: .16; pointer-events: none; }
+  .card > * { position: relative; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; border: 1.5px solid #1A1033; color: #1A1033;
+    font-size: 11px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; background: var(--chip, var(--neutral)); }
+  .card h3 { margin: 12px 0 4px; font-size: 19px; line-height: 1.2; }
+  .card p { margin: 0; color: var(--muted); font-size: 14px; }
+  .btn { margin-top: 14px; width: 100%; height: 52px; border-radius: 14px; border: 2px solid #1A1033; font: 800 16px/1 inherit; font-family: inherit; color: #1A1033;
+    background: var(--btn, var(--violet)); box-shadow: 4px 4px 0 #1A1033; cursor: pointer; transition: transform .1s, box-shadow .1s; }
+  .btn:active { transform: translate(4px, 4px); box-shadow: none; }
+  .btn.white-text { color: #fff; }
+  .btn.ghost { background: var(--surface); color: var(--ink); border-color: var(--border); box-shadow: 3px 3px 0 var(--shadow); height: 46px; }
+  .row2 { display: flex; gap: 10px; }
+  .row2 .btn { flex: 1; }
+
+  .steps { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+  .steps li { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+  .stamp { width: 20px; height: 20px; border-radius: 6px; border: 2px solid #1A1033; flex: none; display: grid; place-items: center; font-size: 12px; font-weight: 900; color: #1A1033; }
+  .stamp.done { background: var(--mint); }
+  .stamp.now { background: var(--cyan); animation: blink 1s ease-in-out infinite; }
+  .stamp.wait { background: var(--surface); border-color: var(--neutral); }
+  @keyframes blink { 50% { box-shadow: 0 0 0 5px rgba(34,211,238,.25); } }
+  .steps li.old { color: var(--subtle); }
+  .meta { display: flex; justify-content: space-between; margin-top: 12px; font: 600 12px ui-monospace, "SF Mono", monospace; color: var(--muted); }
+  .bar { height: 8px; border-radius: 99px; background: var(--sunken); border: 1.5px solid var(--border); overflow: hidden; margin-top: 10px; }
+  .bar i { display: block; height: 100%; width: 40%; background: linear-gradient(90deg, transparent, var(--cyan), transparent); animation: sweep 1.4s linear infinite; }
+  @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+  .stopshare { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding-top: 12px; border-top: 1.5px solid color-mix(in srgb, var(--border) 18%, transparent); font-size: 13px; color: var(--muted); }
+  .stopshare b { font-size: 15px; color: var(--ink); border: 2px solid var(--border); border-radius: 10px; padding: 6px 12px; background: var(--surface); }
+
+  /* ── The explanation side ── */
+  .side h1 { font-size: 40px; line-height: 1.02; margin: 8px 0 14px; }
+  .side .kicker { font-size: 12px; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  .side .thesis { font-size: 17px; color: var(--ink); margin: 0 0 22px; }
+  .legend { display: grid; gap: 10px; margin: 0 0 26px; padding: 18px; border: 2px solid var(--border); border-radius: 18px; background: var(--surface); }
+  .legend div { display: grid; grid-template-columns: 34px 1fr; gap: 12px; align-items: start; font-size: 14px; }
+  .sw { width: 34px; height: 22px; border-radius: 7px; border: 1.5px solid #1A1033; }
+  .legend b { display: block; }
+  .legend span { color: var(--muted); }
+  .states { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+  .states button { font: 700 14px/1 inherit; font-family: inherit; height: 38px; padding: 0 14px; border-radius: 10px; border: 2px solid var(--border); background: var(--surface); color: var(--ink); cursor: pointer; }
+  .states button[aria-pressed="true"] { background: var(--ink); color: var(--canvas); }
+  .reading { border-left: 5px solid var(--read, var(--violet)); padding: 4px 0 4px 18px; transition: border-color .4s; }
+  .reading h2 { margin: 0 0 8px; font-size: 20px; }
+  .reading ul { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
+  .reading li { color: var(--ink); }
+  .theme { margin-top: 26px; display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); }
+  .theme button { font: inherit; border: 2px solid var(--border); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 5px 10px; cursor: pointer; }
+  .back { color: var(--muted); font-size: 13px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="device">
+    <div class="screen" id="screen">
+      <div class="wash" id="wash"></div>
+      <div class="island"><i id="rec"></i></div>
+      <div class="status"><span>9:41</span><span class="r">●●●● 5G <b>87</b></span></div>
+      <div class="app">
+        <div class="top">
+          <svg width="34" height="34" viewBox="0 0 108 108" aria-hidden="true"><g transform="translate(1 -3)"><g transform="rotate(-12 50 54)"><rect x="31" y="18" width="38" height="70" rx="11" fill="#1A1033" transform="translate(5 5)"/><rect x="31" y="18" width="38" height="70" rx="11" fill="#fff" stroke="#1A1033" stroke-width="5"/><circle cx="50" cy="52" r="9" fill="none" stroke="#22D3EE" stroke-width="4.5"/><circle cx="50" cy="52" r="4.2" fill="#22D3EE"/></g><g transform="translate(52.5 53)"><path d="M0 0 v27 l7.4 -7 l5.7 11.4 l5.9 -2.9 l-5.7 -11.3 l10.3 -.7 z" fill="#FFD23F" stroke="#1A1033" stroke-width="4" stroke-linejoin="round"/></g></g></svg>
+          <span class="name display">Phonepilot</span>
+          <span class="icon-btn" title="Details"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></span>
+        </div>
+
+        <div class="loop" id="loop">
+          <div class="ring-outline"></div><div class="ring-outline inner"></div>
+          <div class="ring" id="ring"></div>
+          <svg class="overlay" viewBox="0 0 330 330" id="svg">
+            <defs>
+              <path id="p-hands" d="M165 36 A129 129 0 0 1 276.7 229.5"/>
+              <path id="p-touch" d="M276.7 229.5 A129 129 0 0 1 53.3 229.5"/>
+              <path id="p-eyes" d="M53.3 229.5 A129 129 0 0 1 165 36"/>
+            </defs>
+            <g id="gaps"></g>
+            <g id="flow"></g>
+          </svg>
+          <div class="node" id="n-computer" style="left:165px;top:36px;--node:var(--violet)">
+            <svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="7" width="26" height="17" rx="3"/><path d="M13 30h10M18 24v6"/><path d="M11 18l4-4 3 3 5-5" stroke="var(--violet)"/></svg>
+            <span class="ripple"></span><span class="lbl" style="top:-22px">Your computer</span>
+          </div>
+          <div class="node" id="n-keyboard" style="left:276.7px;top:229.5px;--node:var(--orange)">
+            <svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="8" width="18" height="18" rx="3"/><rect x="14" y="13" width="8" height="8" rx="1.5" fill="var(--orange)" stroke="none"/><path d="M4 13h5M4 21h5M27 13h5M27 21h5M14 26v4M22 26v4"/></svg>
+            <span class="ripple"></span><span class="lbl" style="translate:22px 0">Keyboard</span>
+          </div>
+          <div class="node" id="n-phone" style="left:53.3px;top:229.5px;--node:var(--magenta)">
+            <svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="10" y="4" width="16" height="28" rx="4"/><path d="M15.5 8h5"/><circle cx="18" cy="19" r="4" stroke="var(--magenta)"/></svg>
+            <span class="ripple"></span><span class="lbl" style="translate:-22px 0">This iPhone</span>
+          </div>
+          <div class="center"><div class="word display" id="word">Ready</div><div class="sub" id="sub"></div></div>
+        </div>
+
+        <ul class="links" id="links"></ul>
+        <div id="cardSlot" style="margin-top:auto"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="side">
+    <a class="back" href="index.html">← The colour thinking</a>
+    <div class="kicker" style="margin-top:18px">Prototype 1 of 3</div>
+    <h1 class="display">The Loop</h1>
+    <p class="thesis">The AI can only use a phone when a loop is closed: it <b>sees</b> the screen, decides on your computer, and <b>touches</b> through the Keyboard. The brand gradient <i>is</i> that loop. It only appears whole when the loop is whole, so the logo's colours become a promise you can check at a glance.</p>
+
+    <div class="legend">
+      <div><span class="sw" style="background:var(--violet)"></span><p style="margin:0"><b>Violet: your computer</b><span>Where the AI thinks. Its arc lights when the Keyboard is online and taking orders.</span></p></div>
+      <div><span class="sw" style="background:var(--magenta)"></span><p style="margin:0"><b>Magenta: this iPhone's screen</b><span>The AI's eyes. Its arc lights when the screen is shared.</span></p></div>
+      <div><span class="sw" style="background:var(--orange)"></span><p style="margin:0"><b>Orange: the Keyboard</b><span>The AI's hands. Its arc lights when it's paired over Bluetooth and AssistiveTouch is on.</span></p></div>
+      <div><span class="sw" style="background:var(--cyan)"></span><p style="margin:0"><b>Cyan: the AI's touch</b><span>Only moves when the AI acts. Cyan dots travel the loop. Each one is a real tap or a screen frame.</span></p></div>
+      <div><span class="sw" style="background:var(--amber)"></span><p style="margin:0"><b>Amber and red: you're needed</b><span>Never decoration. Amber means the AI is waiting on you; red means something broke.</span></p></div>
+    </div>
+
+    <div class="states" id="states"></div>
+    <div class="reading" id="reading"><h2 id="rtitle"></h2><ul id="rlist"></ul></div>
+    <div class="theme">Appearance <button id="themeBtn">Switch to dark</button></div>
+  </div>
+</div>
+
+<script>
+const C = { violet: "var(--violet)", magenta: "var(--magenta)", orange: "var(--orange)", cyan: "var(--cyan)", amber: "var(--amber)", red: "var(--red)", mint: "var(--mint)" };
+// hands: computer→Keyboard (Keyboard online) · touch: Keyboard→iPhone (Bluetooth + AssistiveTouch) · eyes: iPhone→computer (screen shared)
+const STATES = {
+  linked: {
+    label: "Just linked", arcs: { hands: false, touch: false, eyes: false }, word: "1 of 4", sub: "Close the loop so the AI can use this iPhone",
+    wash: "radial-gradient(40% 30% at 20% 70%, #E0359B66, transparent), radial-gradient(40% 30% at 80% 20%, #6A3DF033, transparent)",
+    card: () => `<div class="card" style="--card-tint:${C.magenta};--card-shadow:${C.magenta}">
+      <span class="chip" style="--chip:${C.magenta}">Next · the AI's eyes</span>
+      <h3>Show this screen to the AI</h3><p>Tap below, then Start Sharing. Phonepilot only sends the screen when the AI asks for it.</p>
+      <button class="btn white-text" style="--btn:${C.magenta}">Show screen to the AI</button></div>`,
+    read: ["Linked to your computer, nothing more: the loop is all dashes.", "The next card is magenta because it fixes the magenta arc. A button takes the colour of the part it repairs, so you know where it acts before you read it.", "The canvas washes faintly magenta near the phone: the gap pulls your eye."],
+    tone: C.magenta,
+  },
+  eyes: {
+    label: "Screen shared", arcs: { hands: false, touch: false, eyes: true }, word: "2 of 4", sub: "The AI can see. Now give it hands",
+    wash: "radial-gradient(45% 30% at 85% 75%, #FF9A3C77, transparent), radial-gradient(40% 30% at 15% 30%, #E0359B22, transparent)",
+    card: () => `<div class="card" style="--card-tint:${C.orange};--card-shadow:${C.orange}">
+      <span class="chip" style="--chip:${C.orange}">Next · the AI's hands</span>
+      <h3>Attach the Phonepilot Keyboard</h3><p>Keep it plugged in and close to this iPhone. iOS asks you to pick it once.</p>
+      <button class="btn" style="--btn:${C.orange}">Attach Phonepilot Keyboard</button>
+      <div class="stopshare"><span>Screen is shared</span><b>Stop sharing</b></div></div>`,
+    read: ["The magenta arc has filled in: eyes work. The rest of the ring is still dashed.", "The orange card and button point at the Keyboard: the hands are what's missing.", "\"Stop sharing\" stays on screen as plain ink on white. The computer finds it by its text, so it never takes a colour."],
+    tone: C.orange,
+  },
+  ready: {
+    label: "Ready", arcs: { hands: true, touch: true, eyes: true }, word: "Ready", sub: "Last task 10:42 · Turned on Wi-Fi", grad: true,
+    wash: "radial-gradient(40% 25% at 50% 10%, #6A3DF033, transparent), radial-gradient(40% 25% at 15% 80%, #E0359B26, transparent), radial-gradient(40% 25% at 85% 80%, #FF9A3C2A, transparent)",
+    card: () => `<div class="card">
+      <span class="chip" style="--chip:${C.mint}">Ready for the AI</span>
+      <h3>Nothing to do</h3><p>Ask from your computer. Leave this iPhone on the charger with Auto-Lock off and it stays ready.</p>
+      <div class="stopshare"><span>Screen is shared</span><b>Stop sharing</b></div></div>`,
+    read: ["The full gradient, the same one as the logo, means the loop is closed. You don't need to read anything.", "The word \"Ready\" wears the gradient too: the brand colours only show when they're earned.", "The card is quiet: a mint chip and no coloured button. Colour stays small when nothing needs you."],
+    tone: "linear-gradient(var(--violet), var(--magenta), var(--orange))",
+  },
+  working: {
+    label: "AI working", arcs: { hands: true, touch: true, eyes: true }, word: "Working", sub: "Step 3 · 0:42", cyan: true, flow: true,
+    wash: "radial-gradient(50% 35% at 50% 45%, #22D3EE40, transparent)",
+    card: () => `<div class="card" style="--card-tint:${C.cyan};--card-shadow:${C.cyan}">
+      <span class="chip" style="--chip:${C.cyan}">The AI is working</span>
+      <h3>Turn on Wi-Fi and open Spotify</h3>
+      <ul class="steps"><li class="old"><span class="stamp done">✓</span>Opened Settings</li><li class="old"><span class="stamp done">✓</span>Turned on Wi-Fi</li><li><span class="stamp now"></span><b>Opening Spotify…</b></li></ul>
+      <div class="bar"><i></i></div><div class="meta"><span>3 steps</span><span>0:42</span></div></div>`,
+    read: ["Cyan dots travel the loop: down from your computer through the Keyboard into the phone (taps), and up from the phone (screen frames). The motion is the real traffic.", "Each tap makes the iPhone node ring in cyan: the same ripple the Keyboard draws on its own screen.", "Cyan is the only colour that moves on this screen, and only while the AI acts. When cyan stops, the AI has stopped."],
+    tone: C.cyan,
+  },
+  needs: {
+    label: "AI needs you", arcs: { hands: true, touch: true, eyes: true }, word: "Needs you", sub: "The AI is paused", amber: true,
+    wash: "radial-gradient(60% 45% at 50% 60%, #FFC21A88, transparent)",
+    card: () => `<div class="card" style="--card-tint:${C.amber};--card-shadow:${C.amber}">
+      <span class="chip" style="--chip:${C.amber}">Waiting on you</span>
+      <h3>Unlock this iPhone</h3><p>The AI reached the passcode screen. Unlock it yourself and the AI carries on from "Opening Spotify".</p>
+      <div class="row2"><button class="btn" style="--btn:${C.amber}">I've unlocked it</button><button class="btn ghost">Stop the task</button></div></div>`,
+    read: ["The loop is still whole, so nothing is broken. The amber wash fills the whole screen because only you can move it forward.", "Area is urgency: in the ready state colour is a thin ring; here it takes the screen.", "The ring's flow has stopped: the AI isn't touching anything while it waits."],
+    tone: C.amber,
+  },
+  broken: {
+    label: "Keyboard offline", arcs: { hands: false, touch: true, eyes: true }, word: "Broken", sub: "The Keyboard went offline 4 min ago", red: true,
+    wash: "radial-gradient(45% 35% at 80% 40%, #FF5A6E66, transparent)",
+    card: () => `<div class="card" style="--card-tint:${C.red};--card-shadow:${C.red}">
+      <span class="chip" style="--chip:${C.red}">Hands lost</span>
+      <h3>Keyboard can't reach your computer</h3><p>It's still paired with this iPhone, but it left the Wi-Fi. Check it has power, or set up its Wi-Fi again.</p>
+      <button class="btn" style="--btn:${C.orange}">Set up the Keyboard's Wi-Fi</button></div>`,
+    read: ["Exactly one arc is cut: computer to Keyboard. You can see where it broke, not only that it broke.", "Red marks the problem; the fix button is orange because it acts on the Keyboard. Alarm colour and action colour are different jobs.", "The other two arcs keep their colour: the eyes and the Bluetooth link are still fine."],
+    tone: C.red,
+  },
+};
+const ORDER = ["linked", "eyes", "ready", "working", "needs", "broken"];
+let current = (location.hash.slice(1) || "ready"), tapTimer = null;
+
+const $ = (id) => document.getElementById(id);
+function arcSvg(name, on) {
+  return `<use href="#p-${name}" class="gap" style="opacity:${on ? 0 : 1}"/><use href="#p-${name}" class="dash" style="opacity:${on ? 0 : 1}"/>`;
+}
+// Traffic on the loop: taps travel computer → Keyboard → iPhone (cyan dots), frames travel iPhone → computer
+// (magenta tiles). Driven from script so it runs the same in every browser.
+let flowOn = false, flowStart = 0;
+function flowFrame(now) {
+  const g = $("flow");
+  if (!flowOn) { g.innerHTML = ""; return; }
+  const t = (now - flowStart) / 1000, parts = [];
+  const paths = { hands: $("p-hands"), touch: $("p-touch"), eyes: $("p-eyes") };
+  for (let i = 0; i < 4; i++) {
+    // A tap crosses two arcs in 2.4 s.
+    const q = ((t / 2.4) + i / 4) % 1;
+    const [arc, f] = q < 0.5 ? ["hands", q * 2] : ["touch", (q - 0.5) * 2];
+    const pt = paths[arc].getPointAtLength(f * paths[arc].getTotalLength());
+    parts.push(`<circle cx="${pt.x}" cy="${pt.y}" r="6.5" fill="#22D3EE" stroke="#1A1033" stroke-width="2"/>`);
+    const e = ((t / 1.6) + i / 4) % 1, pe = paths.eyes.getPointAtLength(e * paths.eyes.getTotalLength());
+    parts.push(`<rect x="${pe.x - 5.5}" y="${pe.y - 7.5}" width="11" height="15" rx="3" fill="#E0359B" stroke="#1A1033" stroke-width="2"/>`);
+  }
+  g.innerHTML = parts.join("");
+  requestAnimationFrame(flowFrame);
+}
+function render() {
+  const s = STATES[current];
+  $("gaps").innerHTML = ["hands", "touch", "eyes"].map((a) => arcSvg(a, s.arcs[a])).join("");
+  const was = flowOn; flowOn = !!s.flow;
+  if (flowOn && !was) { flowStart = performance.now(); requestAnimationFrame(flowFrame); }
+  $("ring").style.filter = s.amber ? "saturate(.35)" : "none";
+  $("ring").style.opacity = s.amber ? .55 : 1;
+  const live = { computer: s.arcs.hands || s.arcs.eyes, keyboard: s.arcs.hands || s.arcs.touch, phone: true };
+  $("n-computer").dataset.live = live.computer; $("n-keyboard").dataset.live = live.keyboard; $("n-phone").dataset.live = live.phone;
+  const w = $("word"); w.textContent = s.word; w.className = "word display" + (s.grad ? " grad" : "") + (s.cyan ? " cyan" : "");
+  w.style.color = s.amber ? "#8A5600" : s.red ? "#C2183A" : "";
+  if (document.documentElement.dataset.theme === "dark") w.style.color = s.amber ? "#FFC21A" : s.red ? "#FF7A8B" : "";
+  $("sub").textContent = s.sub;
+  const L = [["eyes", "linear-gradient(90deg,#E0359B,#6A3DF0)", "Sees the screen", "Shared", "Not shared"],
+             ["touch", "linear-gradient(90deg,#FF9A3C,#E0359B)", "Taps and types on it", "Bluetooth · AssistiveTouch", "Not attached"],
+             ["hands", "linear-gradient(90deg,#6A3DF0,#FF9A3C)", "Keyboard takes orders", "Online", s.red ? "Offline 4 min" : "Waiting"]];
+  $("links").innerHTML = L.map(([k, g, t, on, off]) => `<li data-on="${s.arcs[k]}"><span class="seg" style="background:${g}"></span><span>${t}</span><span class="st">${s.arcs[k] ? on : off}</span></li>`).join("");
+  $("wash").style.background = s.wash;
+  $("cardSlot").innerHTML = s.card();
+  $("rec").style.visibility = s.arcs.eyes ? "visible" : "hidden";
+  $("rtitle").textContent = "What the colours say: " + s.label;
+  $("rlist").innerHTML = s.read.map((r) => `<li>${r}</li>`).join("");
+  $("reading").style.setProperty("--read", s.tone.startsWith("linear") ? "var(--violet)" : s.tone);
+  $("reading").style.borderImage = s.tone.startsWith("linear") ? `${s.tone} 1` : "none";
+  document.querySelectorAll("#states button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.s === current));
+  clearInterval(tapTimer);
+  if (s.flow) tapTimer = setInterval(() => { const n = $("n-phone"); n.classList.remove("tap"); void n.offsetWidth; n.classList.add("tap"); }, 1200);
+}
+$("states").innerHTML = ORDER.map((k) => `<button data-s="${k}">${STATES[k].label}</button>`).join("");
+$("states").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { current = b.dataset.s; render(); } });
+$("themeBtn").addEventListener("click", () => {
+  const d = document.documentElement; d.dataset.theme = d.dataset.theme === "dark" ? "light" : "dark";
+  $("themeBtn").textContent = d.dataset.theme === "dark" ? "Switch to light" : "Switch to dark"; render();
+});
+render();
+</script>
+</body>
+</html>
