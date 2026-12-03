@@ -92,13 +92,17 @@ PP_HUB_HOST = phonepilot.example.com
 then `cd apps/ios && xcodegen generate`, open `PhoneBridge.xcodeproj`, pick your iPhone and Run. A free personal team
 can't use Associated Domains: build with `CODE_SIGN_ENTITLEMENTS=PhoneBridge/PhoneBridge-NoLinks.entitlements`.
 
-**iPhone: the two AssistiveTouch shortcuts.** iOS follows the Phonepilot Keyboard's pointer (every tap, long press and
-swipe) only while AssistiveTouch is on; keys and typing work without it. With AssistiveTouch on and the Keyboard away,
-iOS shows its round floating button. So Phonepilot turns AssistiveTouch on just before it needs the pointer (an AI task
-or routine starting, your first tap from the website, the setup's test tap) and off again about 20 seconds after it is
-done (a minute and 20 seconds after your last action from the website). It does this with two shortcuts you make once,
-in the Shortcuts app on the iPhone. Each is a new shortcut with one action, **Set AssistiveTouch** (search the actions
-for "AssistiveTouch"):
+**iPhone: keep AssistiveTouch on.** iOS follows the Phonepilot Keyboard's pointer (every tap, long press and swipe)
+only while AssistiveTouch is on; keys and typing work without it. Turn it on in Settings → Accessibility → Touch →
+AssistiveTouch and leave it on, and turn off Always Show Menu so the round button stays hidden while the Keyboard is
+connected. Phonepilot leaves AssistiveTouch as it is by default.
+
+*Optional, off by default: let Phonepilot switch AssistiveTouch.* With AssistiveTouch on and the Keyboard away, iOS
+shows its round floating button. If that bothers you, Phonepilot can turn AssistiveTouch on just before it needs the
+pointer (an AI task or routine starting, your first tap from the website, the setup's test tap) and off again about 20
+seconds after it is done (a minute and 20 seconds after your last action from the website). It does this with two
+shortcuts you make once, in the Shortcuts app on the iPhone. Each is a new shortcut with one action, **Set
+AssistiveTouch** (search the actions for "AssistiveTouch"):
 
 | Shortcut name (exactly)  | Action                      |
 | ------------------------ | --------------------------- |
@@ -109,12 +113,11 @@ Phonepilot runs them by keys only, through Safari: it opens Safari with Spotligh
 `shortcuts://run-shortcut?name=Phonepilot%20Hands%20On` in the address bar and confirms "Open this page in
 Shortcuts?" (about 13 seconds, then back to the home screen). It never types a shortcut's name into Spotlight, which
 can rank another shortcut, or a contact, first. It only does this when the iPhone's screen reaches Phonepilot (a locked
-iPhone stops sharing its screen) and the Keyboard is connected to it. In AssistiveTouch's settings, turn off Always
-Show Menu so the round button stays hidden while the Keyboard is connected.
+iPhone stops sharing its screen) and the Keyboard is connected to it.
 
-If you would rather keep AssistiveTouch on all the time, press **I keep it on** under AssistiveTouch in the phone's
-Leave it at home card on the website (or `PUT /api/phones/:phoneId/hands {"auto": false}`); Phonepilot then never
-runs the shortcuts on that phone.
+Once both shortcuts are made, press **Switch it for me** under AssistiveTouch in the phone's Leave it at home card on
+the website (or `PUT /api/phones/:phoneId/hands {"auto": true}`). **I keep it on** (`{"auto": false}`) goes back to
+the default: Phonepilot never runs the shortcuts on that phone.
 
 **Android** (Android SDK + Java 17+):
 

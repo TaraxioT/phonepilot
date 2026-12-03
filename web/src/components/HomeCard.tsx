@@ -121,8 +121,8 @@ function AutoShare({ phone }: { phone: PhoneSummary }) {
 }
 
 /**
- * iPhone only: iOS follows the Keyboard's taps only while AssistiveTouch is on, so Phonepilot turns it on before it taps
- * and off when it is done, with two Shortcuts on the iPhone (docs/setup.md). Off for people who keep it on all the time.
+ * iPhone only: iOS follows the Keyboard's taps only while AssistiveTouch is on. By default the owner keeps it on and
+ * Phonepilot leaves it alone; an owner who made the two Shortcuts (docs/setup.md) can let Phonepilot switch it.
  */
 function Hands({ phone }: { phone: PhoneSummary }) {
   const set = useSetHands(phone.id);
@@ -134,7 +134,7 @@ function Hands({ phone }: { phone: PhoneSummary }) {
       <p className="home-line">
         {auto
           ? `Phonepilot turns it on with the Phonepilot Hands On shortcut before it taps on ${phone.name}, and off with Phonepilot Hands Off when it is done.`
-          : `Phonepilot leaves it as it is. Keep it on, or Phonepilot can't tap on ${phone.name}.`}
+          : `Phonepilot leaves it as it is. Keep it on (Settings → Accessibility → Touch → AssistiveTouch), or Phonepilot can't tap on ${phone.name}.`}
       </p>
       <div className="card-actions">
         <Button kind="secondary" size="sm" busy={set.isPending} onClick={() => set.mutate(!auto)}>

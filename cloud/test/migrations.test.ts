@@ -59,8 +59,8 @@ describe("migration 0004_phones_first", () => {
       ]);
     // 0005: no unlock-code bit and no learned share point yet.
     expect(phones.map((p) => [p.unlockEnter, p.sharePoint])).toEqual([[null, null], [null, null]]);
-    // 0006: hands_auto NULL reads as the default (on).
-    expect(phones.map((p) => p.handsAuto)).toEqual([true, true]);
+    // 0006: hands_auto NULL reads as the default (off, since 2026-12-03).
+    expect(phones.map((p) => p.handsAuto)).toEqual([false, false]);
     // A paired phone keeps working: its token finds it through the new index, and its hub is still its board.
     const iqoo = await getPhoneByTokenHash(db, await sha256Hex(iqooToken));
     expect(iqoo?.id).toBe("ph_two");

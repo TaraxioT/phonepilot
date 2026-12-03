@@ -127,7 +127,7 @@ export function hubStatus(db: MockDb, hubId: string): RigStatus {
       // Android's PhoneBridge reports its screen; an iPhone doesn't (absent = unknown).
       ...(p.platform === "android" && p.online ? { screen: p.power ?? "on" } : {}),
       ...(clicker && clickerFeatures(clicker.fw).unlock ? { passcode: !!p.passcode } : {}),
-      ...(p.platform === "ios" ? { shareLearned: !!p.shareLearned, handsAuto: p.handsAuto !== false, hands: p.hands ?? "unknown" } : {}) })),
+      ...(p.platform === "ios" ? { shareLearned: !!p.shareLearned, handsAuto: p.handsAuto === true, hands: p.hands ?? "unknown" } : {}) })),
     clicker: clicker ? { id: clicker.id, name: clicker.name, fw: clicker.fw, features: clickerFeatures(clicker.fw), ...(clicker.hw ? { hw: clicker.hw } : {}) } : null,
     bringUp: h.bringUp ?? null,
   });

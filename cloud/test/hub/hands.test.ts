@@ -1,6 +1,6 @@
 // iPhone "hands": the hub turns AssistiveTouch on (the owner's "Phonepilot Hands On" Shortcut, run by keys through
 // Safari) before it needs the pointer, and off ("Phonepilot Hands Off") after a grace once it is done. DeviceHub.ts,
-// "hands" section.
+// "hands" section. Off by default (2026-12-03): these tests opt the iPhone in (PUT …/hands {auto:true}) unless they say.
 import { runInDurableObject } from "cloudflare:test";
 import { ApiError, type DeviceAck, PhoneSummary } from "@phonepilot/contracts";
 import { commandsOf, IOS_HANDS, iosRunShortcutSequence, openAppSequence } from "@phonepilot/core";
@@ -45,9 +45,19 @@ async function alarmWhenDue(r: Rig): Promise<void> {
   await waitFor(() => runInDurableObject(r.hub, (h: DeviceHub) => (h as unknown as { op: unknown }).op === null));
 }
 
-/** An iPhone sharing its screen on a hub whose Clicker serves it; hands as given. Logs Clicker commands and frame requests in order. */
-async function iphone(hands: "on" | "off" | "unknown") {
+/** The owner lets the hub switch this iPhone's AssistiveTouch (off by default). */
+async function optIn(r: Rig): Promise<void> {
+  const res = await api(`/api/phones/${r.phoneId}/hands`, { method: "PUT", body: JSON.stringify({ auto: true }) });
+  expect(res.status, await res.clone().text()).toBe(200);
+}
+
+/**
+ * An iPhone sharing its screen on a hub whose Clicker serves it; hands as given, switched by the hub unless `auto` is
+ * false. Logs Clicker commands and frame requests in order.
+ */
+async function iphone(hands: "on" | "off" | "unknown", auto = true) {
   const r = await unattendedRig("ios", { hands });
+  if (auto) await optIn(r);
   const bot = await openPhoneBot(r, "ios");
   const log: string[] = [];
   r.bridge.ws.addEventListener("message", (e) => {
@@ -115,6 +125,18 @@ describe("hands on", () => {
     expect((await summary(r.phoneId)).hands).toBeNull();
   });
 
+  it("off by default: a new iPhone's run and taps never run the Shortcuts", async () => {
+    const { r } = await iphone("unknown", false);
+    expect(await phoneStatus(r)).toMatchObject({ handsAuto: false });
+    expect((await summary(r.phoneId)).hands).toEqual({ auto: false, state: "unknown" });
+    const runId = `run_def_${r.rigId}`;
+    expect(await r.hub.claimRun(runId)).toBe(true);
+    await r.hub.getFrame({ settleMs: 0, runId });
+    await r.hub.releaseRun(runId);
+    expect(await r.hub.personCommand({ cmd: { op: "tap", x: 0.5, y: 0.5 } })).toMatchObject({ ok: true });
+    expect(shortcutLinks(r)).toEqual([]);
+  });
+
   it("the owner's opt-out (PUT …/hands {auto:false}) stops it; Android refuses the setting", async () => {
     const { r } = await iphone("unknown");
     const res = await api(`/api/phones/${r.phoneId}/hands`, { method: "PUT", body: JSON.stringify({ auto: false }) });
@@ -154,6 +176,7 @@ describe("hands on", () => {
 
   it("an iPhone whose screen doesn't reach the hub (maybe locked) is never sent it; the run's next request after it comes online is", async () => {
     const r = await unattendedRig("ios", { hands: "unknown" });
+    await optIn(r);
     const runId = `run_off_${r.rigId}`;
     expect(await r.hub.claimRun(runId)).toBe(true);
     // A command sent blind to an offline iPhone: no Safari keys on what may be a passcode prompt.
@@ -221,6 +244,7 @@ describe("hands on", () => {
 
   it("a bring-up of an offline iPhone with hands not on: Hands On after the app said shown, then opens the app again and taps", async () => {
     const r = await unattendedRig("ios", { hands: "unknown" });
+    await optIn(r);
     await api(`/api/phones/${r.phoneId}/learn-share`, { method: "POST", body: JSON.stringify({ x: 0.5, y: 0.86 }) });
     // The fake iPhone: PhoneBridge reports its sheet when Spotlight opened it (ENTER after typing "Phonepilot"); the tap
     // on the point starts sharing.

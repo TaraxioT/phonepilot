@@ -97,7 +97,7 @@ describe("several phones on one rig", () => {
     expect(row!.active_phone_id).toBe(`ph_${rig.rigId}`);
     const status = await hubFor(env, rig.rigId).status();
     expect(status.phones).toEqual([{ id: `ph_${rig.rigId}`, name: "Kitchen", platform: "ios", online: false, active: true, lastSeen: null,
-      setup: {}, attach: "attached", clickerConnected: false, passcode: false, shareLearned: false, handsAuto: true, hands: "unknown" }]);
+      setup: {}, attach: "attached", clickerConnected: false, passcode: false, shareLearned: false, handsAuto: false, hands: "unknown" }]);
   });
 
   it("RigStatus.phones lists every phone with online / active / lastSeen; phone describes the active one", async () => {

@@ -48,7 +48,7 @@ export function summarize(p: PhoneRow, st: RigStatus | null, lastActivity: Phone
     autoShare: p.platform === "android" ? "not_needed" : entry?.shareLearned ? "ready" : "needs_learning",
     bringUp: st?.bringUp && st.bringUp.phoneId === p.id ? st.bringUp : null,
     // iPhone hands: whether the hub switches AssistiveTouch itself, and where it last left it.
-    hands: p.platform === "ios" ? { auto: entry?.handsAuto ?? true, state: entry?.hands ?? "unknown" } : null,
+    hands: p.platform === "ios" ? { auto: entry?.handsAuto ?? false, state: entry?.hands ?? "unknown" } : null,
   };
 }
 

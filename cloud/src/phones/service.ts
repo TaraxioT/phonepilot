@@ -351,7 +351,7 @@ export function unattendedSummary(p: { id: string; platform: PhoneRow["platform"
     unlock: { supported, saved: entry?.passcode ?? false },
     autoShare: p.platform === "android" ? "not_needed" : entry?.shareLearned ? "ready" : "needs_learning",
     bringUp: st?.bringUp?.phoneId === p.id ? st.bringUp : null,
-    hands: p.platform === "ios" ? { auto: p.handsAuto ?? entry?.handsAuto ?? true, state: entry?.hands ?? "unknown" } : null,
+    hands: p.platform === "ios" ? { auto: p.handsAuto ?? entry?.handsAuto ?? false, state: entry?.hands ?? "unknown" } : null,
   };
 }
 

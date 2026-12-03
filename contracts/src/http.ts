@@ -109,8 +109,8 @@ export const LearnShareRequest = z.object({ x: z.number().min(0).max(1).optional
  *  must be online; the server keeps nothing. 422 unsupported_on_platform with "Update the Clicker…" on older firmware. */
 export const SetPasscodeRequest = z.object({ passcode: z.string().max(64).regex(/^[\x20-\x7E]*$/) });
 /**
- * PUT /api/phones/:phoneId/hands (iPhone): auto false = the hub never runs the "Phonepilot Hands On" / "Hands Off"
- * Shortcuts on this phone (for people who keep AssistiveTouch on all the time); true (the default) = it does. → PhoneSummary.
+ * PUT /api/phones/:phoneId/hands (iPhone): auto false (the default since 2026-12-03) = the hub never runs the "Phonepilot
+ * Hands On" / "Hands Off" Shortcuts on this phone (the owner keeps AssistiveTouch on); true = it does. → PhoneSummary.
  * 422 unsupported_on_platform on an Android phone.
  */
 export const SetHandsRequest = z.object({ auto: z.boolean() });

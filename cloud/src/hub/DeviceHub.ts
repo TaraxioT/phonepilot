@@ -108,7 +108,7 @@ interface PhoneInfo { platform?: Platform; screen?: { w: number; h: number }; ap
 /** One of the hub's phones as D1 knows it (phones). unlockEnter / sharePoint: migrations/0005 (never the code itself). */
 interface RosterPhone { id: string; name: string; platform: Platform; attach: AttachState | null; setup: SetupProgress;
   unlockEnter?: boolean | null; sharePoint?: { x: number; y: number } | null;
-  /** migrations/0006: the hub may switch this iPhone's AssistiveTouch itself (absent = true, the default). */
+  /** migrations/0006: the hub may switch this iPhone's AssistiveTouch itself (absent = false, the default: only when the owner turned it on). */
   handsAuto?: boolean }
 
 /** What the Clicker's last hello and events said. secrets (fw ≥ UNLOCK_FW): the phones it holds an unlock code for. */
@@ -465,7 +465,7 @@ export class DeviceHub extends DurableObject<Env> {
           active: clickerHub && p.id === active, lastSeen: phoneLastSeen(p.id), setup: p.setup, attach: p.attach,
           clickerConnected: this.clickerConnected(s, p), ...(screen ? { screen } : {}),
           passcode: clickerHub && (s.bridge.secrets ?? []).includes(p.id), shareLearned: !!p.sharePoint,
-          ...(p.platform === "ios" ? { handsAuto: p.handsAuto !== false, hands: s.hands[p.id] ?? "unknown" } : {}) };
+          ...(p.platform === "ios" ? { handsAuto: p.handsAuto === true, hands: s.hands[p.id] ?? "unknown" } : {}) };
       }),
       clicker: clickerHub && s.clicker
         ? { id: this.rigId(), name: clickerDisplayName(s.clicker.name, s.bridge.mac), fw, features: clickerFeatures(fw),
@@ -1548,14 +1548,14 @@ export class DeviceHub extends DurableObject<Env> {
   //   - a bring-up of an offline iPhone, right before its Start Sharing tap (unattendedHost.handsOn).
   // It turns it off ("Phonepilot Hands Off") HANDS_OFF_GRACE_MS after a run ends, or once remote control has been quiet
   // for HANDS_PERSON_IDLE_MS (+ the grace), when nothing else needs the pointer (the alarm: handsOffDue); new work drops
-  // the pending off. Never on Android, on an iPhone whose owner turned it off (phones.hands_auto = 0), when the Clicker
+  // the pending off. Off by default: only on an iPhone whose owner turned it on (phones.hands_auto = 1); never on Android, when the Clicker
   // isn't connected to the phone (the state is left as it is), nor on an iPhone not known to be unlocked (its screen
   // doesn't reach the hub): on a passcode prompt every ENTER of the sequence would count as a wrong code.
 
   /** The served iPhone `phoneId` when the hub may switch its hands now (handsAuto on, Clicker connected to it); else null. */
   private handsPhone(phoneId: string | null | undefined, s: HubState = this.state()): RosterPhone | null {
     const phone = phoneId ? s.roster?.find((p) => p.id === phoneId) : undefined;
-    if (!phone || phone.platform !== "ios" || phone.handsAuto === false) return null;
+    if (!phone || phone.platform !== "ios" || phone.handsAuto !== true) return null;
     return this.clickerConnected(s, phone) ? phone : null;
   }
 
@@ -1675,7 +1675,7 @@ export class DeviceHub extends DurableObject<Env> {
   private async scheduleHandsOff(phoneId: string, at: number): Promise<void> {
     const s = this.state();
     const phone = s.roster?.find((p) => p.id === phoneId);
-    if (!phone || phone.platform !== "ios" || phone.handsAuto === false || s.hands[phoneId] !== "on") return;
+    if (!phone || phone.platform !== "ios" || phone.handsAuto !== true || s.hands[phoneId] !== "on") return;
     if ((s.handsOffAt[phoneId] ?? 0) >= at) return;
     this.update((st) => { st.handsOffAt[phoneId] = at; }, false);
     await this.scheduleAlarm();
