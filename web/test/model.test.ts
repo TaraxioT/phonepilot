@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { composerBlock } from "../src/components/Composer";
 import { clickerNote, countUnread } from "../src/live";
 import { createMockDb, hubStatus, phoneSummary } from "../src/mocks/db";
-import { applyStatus, dotState, finishOnPhone, headerLine, rowLine } from "../src/phones";
+import { applyStatus, dotState, finishOnPhone, headerLine, loopMood, loopOf, loopRows, loopWord, rowLine } from "../src/phones";
 import { describeAction, taskView } from "../src/timeline";
 import { BANNED } from "./util";
 
@@ -120,6 +120,45 @@ describe("task steps", () => {
     expect(view.shots[1]!.caption).toBe("After step 3 · tapped “Send”");
     expect(view.words).toBeNull();
     expect(taskView([ev(1, { type: "agent_text", text: "Looking" })]).words).toBe("Looking");
+  });
+});
+
+describe("the loop (eyes, touch, hands)", () => {
+  const base = PhoneSummary.parse(noClicker);
+  const withKeyboard = (over: Partial<PhoneSummary["clicker"]>, phone: Partial<PhoneSummary> = {}): PhoneSummary => ({
+    ...base, online: true, ...phone,
+    clicker: { state: "here", id: "c1", name: "Phonepilot Keyboard 3D89", online: true, connected: true, ...over },
+  });
+
+  it("no Keyboard: eyes only, a setup gap, 2 of 4", () => {
+    const p = { ...base, online: true };
+    expect(loopOf(p)).toEqual({ eyes: "on", touch: "off", hands: "off" });
+    expect(loopMood(p)).toBe("setup");
+    expect(loopWord(p)).toBe("2 of 4");
+  });
+
+  it("everything connected closes the loop", () => {
+    const p = withKeyboard({});
+    expect(loopOf(p)).toEqual({ eyes: "on", touch: "on", hands: "on" });
+    expect(loopMood(p)).toBe("ready");
+    expect(loopWord(p)).toBe("Ready");
+  });
+
+  it("an offline Keyboard on this phone breaks the hands link, not the others", () => {
+    const p = withKeyboard({ online: false });
+    expect(loopOf(p).hands).toBe("broken");
+    expect(loopMood(p)).toBe("broken");
+    expect(loopRows(p).find((r) => r.id === "hands")?.status).toBe("Offline");
+  });
+
+  it("attaching shows touch as connecting; a task in progress is working", () => {
+    expect(loopOf(withKeyboard({ state: "pending", connected: false })).touch).toBe("pending");
+    expect(loopMood(withKeyboard({}, { activeRunId: "r1" }))).toBe("working");
+  });
+
+  it("AssistiveTouch off only cuts touch when the hub doesn't switch it itself", () => {
+    expect(loopOf(withKeyboard({}, { platform: "ios", hands: { auto: true, state: "off" } })).touch).toBe("on");
+    expect(loopOf(withKeyboard({}, { platform: "ios", hands: { auto: false, state: "off" } })).touch).toBe("off");
   });
 });
 

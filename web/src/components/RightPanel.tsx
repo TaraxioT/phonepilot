@@ -10,6 +10,7 @@ import { clockTime, finishOnPhone, platformName } from "../phones";
 import { usbSupported } from "../serial";
 import { forgetPhone } from "../prefs";
 import { HomeCard } from "./HomeCard";
+import { LoopCard } from "./Loop";
 import { RemoteScreen } from "./RemoteScreen";
 import { Sheet } from "./Sheet";
 import { Button, Card, ClickerGlyph, StatusDot } from "./ui";
@@ -174,6 +175,7 @@ export function RightPanel({ phone, onAttach, onUsb, onFirmware, onClose }: {
         <Button kind="icon" size="sm" aria-label="Close the panel" onClick={onClose} icon={<X size={18} />} />
       </header>
       <div className="panel-body">
+        <LoopCard phone={phone} />
         <RemoteScreen phone={phone} onExpand={() => navigate(`/phones/${encodeURIComponent(phone.id)}/screen`)} />
         <ClickerCard phone={phone} onAttach={onAttach} onUsb={onUsb} onFirmware={onFirmware} />
         {phone.clicker.state !== "none" ? <HomeCard phone={phone} /> : null}

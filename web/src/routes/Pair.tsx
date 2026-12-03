@@ -6,7 +6,7 @@
 // - A computer: show the same link as a code for the phone's camera.
 import { lazy, Suspense, useMemo, useState } from "react";
 import { useLocation } from "react-router";
-import { Button, Card, PhoneGlyph } from "../components/ui";
+import { Button, Card, LogoMark, PhoneGlyph } from "../components/ui";
 
 /** The QR library loads only when a code is shown, in its own chunk. */
 const QrCode = lazy(() => import("../components/QrCode").then((m) => ({ default: m.QrCode })));
@@ -48,7 +48,7 @@ export function Pair() {
   return (
     <div className="pair">
       <main className="pair-body">
-        <p className="wordmark pair-mark">Phonepilot</p>
+        <p className="brand pair-mark"><LogoMark size={40} live /><span className="wordmark">Phonepilot</span></p>
         {!pairing ? (
           <Card className="pair-card">
             <h1 className="title">This link is incomplete</h1>

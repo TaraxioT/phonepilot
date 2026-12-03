@@ -3,10 +3,10 @@ import type { PhoneSummary } from "@phonepilot/contracts";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type CSSProperties, useEffect, useState } from "react";
 import { frameUrl } from "../api";
-import { dotState } from "../phones";
 import type { Marker, Shot } from "../timeline";
 import { Sheet } from "./Sheet";
-import { Button, PhoneGlyph, StatusDot } from "./ui";
+import { LoopMini } from "./Loop";
+import { Button, PhoneGlyph } from "./ui";
 
 /** Crossfades to each new image over the old one (motion.screenCrossfade); the old one goes once the new has loaded. */
 function Crossfade({ src, alt }: { src: string | null; alt: string }) {
@@ -30,14 +30,13 @@ function Crossfade({ src, alt }: { src: string | null; alt: string }) {
   );
 }
 
-/** The phone's avatar: its latest screen, dimmed when offline, the status dot on the corner. */
+/** The phone's avatar: its latest screen, dimmed when offline, its loop (the mini ring) on the corner. */
 export function MiniScreen({ phone, frameKey, src }: { phone: PhoneSummary; frameKey: string | null; src?: string | null }) {
-  const state = dotState(phone);
   const url = src ?? (frameKey ? frameUrl(frameKey) : null);
   return (
     <span className="mini-screen" data-offline={phone.online ? undefined : "true"}>
       {url ? <Crossfade src={url} alt="" /> : <span className="mini-empty"><PhoneGlyph platform={phone.platform} size={18} /></span>}
-      <StatusDot state={state} className="mini-dot" />
+      <LoopMini phone={phone} size={20} className="mini-dot" />
     </span>
   );
 }

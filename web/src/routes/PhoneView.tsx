@@ -11,11 +11,12 @@ import { Composer, composerBlock, modKey } from "../components/Composer";
 import { MyMessage, SystemMessage, TaskReply, useFirstSeen } from "../components/Messages";
 import { RightPanel } from "../components/RightPanel";
 import { sheetOpen } from "../components/Sheet";
-import { Button, StatusDot } from "../components/ui";
+import { LoopMini } from "../components/Loop";
+import { Button } from "../components/ui";
 import { errorText, isNeedsClicker } from "../errors";
 import { ACTIVE_STATUSES, setViewing, useLiveEvents } from "../live";
 import { askForNotifications } from "../notify";
-import { dotState, headerLine, SETUP_STEPS, stepTitle } from "../phones";
+import { headerLine, SETUP_STEPS, stepTitle } from "../phones";
 import { setLastPhone, setPanelOpen, type SystemNote, useNotes, usePanelOpen } from "../prefs";
 
 type Pending = { id: string; prompt: string; at: number; state: "sending" | "failed"; error?: string };
@@ -220,7 +221,7 @@ function Conversation({ phone, allPhones }: { phone: PhoneSummary; allPhones: Ph
           {compact ? <Button kind="icon" size="sm" aria-label="All phones" onClick={() => navigate("/")} icon={<ChevronLeft size={20} />} /> : null}
           <div className="convo-title">
             <h1 className="title">{phone.name}</h1>
-            <p className="convo-status"><StatusDot state={dotState(phone)} large />{headerLine(phone)}</p>
+            <p className="convo-status"><LoopMini phone={phone} size={22} />{headerLine(phone)}</p>
           </div>
           <div className="convo-tools">
             <Button kind="icon" size="sm" aria-label={`Switch phone (${modKey()}K)`} title={`Switch phone (${modKey()}K)`} onClick={shell.switcher}

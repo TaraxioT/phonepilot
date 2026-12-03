@@ -177,3 +177,64 @@ export function stepHint(step: SetupStep, platform: PhoneSummary["platform"]): s
 
 /** The Add phone steps: linking and letting the AI see the screen. The Clicker comes after. */
 export const ADD_PHONE_STEPS: SetupStep[] = ["linked", "screen", "permissions"];
+
+// ── The Loop (design/prototypes/1-the-loop.html) ──────────────────────────────────────────────────────────────────
+// The AI can use a phone only when a loop is closed: it sees the screen (eyes), thinks here on the computer, and
+// touches through the Keyboard (hands). The same three links as the iPhone app's ring.
+export type LinkState = "on" | "off" | "pending" | "broken";
+export type Loop = {
+  /** The phone ↔ this computer: the phone is sharing its screen. */
+  eyes: LinkState;
+  /** The Keyboard ↔ the phone: attached here and connected (on an iPhone, AssistiveTouch too, unless the hub switches it). */
+  touch: LinkState;
+  /** This computer ↔ the Keyboard: online and taking orders. */
+  hands: LinkState;
+};
+export type LoopMood = "setup" | "ready" | "working" | "waking" | "broken" | "offline";
+
+export function loopOf(p: PhoneSummary): Loop {
+  const c = p.clicker;
+  const eyes: LinkState = p.online ? "on" : p.bringUp ? "pending" : "off";
+  const hands: LinkState = c.state === "none" ? "off" : c.online ? "on" : c.state === "here" ? "broken" : "off";
+  let touch: LinkState = "off";
+  if (c.state === "pending") touch = "pending";
+  else if (c.state === "here" && c.online && c.connected) touch = p.hands && !p.hands.auto && p.hands.state === "off" ? "off" : "on";
+  return { eyes, touch, hands };
+}
+
+export function loopMood(p: PhoneSummary): LoopMood {
+  if (p.activeRunId) return "working";
+  if (p.bringUp) return "waking";
+  const l = loopOf(p);
+  if (l.hands === "broken") return "broken";
+  if (l.eyes === "on" && l.touch === "on" && l.hands === "on") return "ready";
+  // Set up before, just not sharing now (asleep, or the app closed): not a setup gap.
+  if (!p.online && p.clicker.state === "here" && p.setup.ready?.state === "done") return "offline";
+  return "setup";
+}
+
+/** The ring's centre word: "2 of 4" (linked counts as the first step), "Ready", "Working"… */
+export function loopWord(p: PhoneSummary): string {
+  const mood = loopMood(p);
+  if (mood === "setup") {
+    const l = loopOf(p);
+    return `${1 + [l.eyes, l.touch, l.hands].filter((s) => s === "on").length} of 4`;
+  }
+  return { ready: "Ready", working: "Working", waking: "Waking", broken: "Broken", offline: "Offline" }[mood];
+}
+
+/** The ring in words: what each link does and how it stands. */
+export function loopRows(p: PhoneSummary): { id: keyof Loop; state: LinkState; title: string; status: string }[] {
+  const l = loopOf(p);
+  const c = p.clicker;
+  const eyes = { on: "Shared", pending: "Starting…", broken: "Stopped", off: p.lastSeen ? "Not shared now" : "Not shared yet" }[l.eyes];
+  const touch = c.state === "none" ? "No Keyboard" : c.state === "pending" ? "Finish on the phone"
+    : c.state === "elsewhere" ? `On ${c.onPhone?.name ?? "another phone"}` : !c.online ? "Can't tell"
+    : !c.connected ? "Not connected" : l.touch === "off" ? "AssistiveTouch off" : p.platform === "ios" ? "Bluetooth · AssistiveTouch" : "Bluetooth";
+  const hands = c.state === "none" ? "No Keyboard" : c.online ? "Online" : "Offline";
+  return [
+    { id: "eyes", state: l.eyes, title: "Sees the screen", status: eyes },
+    { id: "touch", state: l.touch, title: "Taps and types on it", status: touch },
+    { id: "hands", state: l.hands, title: "Keyboard takes orders", status: hands },
+  ];
+}

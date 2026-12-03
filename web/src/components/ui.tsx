@@ -113,6 +113,32 @@ export function ClickerGlyph({ state = "base", size = 24, className }: { state?:
 export const glyphFor = (state: "none" | "pending" | "here" | "elsewhere"): ClickerGlyphState =>
   state === "here" ? "attached" : state === "elsewhere" ? "elsewhere" : state === "pending" ? "base" : "none";
 
+/** The Phonepilot mark (design/brand/icon-master.svg without its background): a phone being clicked by the Keyboard's
+ * pointer. Decorative. `live`: the pointer clicks and a ripple rings out now and then. */
+export function LogoMark({ size = 32, live, className }: { size?: number; live?: boolean; className?: string }) {
+  return (
+    <svg className={["logo-mark", live ? "live" : "", className].filter(Boolean).join(" ")} width={size} height={size} viewBox="0 0 108 108" aria-hidden>
+      <g transform="translate(1.5 -1.5)">
+        <g className="logo-phone" transform="rotate(-12 50 54)">
+          <rect x="31" y="18" width="38" height="70" rx="11" className="logo-drop" transform="translate(5 5)" />
+          <rect x="31" y="18" width="38" height="70" rx="11" fill="#fff" stroke="#1A1033" strokeWidth="4" />
+          <rect x="45" y="24" width="10" height="3.4" rx="1.7" fill="#1A1033" />
+          <circle cx="50" cy="52" r="14.5" fill="none" stroke="#22D3EE" strokeWidth="2.6" opacity=".55" />
+          <circle cx="50" cy="52" r="9" fill="none" stroke="#22D3EE" strokeWidth="3.4" />
+          <circle cx="50" cy="52" r="4.2" fill="#22D3EE" />
+          <circle cx="50" cy="52" r="9" className="logo-ripple" fill="none" stroke="#22D3EE" strokeWidth="3" />
+        </g>
+        <g transform="translate(52.5 53)">
+          <g className="logo-pointer">
+            <path d="M0 0 v27 l7.4 -7 l5.7 11.4 l5.9 -2.9 l-5.7 -11.3 l10.3 -.7 z" className="logo-drop" transform="translate(3.2 3.2)" strokeWidth="3.4" strokeLinejoin="round" />
+            <path d="M0 0 v27 l7.4 -7 l5.7 11.4 l5.9 -2.9 l-5.7 -11.3 l10.3 -.7 z" fill="#FFD23F" stroke="#1A1033" strokeWidth="3.4" strokeLinejoin="round" />
+          </g>
+        </g>
+      </g>
+    </svg>
+  );
+}
+
 /** Platform glyph: a phone outline (Android: a camera dot; iPhone: an island). */
 export function PhoneGlyph({ platform, size = 24 }: { platform: "ios" | "android"; size?: number }) {
   return (

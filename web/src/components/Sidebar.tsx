@@ -10,7 +10,7 @@ import { isPanelPolling, setLatestFrame, useLatestFrame, useUnread } from "../li
 import { useLiveFrame } from "../liveFrames";
 import { clickerLine, DOT_LABEL, dotState, rowLine } from "../phones";
 import { MiniScreen } from "./Screen";
-import { Button, ClickerGlyph, glyphFor, TypingSquares, UnreadBadge } from "./ui";
+import { Button, ClickerGlyph, glyphFor, LogoMark, TypingSquares, UnreadBadge } from "./ui";
 
 /** Mini screens refresh while the window is visible, at most this often per phone (system.md § Mini screen). */
 const AVATAR_REFRESH_MS = 15_000;
@@ -84,7 +84,7 @@ export function Sidebar({ phones, onAddPhone }: { phones: PhoneSummary[]; onAddP
   return (
     <aside className="sidebar" aria-label="Phones">
       <header className="sidebar-top">
-        <span className="wordmark">Phonepilot</span>
+        <span className="brand"><LogoMark size={34} live /><span className="wordmark">Phonepilot</span></span>
         <Button kind="primary" size="sm" icon={<Plus size={18} />} onClick={onAddPhone}>Add phone</Button>
       </header>
       <nav className="phone-list" aria-label="Your phones">

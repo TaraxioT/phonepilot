@@ -4,7 +4,7 @@ import { Plus } from "lucide-react";
 import { Navigate } from "react-router";
 import { usePhones } from "../api";
 import { useCompact, useShell } from "../components/AppShell";
-import { Button, Card, PhoneGlyph } from "../components/ui";
+import { Button, Card, LogoMark } from "../components/ui";
 import { errorText } from "../errors";
 import { getLastPhone } from "../prefs";
 
@@ -19,7 +19,7 @@ export function Home() {
     return (
       <div className="center-pane">
         <Card className="first-run">
-          <span className="first-run-glyph"><PhoneGlyph platform="android" size={48} /></span>
+          <span className="first-run-glyph"><LogoMark size={72} live /></span>
           <h1 className="display">Add your first phone</h1>
           <p className="lede">Scan a code with the phone's camera. It takes about a minute.</p>
           <Button kind="primary" size="lg" icon={<Plus size={20} />} onClick={shell.addPhone}>Add phone</Button>
